@@ -11,6 +11,7 @@
 
 import { EXTRA_STAGE_CONFIGS, buildExtraStageGeometry } from "./stages-extra.js";
 import { THEMED_STAGE_CONFIGS, buildThemedStageGeometry } from "./stages-themed.js";
+import { decorateStage3D } from "./stage-details.js";
 
 export const MOOD_PRESETS = Object.freeze({
   dread: {
@@ -733,6 +734,8 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     plinthRim.position.set(0, 0.6, 0);
     stageGroup.add(floor, plinth, plinthRim);
   }
+
+  decorateStage3D(THREE, stageGroup, name);
 
   stageGroup.traverse((obj) => {
     if (obj.isMesh) obj.receiveShadow = true;

@@ -222,6 +222,53 @@ function drawWindow(ctx, x, y, w, h, stroke, dark, tint = null) {
   ctx.moveTo(x + 24, y + h - 28);
   ctx.lineTo(x + 88, y + 24);
   ctx.stroke();
+
+  // Diagonal volumetric sunbeam / moonlight shaft across interior
+  ctx.save();
+  const beamGrad = ctx.createLinearGradient(x, y, x + w * 1.4, y + h * 2.1);
+  beamGrad.addColorStop(0, dark ? "rgba(125, 211, 252, 0.14)" : "rgba(254, 249, 195, 0.28)");
+  beamGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w + 280, y + h + 460);
+  ctx.lineTo(x + 140, y + h + 460);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPottedPlant2D(ctx, x, y, stroke, s = 1.0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  fillStrokeRect(ctx, -28, -52, 56, 52, "#b45309", stroke, 4, 8);
+  fillStrokeRect(ctx, -34, -62, 68, 14, "#92400e", stroke, 4, 5);
+  ctx.fillStyle = "#16a34a";
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 4;
+  for (const [ang, rx, ry] of [[-0.55, 18, 42], [0, 20, 50], [0.55, 18, 42]]) {
+    ctx.save();
+    ctx.translate(0, -64);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.ellipse(0, -ry * 0.65, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawWallShelf2D(ctx, x, y, w, stroke) {
+  fillStrokeRect(ctx, x, y, w, 16, "#78350f", stroke, 4, 5);
+  const cols = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#f8fafc"];
+  for (let i = 0; i < Math.floor((w - 24) / 48); i++) {
+    const bx = x + 16 + i * 48;
+    const bh = 38 + (i % 3) * 14;
+    fillStrokeRect(ctx, bx, y - bh, 32, bh, cols[i % cols.length], stroke, 3, 6);
+  }
 }
 
 function drawDistantHills(ctx, yBase, color1, color2) {
@@ -492,12 +539,23 @@ export function drawScene2D(ctx, sceneName = "room", opts = {}) {
       ctx.fillText("• Espresso   65฿", 560, 410);
       ctx.fillText("• Thai Tea   55฿", 560, 465);
       ctx.fillText("• Croissant  70฿", 560, 520);
-      // Pendant lamps
+      // Pendant lamps with warm light cones + wall shelf & potted plants
       for (const lx of [280, 540, 800]) {
         ctx.strokeStyle = stroke; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, 175); ctx.stroke();
+        const cone = ctx.createLinearGradient(lx, 205, lx, 620);
+        cone.addColorStop(0, "rgba(254, 240, 138, 0.26)");
+        cone.addColorStop(1, "rgba(254, 240, 138, 0)");
+        ctx.fillStyle = cone;
+        ctx.beginPath();
+        ctx.moveTo(lx - 26, 205); ctx.lineTo(lx + 26, 205);
+        ctx.lineTo(lx + 125, 620); ctx.lineTo(lx - 125, 620);
+        ctx.closePath(); ctx.fill();
         fillStrokeRect(ctx, lx - 36, 175, 72, 34, "#f59e0b", stroke, 4, 14);
       }
+      drawWallShelf2D(ctx, 515, 680, 420, stroke);
+      drawPottedPlant2D(ctx, 115, FLOOR_Y - 76, stroke, 1.35);
+      drawPottedPlant2D(ctx, 965, FLOOR_Y - 76, stroke, 1.25);
       break;
     }
 
@@ -779,10 +837,12 @@ export function drawScene2D(ctx, sceneName = "room", opts = {}) {
         ctx.fill();
         ctx.stroke();
 
-        // Framed wall art center-left
+        // Framed wall art center-left + wall shelf + potted plant
         fillStrokeRect(ctx, 355, 310, 230, 195, dark ? "#1e293b" : "#fef3c7", "#78350f", 10, 8);
         ctx.fillStyle = pal.accent;
         ctx.beginPath(); ctx.arc(470, 408, 48, 0, Math.PI * 2); ctx.fill();
+        drawWallShelf2D(ctx, 355, 620, 240, stroke);
+        drawPottedPlant2D(ctx, 945, FLOOR_Y - 76, stroke, 1.3);
       }
       break;
     }
