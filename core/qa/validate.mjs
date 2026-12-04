@@ -390,6 +390,12 @@ export function validateStoryboard(input, options = {}) {
             if (actor.lookAt !== undefined && !VALID_LOOK_AT.includes(actor.lookAt)) {
               errors.push(`${ap}.lookAt: invalid "${actor.lookAt}". Allowed: ${VALID_LOOK_AT.join(", ")}`);
             }
+            if (actor.indicator !== undefined) {
+              const VALID_INDICATORS = ["glow_nose", "question", "exclamation", "sweat", "heart"];
+              if (!VALID_INDICATORS.includes(actor.indicator)) {
+                errors.push(`${ap}.indicator: invalid "${actor.indicator}". Allowed: ${VALID_INDICATORS.join(", ")}`);
+              }
+            }
             if (actor.enterFrom !== undefined && !VALID_ENTER_FROM.includes(actor.enterFrom)) {
               errors.push(`${ap}.enterFrom: invalid "${actor.enterFrom}". Allowed: ${VALID_ENTER_FROM.join(", ")}`);
             }

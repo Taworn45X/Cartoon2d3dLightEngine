@@ -331,6 +331,7 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
             styleMode,
             rimColor,
             silhouette: Boolean(actor.silhouette),
+            indicator: actor.indicator || null,
           }),
       });
     });

@@ -37,7 +37,8 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 - **`shots[]`**: `{ id (unique), key (unique), t (str), scene (manifest), mood?, say?, pause? (0..30), sfx?, camera? (manifest, "static"), pose? (manifest), lighting? (manifest), effects? (manifest), chips? ([str|{ text, small?, atWord?, atProgress? }]), counter? ({ from?, to, prefix?, suffix?, atWord?, atProgress?, dur?, y?, color? }), transition? ("dip-to-black"|"none"), actors? ([{ cast, outfit?, hair?, accessories?, pose?, action?, hold?, silhouette?, talking?, at?, layer?, facing?, x?, y?, z?, scale? }]), props? ([{ id?, type? (manifest), asset? (catalog id@ver), at?, layer?, facing?, scale?, x?, y?, z?, rotationY? }]), forma_parts? ([{ id, pipe }], 3d-diorama) }`.
 
 ## Medium-Model Quality Rules & Progressive References
-Load ONLY the reference needed for the current step (each <600 tokens):
+Load ONLY the reference needed for the current step (each <700 tokens):
+- **Directing Plan:** `skills/lightengine-core/references/directing-plan.md` (World Rule -> Per-Beat Table -> Living Places -> 4-Question Actor Check -> Opening Proof Gate)
 - **Story & Hook:** `skills/lightengine-core/references/script-and-hook.md` (3s hook, <=55 Thai chars/shot, `t`/`say`/gender match, natural closing)
 - **Genre Craft:** `skills/lightengine-core/references/genre-craft.md` (`2d-sketch` explainer arc, `2d-atmos` horror "tell don't show" + safeguards, `3d-diorama` landmarks & continuity)
 - **QA & Fixes:** `skills/lightengine-core/references/qa-and-troubleshooting.md` (mandatory 6-point `sheet.jpg` gate + fast error table)

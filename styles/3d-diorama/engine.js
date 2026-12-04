@@ -240,6 +240,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       action: actor.action || null,
       hold: actor.hold || null,
       holdHand: actor.holdHand || (placement.x > 0.55 ? "left" : "right"),
+      indicator: actor.indicator || null,
       lookAt: actor.lookAt || null,
       enterFrom: actor.enterFrom || null,
       seed: actor.seed ?? baseSeed * 31 + idx + 1,

@@ -587,6 +587,41 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     if (held) targetSocket.add(held);
   }
 
+  // Visual storytelling indicator on head (glow_nose, question, exclamation, sweat, heart)
+  let indicatorMesh = null;
+  if (opts.indicator) {
+    const ind = new THREE.Group();
+    ind.name = `indicator-${opts.indicator}`;
+    if (opts.indicator === "glow_nose") {
+      const noseMat = mat(THREE, "#ff3b30", { emissive: "#ff2d20", emissiveIntensity: 2.6, roughness: 0.18 });
+      ind.add(part(THREE, sphGeo(THREE, 0.064, 14, 12), noseMat, 0, -0.025, 0.22));
+      const haloMat = new THREE.MeshBasicMaterial({ color: 0xff5a4f, transparent: true, opacity: 0.45 });
+      ind.add(part(THREE, sphGeo(THREE, 0.115, 14, 12), haloMat, 0, -0.025, 0.225));
+      const noseLight = new THREE.PointLight(0xff453a, 2.6, 3.4, 1.5);
+      noseLight.position.set(0, -0.02, 0.34);
+      ind.add(noseLight);
+    } else if (opts.indicator === "exclamation") {
+      const exMat = mat(THREE, "#ef4444", { emissive: "#dc2626", emissiveIntensity: 1.1, roughness: 0.3 });
+      ind.add(part(THREE, boxGeo(THREE, 0.065, 0.22, 0.055), exMat, 0, 0.48, 0.02));
+      ind.add(part(THREE, sphGeo(THREE, 0.04, 10, 10), exMat, 0, 0.32, 0.02));
+    } else if (opts.indicator === "question") {
+      const qMat = mat(THREE, "#facc15", { emissive: "#eab308", emissiveIntensity: 1.0, roughness: 0.3 });
+      ind.add(part(THREE, torGeo(THREE, 0.075, 0.026, 10, 18), qMat, 0, 0.52, 0.02));
+      ind.add(part(THREE, boxGeo(THREE, 0.05, 0.11, 0.05), qMat, 0, 0.41, 0.02));
+      ind.add(part(THREE, sphGeo(THREE, 0.036, 10, 10), qMat, 0, 0.31, 0.02));
+    } else if (opts.indicator === "sweat") {
+      const swMat = mat(THREE, "#38bdf8", { emissive: "#0284c7", emissiveIntensity: 0.8, roughness: 0.15 });
+      ind.add(part(THREE, sphGeo(THREE, 0.042, 10, 10), swMat, 0.21, 0.09, 0.14, 0.8, 1.35, 0.8));
+    } else if (opts.indicator === "heart") {
+      const hMat = mat(THREE, "#fb7185", { emissive: "#f43f5e", emissiveIntensity: 1.1, roughness: 0.3 });
+      ind.add(part(THREE, sphGeo(THREE, 0.065, 10, 10), hMat, -0.048, 0.46, 0.02));
+      ind.add(part(THREE, sphGeo(THREE, 0.065, 10, 10), hMat, 0.048, 0.46, 0.02));
+      ind.add(part(THREE, boxGeo(THREE, 0.11, 0.11, 0.08), hMat, 0, 0.41, 0.02).rotateZ(Math.PI / 4));
+    }
+    head.add(ind);
+    indicatorMesh = ind;
+  }
+
   const rig = {
     scaleRoot,
     hips,
@@ -594,6 +629,7 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     head,
     eyes,
     mouth,
+    indicatorMesh,
     leftShoulder: leftArm.shoulder,
     leftElbow: leftArm.elbow,
     leftHandSocket: leftArm.handSocket,

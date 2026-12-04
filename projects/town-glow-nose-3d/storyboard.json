@@ -1,0 +1,130 @@
+{
+  "meta": {
+    "title": "ในเมืองนี้ ใครโกหกจมูกจะสว่าง",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 77,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_barista@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "rule",
+      "t": "ในเมืองนี้ ใครโกหก [จมูกจะสว่าง] ทันที",
+      "say": "ในเมืองนี้ ใครโกหกจมูกจะสว่างทันที",
+      "pause": 0.25,
+      "sfx": "pop@0.2",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "camera": "slow-push",
+      "actors": [
+        { "cast": "mint", "pose": "shocked", "lookAt": "right", "indicator": "exclamation", "at": "left" },
+        { "cast": "ton", "pose": "waving", "hold": "coffee_cup", "indicator": "glow_nose", "at": "right" }
+      ],
+      "props": []
+    },
+    {
+      "id": "s2",
+      "key": "town",
+      "t": "ทั้งเมืองเลย [ไม่มีใครกล้าโกหก] กันเลย",
+      "say": "ทั้งเมืองเลย ไม่มีใครกล้าโกหกกันเลย",
+      "pause": 0.25,
+      "scene": "street",
+      "mood": "calm",
+      "camera": "orbit",
+      "actors": [
+        { "cast": "mint", "pose": "waving", "at": "left" },
+        { "cast": "ton", "pose": "idle", "at": "right" }
+      ],
+      "props": []
+    },
+    {
+      "id": "s3",
+      "key": "dilemma",
+      "t": "แต่วันหนึ่ง ผม [แอบซ่อนของขวัญ] ไว้ในห้อง",
+      "say": "แต่วันหนึ่ง ผมแอบซ่อนของขวัญไว้ในห้อง",
+      "pause": 0.3,
+      "scene": "living_room",
+      "mood": "warm",
+      "camera": "slow-push",
+      "actors": [
+        { "cast": "mint", "pose": "walking", "action": "walk_in", "enterFrom": "left", "indicator": "question", "at": "left" },
+        { "cast": "ton", "pose": "scared", "hold": "gift_box", "indicator": "sweat", "at": "right" }
+      ],
+      "props": []
+    },
+    {
+      "id": "s4",
+      "key": "lie",
+      "t": "ผมรีบบอกว่า [ไม่มีอะไร] แต่จมูกดันสว่างวาบ!",
+      "say": "ผมรีบบอกว่าไม่มีอะไร แต่จมูกดันสว่างวาบ",
+      "pause": 0.3,
+      "sfx": "ding@0.25",
+      "scene": "living_room",
+      "continuity": "continue",
+      "mood": "hollow",
+      "camera": "jolt",
+      "actors": [
+        { "cast": "mint", "pose": "pointing", "lookAt": "right", "indicator": "question", "at": "left" },
+        { "cast": "ton", "pose": "waving", "hold": "gift_box", "indicator": "glow_nose", "at": "right" }
+      ],
+      "props": []
+    },
+    {
+      "id": "s5",
+      "key": "callback",
+      "t": "กลับมาร้านกาแฟ เธอจ้อง [จมูกแดง] ของผมไม่วางตา",
+      "say": "กลับมาร้านกาแฟ เธอจ้องจมูกแดงของผมไม่วางตา",
+      "pause": 0.3,
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "camera": "slow-push",
+      "actors": [
+        { "cast": "mint", "pose": "pointing", "lookAt": "right", "indicator": "exclamation", "at": "left" },
+        { "cast": "ton", "pose": "sad", "indicator": "glow_nose", "at": "right" }
+      ],
+      "props": []
+    },
+    {
+      "id": "s6",
+      "key": "twist",
+      "t": "เธอบอกไม่ได้แอบดู แต่ [จมูกเธอก็สว่าง] เหมือนกัน!",
+      "say": "เธอบอกว่าไม่ได้แอบดู แต่จมูกเธอก็สว่างเหมือนกันครับ",
+      "pause": 0.4,
+      "sfx": "pop@0.2",
+      "scene": "cafe_shop",
+      "continuity": "continue",
+      "mood": "playful",
+      "camera": "pull-back",
+      "effects": ["sparkles"],
+      "actors": [
+        { "cast": "mint", "pose": "waving", "indicator": "glow_nose", "at": "left" },
+        { "cast": "ton", "pose": "shocked", "lookAt": "left", "indicator": "exclamation", "at": "right" }
+      ],
+      "props": []
+    }
+  ]
+}

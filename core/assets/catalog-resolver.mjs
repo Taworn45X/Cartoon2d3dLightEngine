@@ -22,8 +22,8 @@ const DEFAULT_SCENE_ANCHORS = Object.freeze({
 // to each 3D stage's real furniture, counter, doorway, or chalkboard.
 const STAGE_CHARACTER_LANDMARKS = Object.freeze({
   cafe_shop: {
-    left: { x: -0.68, z: 0.45, rotationY: 0.36 },
-    right: { x: 0.68, z: 0.85, rotationY: -0.36 },
+    left: { x: -0.56, z: 0.48, rotationY: 0.36 },
+    right: { x: 0.54, z: 0.78, rotationY: -0.36 },
     center: { x: 0, z: 0.65, rotationY: 0 },
   },
   haunted_corridor: {

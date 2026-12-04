@@ -784,6 +784,47 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     }
   }
 
+  // Visual storytelling indicator (glow_nose, question, exclamation, sweat, heart)
+  if (opts.indicator) {
+    const bob = Math.sin(t * 6 + ph) * 5;
+    if (opts.indicator === "glow_nose" && !isBackView) {
+      const nx = lookShift * 0.7;
+      const ny = headY + 10;
+      const g = ctx.createRadialGradient(nx, ny, 4, nx, ny, 44);
+      g.addColorStop(0, "rgba(255, 59, 48, 0.95)");
+      g.addColorStop(0.45, "rgba(255, 107, 90, 0.55)");
+      g.addColorStop(1, "rgba(255, 59, 48, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(nx, ny, 44, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ff3b30"; ctx.strokeStyle = stroke; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(nx, ny, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (opts.indicator === "question" || opts.indicator === "exclamation") {
+      const sym = opts.indicator === "question" ? "?" : "!";
+      const col = opts.indicator === "question" ? "#facc15" : "#ef4444";
+      ctx.font = "800 56px Kanit, sans-serif";
+      ctx.textAlign = "center";
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = stroke;
+      ctx.strokeText(sym, 0, headY - headR - 36 + bob);
+      ctx.fillStyle = col;
+      ctx.fillText(sym, 0, headY - headR - 36 + bob);
+    } else if (opts.indicator === "sweat") {
+      ctx.fillStyle = "#38bdf8"; ctx.strokeStyle = stroke; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(headR - 8, headY - 26 + bob * 0.5);
+      ctx.quadraticCurveTo(headR + 8, headY - 4 + bob * 0.5, headR - 8, headY + 2 + bob * 0.5);
+      ctx.quadraticCurveTo(headR - 20, headY - 4 + bob * 0.5, headR - 8, headY - 26 + bob * 0.5);
+      ctx.fill(); ctx.stroke();
+    } else if (opts.indicator === "heart") {
+      ctx.fillStyle = "#fb7185"; ctx.strokeStyle = stroke; ctx.lineWidth = 4;
+      const hy = headY - headR - 52 + bob;
+      ctx.beginPath();
+      ctx.arc(-10, hy, 12, 0, Math.PI * 2);
+      ctx.arc(10, hy, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   ctx.restore();
   ctx.restore();
 
