@@ -9,14 +9,15 @@ Pre-tuned 9:16 Three.js stages with `PCFSoftShadowMap`, compound 3D props (furni
 
 ## Allowed Enums (`styles/3d-diorama/manifest.json`)
 - **moods**: `dread`, `hollow`, `calm`, `playful`, `warm`, `clinical`
-- **scenes (27 stages)**:
-  - *Home/Rooms*: `room`, `living_room`, `bedroom`, `bathroom`, `kitchen`, `attic`, `basement`, `corridor`
-  - *Buildings/Public*: `classroom`, `cafe_shop`, `hospital_room`, `detective_office`, `office`, `elevator_lobby`, `library`, `convenience_store`, `police_station`
-  - *Forest/Nature/Outdoor*: `forest`, `forest_camp`, `park`, `beach`, `street`, `alley`, `rooftop`, `town_square`, `pedestal`, `studio_stage`
-- **cameras**: `static`, `slow-push`, `pull-back`, `jolt`, `orbit`
+- **scenes (37 stages, with built-in 9:16 landmarks on core indoor rooms)**:
+  - *Home/Rooms*: `room`, `living_room` (sofa+lamp+art), `bedroom`, `bathroom`, `kitchen` (counter+cabinets+fridge), `attic`, `basement`, `corridor`, `haunted_corridor`, `elevator_lobby`, `elevator_interior`
+  - *Buildings/Public*: `classroom` (chalkboard+clock+desk), `cafe_shop` (counter+espresso+pastry+lamps+menu), `hospital_room` (bed+monitor+cross), `detective_office` (evidence board+desk), `office`, `library`, `convenience_store`, `police_station`, `rmuti_campus`
+  - *Thai/Outdoor*: `isaan_rice_field`, `isaan_road`, `isaan_welcome_sign`, `haunted_house_isaan`, `mor_lam_stage`, `city_skyline`, `city_welcome_sign`, `forest`, `forest_camp`, `park`, `beach`, `street`, `alley`, `rooftop`, `town_square`, `pedestal`, `studio_stage`
+- **cameras**: `static`, `slow-push`, `pull-back`, `jolt`, `orbit`, `helicopter-flyover`, `city-pan-in`, `wide-establish` (full place), `close-left` / `close-right` (face/reveal close-up), `over-shoulder-left` / `over-shoulder-right` (3/4 depth)
 - **lighting** (`shots[].lighting`): `studio-key`, `moonlight`, `flicker`, `candle`, `neon-rim`, `sunset`, `overcast`, `studio_soft`, `noir_rim`, `warm_desk`, `cold_corridor`
-- **poses** (`shots[].pose` / `actors[].pose`): `idle`, `pointing`, `thinking`, `shocked`, `walking`, `sitting`, `waving`, `cheering`, `sad`
-- **effects** (`shots[].effects[]`): `warm-dust`, `rain`, `sparkles`, `snow`, `fog-heavy`
+- **poses** (`shots[].pose` / `actors[].pose`): `idle`, `pointing`, `thinking` (skeptical brows), `shocked`, `walking`, `sitting`, `waving`, `cheering`, `sad`, `scared`, `hide_behind` (tucks held prop behind back), `punch_flurry`, `mor_lam_dance`, `fon_dance`
+- **indicators** (`actors[].indicator`): `glow_nose` (localized nose bulb), `question` (`?`), `exclamation` (`!`), `sweat`, `heart`
+- **effects** (`shots[].effects[]`): `warm-dust`, `rain`, `sparkles`, `snow`, `fog-heavy`, `disco-lights`, `fireflies`, `ghost-orbs`, `lightning`, `smoke-exhaust`, `confetti`
 - **catalog** (`assets/catalog/`):
   - *Characters (`cast.*.character`)*: `char_mint@1.0.0`, `char_ton@1.0.0`, `char_ploy@1.0.0`
   - *Outfits (`outfit`)*: `outfit_casual_hoodie@1.0.0`, `outfit_detective_coat@1.0.0`, `outfit_street_jacket@1.0.0`, `outfit_school_uniform@1.0.0`, `outfit_cafe_dress@1.0.0`, `outfit_sport_tee@1.0.0`
