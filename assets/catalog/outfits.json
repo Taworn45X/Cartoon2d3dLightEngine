@@ -1,0 +1,171 @@
+{
+  "version": "1.1.0",
+  "items": [
+    {
+      "id": "outfit_casual_hoodie",
+      "version": "1.0.0",
+      "displayName": "Sunny Hoodie & Jeans",
+      "top": { "style": "hoodie", "color": "#f59e0b", "accent": "#fffbeb" },
+      "bottom": { "style": "pants", "color": "#1e3a5f" },
+      "shoes": { "color": "#f8fafc" },
+      "accessories": []
+    },
+    {
+      "id": "outfit_detective_coat",
+      "version": "1.0.0",
+      "displayName": "Midnight Detective Jacket",
+      "top": { "style": "jacket", "color": "#1e293b", "accent": "#f1f5f9" },
+      "bottom": { "style": "pants", "color": "#0f172a" },
+      "shoes": { "color": "#3b2314" },
+      "accessories": [{ "type": "scarf", "color": "#dc2626" }]
+    },
+    {
+      "id": "outfit_street_jacket",
+      "version": "1.0.0",
+      "displayName": "Teal Street Jacket",
+      "top": { "style": "jacket", "color": "#0d9488", "accent": "#f8fafc" },
+      "bottom": { "style": "pants", "color": "#1f2937" },
+      "shoes": { "color": "#111827" },
+      "accessories": [{ "type": "backpack", "color": "#d97706" }]
+    },
+    {
+      "id": "outfit_school_uniform",
+      "version": "1.0.0",
+      "displayName": "Thai School Blouse & Skirt",
+      "top": { "style": "blouse", "color": "#f8fafc", "accent": "#1d4ed8" },
+      "bottom": { "style": "skirt", "color": "#1e3a8a" },
+      "socks": "#ffffff",
+      "shoes": { "color": "#111827" },
+      "accessories": []
+    },
+    {
+      "id": "outfit_student_boy",
+      "version": "1.0.0",
+      "displayName": "Thai Student Boy Uniform",
+      "top": { "style": "tshirt", "color": "#f8fafc", "accent": "#1e3a8a" },
+      "bottom": { "style": "pants", "color": "#78350f" },
+      "socks": "#ffffff",
+      "shoes": { "color": "#111827" },
+      "accessories": [{ "type": "backpack", "color": "#2563eb" }]
+    },
+    {
+      "id": "outfit_cafe_dress",
+      "version": "1.0.0",
+      "displayName": "Coral Summer Dress",
+      "top": { "style": "dress", "color": "#fb7185", "accent": "#fff1f2" },
+      "bottom": { "style": "skirt", "color": "#fb7185" },
+      "socks": "#fff1f2",
+      "shoes": { "color": "#7c2d12" },
+      "accessories": []
+    },
+    {
+      "id": "outfit_sport_tee",
+      "version": "1.0.0",
+      "displayName": "Cobalt Sport Tee",
+      "top": { "style": "tshirt", "color": "#2563eb", "accent": "#fde047" },
+      "bottom": { "style": "pants", "color": "#1e293b" },
+      "shoes": { "color": "#ef4444" },
+      "accessories": [{ "type": "cap", "color": "#2563eb" }]
+    },
+    {
+      "id": "outfit_doctor",
+      "version": "1.0.0",
+      "displayName": "Hospital Doctor Lab Coat",
+      "top": { "style": "lab_coat", "color": "#f8fafc", "accent": "#0ea5e9" },
+      "bottom": { "style": "pants", "color": "#0369a1" },
+      "shoes": { "color": "#e2e8f0" },
+      "accessories": [{ "type": "stethoscope", "color": "#0f172a" }]
+    },
+    {
+      "id": "outfit_nurse",
+      "version": "1.0.0",
+      "displayName": "Hospital Nurse Uniform",
+      "top": { "style": "blouse", "color": "#ecfeff", "accent": "#06b6d4" },
+      "bottom": { "style": "skirt", "color": "#cffafe" },
+      "socks": "#ffffff",
+      "shoes": { "color": "#f8fafc" },
+      "accessories": [{ "type": "nurse_cap", "color": "#ffffff" }]
+    },
+    {
+      "id": "outfit_police",
+      "version": "1.0.0",
+      "displayName": "Police Officer Uniform",
+      "top": { "style": "uniform", "color": "#1e3a8a", "accent": "#facc15" },
+      "bottom": { "style": "pants", "color": "#172554" },
+      "shoes": { "color": "#0f172a" },
+      "accessories": [{ "type": "police_cap", "color": "#1e3a8a" }]
+    },
+    {
+      "id": "outfit_chef",
+      "version": "1.0.0",
+      "displayName": "Master Chef Coat & Toque",
+      "top": { "style": "chef_coat", "color": "#ffffff", "accent": "#dc2626" },
+      "bottom": { "style": "pants", "color": "#1f2937" },
+      "shoes": { "color": "#111827" },
+      "accessories": [{ "type": "chef_hat", "color": "#ffffff" }]
+    },
+    {
+      "id": "outfit_barista",
+      "version": "1.0.0",
+      "displayName": "Cafe Barista Apron",
+      "top": { "style": "apron", "color": "#fef3c7", "accent": "#14532d" },
+      "bottom": { "style": "pants", "color": "#1f2937" },
+      "shoes": { "color": "#451a03" },
+      "accessories": [{ "type": "cap", "color": "#14532d" }]
+    },
+    {
+      "id": "outfit_teacher",
+      "version": "1.0.0",
+      "displayName": "School Teacher Cardigan",
+      "top": { "style": "cardigan", "color": "#92400e", "accent": "#fefce8" },
+      "bottom": { "style": "skirt", "color": "#334155" },
+      "shoes": { "color": "#451a03" },
+      "accessories": [{ "type": "glasses", "color": "#1e293b" }]
+    },
+    {
+      "id": "outfit_detective_trench",
+      "version": "1.0.0",
+      "displayName": "Classic Detective Trench & Fedora",
+      "top": { "style": "trench", "color": "#b48a5a", "accent": "#f8fafc" },
+      "bottom": { "style": "pants", "color": "#3f2e21" },
+      "shoes": { "color": "#291c14" },
+      "accessories": [{ "type": "fedora", "color": "#926c44" }]
+    },
+    {
+      "id": "outfit_thai_chut_thai",
+      "version": "1.0.0",
+      "displayName": "Thai Traditional Sabai & Chong Kraben",
+      "top": { "style": "chut_thai", "color": "#9f1239", "accent": "#facc15" },
+      "bottom": { "style": "skirt", "color": "#7c2d12" },
+      "shoes": { "color": "#ca8a04" },
+      "accessories": []
+    },
+    {
+      "id": "outfit_isaan_mor_lam",
+      "version": "1.0.0",
+      "displayName": "Isaan Mo Hom & Pha Khao Ma",
+      "top": { "style": "isaan_mor_lam", "color": "#1e3a8a", "accent": "#dc2626" },
+      "bottom": { "style": "pants", "color": "#172554" },
+      "shoes": { "color": "#451a03" },
+      "accessories": []
+    },
+    {
+      "id": "outfit_thai_ghost_shroud",
+      "version": "1.0.0",
+      "displayName": "Thai Ghost Tattered White Shroud",
+      "top": { "style": "ghost_shroud", "color": "#cbd5e1", "accent": "#64748b" },
+      "bottom": { "style": "skirt", "color": "#94a3b8" },
+      "shoes": { "color": "#475569" },
+      "accessories": []
+    },
+    {
+      "id": "outfit_dek_waen_tee",
+      "version": "1.0.0",
+      "displayName": "Street Racer Tee (Shows Tattoos)",
+      "top": { "style": "tshirt", "color": "#111827", "accent": "#ef4444", "tattoo": "tribal_sleeve" },
+      "bottom": { "style": "pants", "color": "#1e3a5f" },
+      "shoes": { "color": "#f8fafc" },
+      "accessories": []
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+{
+  "meta": {
+    "title": "สั่งเดลิเวอรีทุกมื้อ หนึ่งปีหายไปเท่าไหร่",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "style": "2d-sketch",
+  "mood": "warm",
+  "seed": 108,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_detective_coat@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "hook",
+      "t": "หิวปุ๊บ กด [สั่งเดลิเวอรี] ค่าส่งแค่ [35 บาท] เอง",
+      "say": "หิวปุ๊บ กดสั่งเดลิเวอรี ค่าส่งแค่สามสิบห้าบาทเอง",
+      "pause": 0.25,
+      "sfx": "pop@0.15",
+      "scene": "room",
+      "mood": "curious",
+      "camera": "slow-push",
+      "chips": [
+        { "text": "ค่าส่งมื้อละ [35 บาท]", "atProgress": 0.08 }
+      ],
+      "actors": [
+        { "cast": "mint", "pose": "waving", "hold": "phone", "at": "center" }
+      ],
+      "props": [
+        { "type": "sofa", "at": "left", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "lunch",
+      "t": "มื้อเที่ยงที่ออฟฟิศ ก็กดสั่งอีก [วันละ 2 รอบ]",
+      "say": "มื้อเที่ยงที่ออฟฟิศ ก็กดสั่งอีกวันละสองรอบ",
+      "pause": 0.25,
+      "scene": "office",
+      "mood": "warm",
+      "camera": "pan-right",
+      "chips": [
+        { "text": "สั่งทุกวัน [วันละ 2 รอบ]", "atProgress": 0.1 }
+      ],
+      "actors": [
+        { "cast": "mint", "pose": "idle", "hold": "coffee_cup", "at": "left" },
+        { "cast": "ton", "pose": "thinking", "hold": "clipboard", "at": "right" }
+      ],
+      "props": [
+        { "type": "desk", "at": "center", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "math",
+      "t": "ลองคูณ [365 วัน] ดู ตัวเลขนี้มีสะดุ้ง",
+      "say": "ลองคูณสามร้อยหกสิบห้าวันดู ตัวเลขนี้มีสะดุ้ง",
+      "pause": 0.35,
+      "sfx": "whoosh@0.1",
+      "scene": "whiteboard",
+      "mood": "energetic",
+      "camera": "slow-push",
+      "chips": [
+        { "text": "ค่าส่งอย่างเดียว [1 ปี]", "atProgress": 0.05 },
+        { "text": "ตัวเลขเป็นตัวอย่างคำนวณ", "small": true, "atProgress": 0.2 }
+      ],
+      "counter": {
+        "from": 0,
+        "to": 25550,
+        "prefix": "฿",
+        "suffix": " / ปี",
+        "atProgress": 0.15,
+        "dur": 1.6,
+        "y": 545
+      },
+      "actors": [
+        { "cast": "mint", "pose": "shocked", "at": "left" },
+        { "cast": "ton", "pose": "pointing", "hold": "magnifier", "at": "right" }
+      ],
+      "props": []
+    },
+    {
+      "id": "s4",
+      "key": "markup",
+      "t": "ยังไม่รวมราคาบวกเพิ่มในแอป อีกมื้อละ [20 บาท]",
+      "say": "ยังไม่รวมราคาบวกเพิ่มในแอป อีกมื้อละยี่สิบบาท",
+      "pause": 0.3,
+      "scene": "cafe_shop",
+      "mood": "tense",
+      "camera": "pan-left",
+      "chips": [
+        { "text": "บวกราคาในแอป [+20 บาท/มื้อ]", "atProgress": 0.08 }
+      ],
+      "counter": {
+        "from": 25550,
+        "to": 40150,
+        "prefix": "฿",
+        "suffix": " / ปี",
+        "atProgress": 0.15,
+        "dur": 1.5,
+        "y": 510,
+        "color": "#ef4444"
+      },
+      "actors": [
+        { "cast": "mint", "pose": "sad", "at": "left" },
+        { "cast": "ton", "pose": "thinking", "hold": "phone", "at": "right" }
+      ],
+      "props": [
+        { "type": "counter", "at": "center", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "cook",
+      "t": "ลองสลับมา [ทำกินเอง] แค่อาทิตย์ละ 3 วัน",
+      "say": "ลองสลับมาทำกินเอง แค่อาทิตย์ละสามวัน",
+      "pause": 0.25,
+      "sfx": "pop@0.15",
+      "scene": "kitchen",
+      "mood": "playful",
+      "camera": "slow-push",
+      "effects": ["sparkles"],
+      "chips": [
+        { "text": "สลับทำกินเอง [3 วัน/สัปดาห์]", "atProgress": 0.08 }
+      ],
+      "actors": [
+        { "cast": "mint", "pose": "cheering", "hold": "frying_pan", "at": "left" },
+        { "cast": "ton", "pose": "waving", "at": "right" }
+      ],
+      "props": [
+        { "type": "table", "at": "center", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "close",
+      "t": "สิ้นปีมีเงินเหลือ [หลักหมื่น] คุณสั่งกี่รอบต่ออาทิตย์?",
+      "say": "สิ้นปีมีเงินเหลือหลักหมื่น แล้วคุณสั่งเดลิเวอรีกี่รอบต่ออาทิตย์คะ",
+      "pause": 0.3,
+      "scene": "park",
+      "mood": "warm",
+      "camera": "pull-back",
+      "effects": ["warm-dust"],
+      "chips": [
+        { "text": "ประหยัดได้ [หลักหมื่น/ปี]", "atProgress": 0.08 }
+      ],
+      "actors": [
+        { "cast": "mint", "pose": "waving", "at": "left" },
+        { "cast": "ton", "pose": "cheering", "at": "right" }
+      ],
+      "props": [
+        { "type": "bench", "at": "center", "layer": "midground" }
+      ]
+    }
+  ]
+}

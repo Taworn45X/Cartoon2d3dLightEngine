@@ -1,0 +1,240 @@
+{
+  "meta": {
+    "title": "ของขวัญที่ส่งต่อ",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 303,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 13.5
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint",
+      "outfit": "outfit_casual_hoodie"
+    },
+    "ton": {
+      "character": "char_ton"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "เย็นวันหนึ่ง มินท์เห็นกล่องของขวัญวางอยู่บนโต๊ะ เธอตั้งใจเตรียมกล่องนี้ไว้ให้ต้น เพื่อนที่คอยช่วยเหลือเธอเสมอ มินท์จึงหยิบกล่องขึ้นมา แล้วเดินเข้าไปส่งให้ต้นด้วยความยินดี",
+      "say": "เย็นวันหนึ่ง มินท์เห็นกล่องของขวัญวางอยู่บนโต๊ะ เธอตั้งใจเตรียมกล่องนี้ไว้ให้ต้น เพื่อนที่คอยช่วยเหลือเธอเสมอ มินท์จึงหยิบกล่องขึ้นมา แล้วเดินเข้าไปส่งให้ต้นด้วยความยินดี",
+      "scene": "living_room",
+      "lighting": "studio-key",
+      "camera": "static",
+      "sfx": [
+        "pop",
+        "chime"
+      ],
+      "props": [
+        {
+          "id": "door_left",
+          "asset": "prop_interactive_door",
+          "x": -0.82,
+          "z": -1.15
+        },
+        {
+          "id": "door_right",
+          "asset": "prop_interactive_door",
+          "x": 0.82,
+          "z": -1.15
+        },
+        {
+          "id": "table1",
+          "asset": "prop_table",
+          "x": 0.05,
+          "z": 0.22,
+          "scale": 0.72
+        }
+      ],
+      "items": [
+        {
+          "id": "gift1",
+          "type": "gift_box",
+          "onProp": "table1"
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.78,
+          "z": 0.78,
+          "talking": true,
+          "sequence": [
+            {
+              "action": "walk",
+              "from": [
+                -0.78,
+                0.78
+              ],
+              "to": [
+                -0.32,
+                0.72
+              ],
+              "start": 0.02,
+              "end": 0.22
+            },
+            {
+              "action": "pick_up",
+              "object": "gift1",
+              "start": 0.24,
+              "end": 0.48,
+              "transferAt": 0.36
+            },
+            {
+              "action": "walk",
+              "to": [
+                0.1,
+                0.78
+              ],
+              "start": 0.5,
+              "end": 0.66
+            },
+            {
+              "action": "hand_over",
+              "object": "gift1",
+              "target": "ton",
+              "start": 0.68,
+              "end": 0.96,
+              "transferAt": 0.8
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.72,
+          "z": 0.78,
+          "facing": "left",
+          "talking": false
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ต้นรับของขวัญด้วยความประหลาดใจ เขาเดินไปเปิดประตูเพื่อรับลมเย็น แล้วค่อยค่อยวางกล่องลงบนพื้นอย่างระมัดระวัง ก่อนเดินกลับมาหามินท์ เพื่อกล่าวขอบคุณสำหรับน้ำใจของเพื่อน",
+      "say": "ต้นรับของขวัญด้วยความประหลาดใจ เขาเดินไปเปิดประตูเพื่อรับลมเย็น แล้วค่อยค่อยวางกล่องลงบนพื้นอย่างระมัดระวัง ก่อนเดินกลับมาหามินท์ เพื่อกล่าวขอบคุณสำหรับน้ำใจของเพื่อน",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "continuity": "continue",
+      "sfx": [
+        "knock",
+        "pop"
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": false,
+          "lookAtTarget": "ton"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "talking": true,
+          "sequence": [
+            {
+              "action": "walk",
+              "waypoints": [
+                [
+                  0.78,
+                  -0.45
+                ]
+              ],
+              "to": [
+                -0.72,
+                -0.45
+              ],
+              "start": 0.02,
+              "end": 0.3
+            },
+            {
+              "action": "open_door",
+              "target": "door_left",
+              "start": 0.32,
+              "end": 0.48
+            },
+            {
+              "action": "walk",
+              "to": [
+                -0.72,
+                0.22
+              ],
+              "faceEnd": 0,
+              "start": 0.5,
+              "end": 0.64
+            },
+            {
+              "action": "put_down",
+              "object": "gift1",
+              "start": 0.66,
+              "end": 0.78,
+              "transferAt": 0.72
+            },
+            {
+              "action": "walk",
+              "waypoints": [
+                [
+                  -0.72,
+                  -0.45
+                ],
+                [
+                  0.76,
+                  -0.45
+                ]
+              ],
+              "to": [
+                0.76,
+                0.78
+              ],
+              "faceEnd": 0,
+              "start": 0.8,
+              "end": 0.98
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ทั้งสองยืนมองกล่องของขวัญอยู่ด้วยกัน มินท์ยิ้มเพราะได้ทำสิ่งเล็กเล็กให้เพื่อน ส่วนต้นก็ดีใจที่มีคนคิดถึงเขา บางครั้งของขวัญที่สำคัญที่สุด อาจเป็นความใส่ใจที่เรามอบให้กัน",
+      "say": "ทั้งสองยืนมองกล่องของขวัญอยู่ด้วยกัน มินท์ยิ้มเพราะได้ทำสิ่งเล็กเล็กให้เพื่อน ส่วนต้นก็ดีใจที่มีคนคิดถึงเขา บางครั้งของขวัญที่สำคัญที่สุด อาจเป็นความใส่ใจที่เรามอบให้กัน",
+      "scene": "living_room",
+      "lighting": "sunset",
+      "camera": "static",
+      "continuity": "continue",
+      "sfx": [
+        "whoosh"
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_interactive_door": "1.0.0#2f9dd474370f2a31",
+      "prop_table": "1.0.0#b5073cf49cbf1993",
+      "scene_living_room": "1.0.0#384d8e90b3b72eb5"
+    }
+  }
+}

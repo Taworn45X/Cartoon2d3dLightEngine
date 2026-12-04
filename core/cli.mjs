@@ -1,0 +1,359 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { validateStoryboard } from "./qa/validate.mjs";
+import { loadAssetCatalog, buildAssetLock } from "./assets/catalog-node.mjs";
+import { writeAssSubtitles } from "./render/ass-subtitles.mjs";
+import { synthesizeShots, resolveFfmpeg, resolvePython } from "./tts/synth.mjs";
+import { alignVoiceover } from "./tts/align.mjs";
+import { writeSrt } from "./tts/srt.mjs";
+import { mixAudio } from "./audio/mixer.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ENGINE_ROOT = path.resolve(__dirname, "..");
+
+function parseFlags(args) {
+  const positional = [];
+  const flags = {};
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith("--")) {
+      const key = a.slice(2);
+      const next = args[i + 1];
+      if (next && !next.startsWith("--")) {
+        flags[key] = next;
+        i++;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { positional, flags };
+}
+
+function resolveStoryboardPath(target) {
+  if (!target) throw new Error("Missing <storyboard.json> path.");
+  const abs = path.resolve(target);
+  if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) {
+    return path.join(abs, "storyboard.json");
+  }
+  return abs;
+}
+
+async function cmdValidate(args) {
+  const { positional } = parseFlags(args);
+  const sbPath = resolveStoryboardPath(positional[0]);
+  const res = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
+
+  for (const w of res.warnings) {
+    console.warn(`WARN: ${w}`);
+  }
+  if (!res.ok) {
+    console.error(`INVALID (${res.elapsedMs} ms): ${sbPath}`);
+    for (const err of res.errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+  console.log(
+    `OK (${res.elapsedMs} ms): ${sbPath} [${res.storyboard.style}/${res.storyboard.mood}, ${res.storyboard.shots.length} shot(s)]`
+  );
+}
+
+async function cmdVoice(args) {
+  const { positional, flags } = parseFlags(args);
+  const sbPath = resolveStoryboardPath(positional[0]);
+  const res = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
+  if (!res.ok) {
+    console.error(`Validation failed for ${sbPath}:`);
+    for (const err of res.errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+
+  const projectDir = path.dirname(sbPath);
+  const sb = res.storyboard;
+
+  const synthRes = await synthesizeShots(sb, projectDir, { force: Boolean(flags.force) });
+  console.log(
+    `TTS (${sb.voice.provider}:${sb.voice.id}): ${synthRes.synthCount} synthesized, ${synthRes.cachedCount} cached`
+  );
+
+  const alignRes = alignVoiceover(sb, synthRes.lines, projectDir, {
+    tempo: flags.tempo ? Number(flags.tempo) : undefined,
+  });
+  console.log(
+    `Aligned: duration=${alignRes.timing.duration}s, tempo=${alignRes.tempo}, hushWindows=${alignRes.timing.hushWindows.length}`
+  );
+
+  const srtName = `${path.basename(projectDir)}.th_TH.srt`;
+  const srtPath = writeSrt(sb, alignRes.timing, path.join(projectDir, srtName));
+  const mixRes = mixAudio(sb, alignRes.timing, projectDir, alignRes.voiceoverPath);
+
+  console.log(`Created:`);
+  console.log(`  timing:    ${alignRes.timingPath}`);
+  console.log(`  voiceover: ${alignRes.voiceoverPath}`);
+  console.log(`  mix:       ${mixRes.mixPath} (${mixRes.cues.length} sfx cue(s))`);
+  console.log(`  srt:       ${srtPath}`);
+}
+
+function ensureFfmpegInPath() {
+  try {
+    const ff = resolveFfmpeg();
+    const dir = path.dirname(ff);
+    if (dir && dir !== "." && !(process.env.PATH || "").includes(dir)) {
+      process.env.PATH = `${dir}${path.delimiter}${process.env.PATH || ""}`;
+    }
+  } catch {
+    // doctor/voice will report missing ffmpeg
+  }
+}
+
+async function cmdInit(args) {
+  const { positional, flags } = parseFlags(args);
+  const slug = positional[0];
+  if (!slug) throw new Error("Usage: node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama]");
+  const style = flags.style || "2d-sketch";
+  const manifestPath = path.join(ENGINE_ROOT, "styles", style, "manifest.json");
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Unknown style "${style}". Allowed: 2d-sketch, 2d-atmos, 3d-diorama`);
+  }
+  const m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const projDir = path.join(ENGINE_ROOT, "projects", slug);
+  const sbPath = path.join(projDir, "storyboard.json");
+  if (fs.existsSync(sbPath) && !flags.force) {
+    throw new Error(`Already exists: ${sbPath} (use --force to overwrite)`);
+  }
+  fs.mkdirSync(projDir, { recursive: true });
+
+  const starter = {
+    meta: { title: slug, fps: 30, width: 1080, height: 1920 },
+    style,
+    mood: m.moods?.[0] || "curious",
+    voice: { provider: "edge", id: "th-TH-NiwatNeural", rateCharsPerSec: 14.4, pitch: "+0Hz" },
+    music: { mood: style === "2d-atmos" ? "dread" : "calm", level: 0.16, hushPauseSec: 1.5 },
+    shots: [
+      {
+        id: "s1",
+        key: "b1",
+        t: "ตัวอย่างประโยคเปิด [สำคัญ]",
+        pause: 0.4,
+        scene: m.scenes?.[0] || "blank",
+        camera: m.cameras?.[0] || "static",
+      },
+    ],
+  };
+  if (style === "3d-diorama") {
+    starter.shots[0].forma_parts = [
+      { id: "prop1", pipe: 'box(1.5, 1.5, 1.5) | mat("steel", color=(0.6, 0.7, 0.85), metallic=0.8, roughness=0.3)' },
+    ];
+  }
+  fs.writeFileSync(sbPath, JSON.stringify(starter, null, 2) + "\n", "utf8");
+  console.log(`Initialized: ${sbPath}`);
+  console.log(`Allowed moods:   ${(m.moods || []).join(", ")}`);
+  console.log(`Allowed scenes:  ${(m.scenes || []).join(", ")}`);
+  console.log(`Allowed cameras: ${(m.cameras || []).join(", ")}`);
+  console.log(`Allowed props:   ${(m.props || []).join(", ")}`);
+}
+
+async function cmdFrames(args) {
+  ensureFfmpegInPath();
+  const { positional, flags } = parseFlags(args);
+  const sbPath = resolveStoryboardPath(positional[0]);
+  const projectDir = path.dirname(sbPath);
+  const slug = path.basename(projectDir);
+  const videoPath = flags.video ? path.resolve(flags.video) : path.join(projectDir, "renders", `${slug}-final.mp4`);
+  const outPath = flags.out ? path.resolve(flags.out) : path.join(projectDir, "renders", "sheet.jpg");
+  if (!fs.existsSync(videoPath)) {
+    throw new Error(`Rendered video not found: ${videoPath}. Run 'render' or 'make' first.`);
+  }
+  const { generateContactSheet } = await import("./qa/sheet.mjs");
+  const res = await generateContactSheet({ videoPath, outPath });
+  console.log(`Contact sheet: ${res.outPath || outPath}`);
+}
+
+async function cmdLock(args) {
+  const { positional, flags } = parseFlags(args);
+  const sbPath = resolveStoryboardPath(positional[0]);
+  const sb = JSON.parse(fs.readFileSync(sbPath, "utf8"));
+  if (flags.seed !== undefined) {
+    const parsedSeed = Number(flags.seed);
+    if (!Number.isInteger(parsedSeed)) throw new Error(`Invalid --seed "${flags.seed}": must be an integer.`);
+    sb.seed = parsedSeed;
+  }
+  const catalog = loadAssetCatalog(ENGINE_ROOT);
+  sb.assetLock = buildAssetLock(sb, catalog);
+  fs.writeFileSync(sbPath, JSON.stringify(sb, null, 2) + "\n", "utf8");
+  const v = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
+  if (!v.ok) {
+    console.error(`Lock written but validation failed for ${sbPath}:`);
+    for (const err of v.errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+  console.log(`Locked ${Object.keys(sb.assetLock.assets).length} asset(s) (catalog v${sb.assetLock.catalogVersion}) in ${sbPath}`);
+}
+
+async function cmdRender(args) {
+  ensureFfmpegInPath();
+  const { positional, flags } = parseFlags(args);
+  const sbPath = resolveStoryboardPath(positional[0]);
+  const v = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
+  if (!v.ok) {
+    console.error(`Validation failed for ${sbPath}:`);
+    for (const err of v.errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+  const projectDir = path.dirname(sbPath);
+  const slug = path.basename(projectDir);
+  const timingPath = path.join(projectDir, "timing.json");
+  const mixPath = path.join(projectDir, "mix.wav");
+  const outPath = flags.out ? path.resolve(flags.out) : path.join(projectDir, "renders", `${slug}-final.mp4`);
+  const style = flags.style || v.storyboard.style;
+
+  let res;
+  if ((style === "2d-sketch" || style === "2d-atmos") && flags.backend === "rust") {
+    if (!fs.existsSync(timingPath)) {
+      throw new Error(`Missing ${timingPath}. Run 'voice' first for 2D renders.`);
+    }
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const silentPath = path.join(path.dirname(outPath), `${slug}-2d-silent.mp4`);
+    const engine2dBin = fs.existsSync("/usr/local/bin/engine-2d")
+      ? "/usr/local/bin/engine-2d"
+      : path.join(ENGINE_ROOT, "engine-2d", "target", "release", process.platform === "win32" ? "engine-2d.exe" : "engine-2d");
+    const binCmd = fs.existsSync(engine2dBin) ? engine2dBin : "engine-2d";
+    execFileSync(binCmd, ["--storyboard", sbPath, "--timing", timingPath, "--out", silentPath], { stdio: "inherit" });
+
+    const timing = JSON.parse(fs.readFileSync(timingPath, "utf8"));
+    const assPath = path.join(projectDir, `${slug}.th_TH.ass`);
+    writeAssSubtitles(v.storyboard, timing, assPath);
+
+    const ffmpeg = resolveFfmpeg();
+    const ffArgs = ["-y", "-loglevel", "error", "-i", silentPath];
+    const hasAudio = fs.existsSync(mixPath);
+    if (hasAudio) ffArgs.push("-i", mixPath);
+    const escapedAss = assPath.replace(/\\/g, "/").replace(/:/g, "\\:");
+    if (flags.subtitles !== "false") {
+      ffArgs.push("-vf", `ass='${escapedAss}'`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "18");
+    } else {
+      ffArgs.push("-c:v", "copy");
+    }
+    if (hasAudio) {
+      ffArgs.push("-c:a", "aac", "-b:a", "192k", "-shortest");
+    } else {
+      ffArgs.push("-an");
+    }
+    ffArgs.push("-movflags", "+faststart", outPath);
+    execFileSync(ffmpeg, ffArgs, { stdio: "inherit" });
+    const fps = Number(v.storyboard.meta?.fps || 30);
+    const dur = Number(timing.duration || 1);
+    res = { ok: true, outPath, frames: Math.ceil(dur * fps), fps, duration: dur, hasAudio, assPath };
+  } else {
+    const hasForma = v.storyboard.shots.some((s) => Array.isArray(s.forma_parts) && s.forma_parts.length > 0);
+    if (hasForma) {
+      const formaMod = await import("../styles/3d-diorama/forma-build.mjs");
+      if (typeof formaMod.buildFormaParts === "function") {
+        await formaMod.buildFormaParts({ storyboardPath: sbPath });
+      }
+    }
+
+    const { renderWithBrowserPipe } = await import("./render/browser-pipe.mjs");
+    res = await renderWithBrowserPipe({
+      storyboardPath: sbPath,
+      timingPath: fs.existsSync(timingPath) ? timingPath : undefined,
+      audioPath: fs.existsSync(mixPath) ? mixPath : undefined,
+      outPath,
+      fps: flags.fps ? Number(flags.fps) : undefined,
+      maxDuration: flags["max-duration"] ? Number(flags["max-duration"]) : undefined,
+      style,
+      gpu: Boolean(flags.gpu || process.env.LIGHTENGINE_GPU === "1"),
+    });
+  }
+  console.log(`Rendered: ${res.outPath} (${res.frames} frames, ${res.duration}s)`);
+
+  const { checkLuma } = await import("./qa/luma-check.mjs");
+  const luma = await checkLuma({ videoPath: res.outPath });
+  if (!luma.ok) {
+    console.warn(`WARN luma-check: ${JSON.stringify(luma)}`);
+  } else {
+    console.log(`QA luma-check: OK`);
+  }
+
+  const { generateContactSheet } = await import("./qa/sheet.mjs");
+  const sheetPath = path.join(path.dirname(res.outPath), "sheet.jpg");
+  await generateContactSheet({ videoPath: res.outPath, outPath: sheetPath });
+  console.log(`QA sheet:      ${sheetPath}`);
+}
+
+async function cmdMake(args) {
+  await cmdVoice(args);
+  await cmdRender(args);
+}
+
+async function cmdDoctor() {
+  const checks = [];
+  checks.push({ name: "node", ok: true, detail: process.version });
+
+  try {
+    const ff = resolveFfmpeg();
+    const r = spawnSync(ff, ["-version"], { encoding: "utf8" });
+    const firstLine = (r.stdout || "").split("\n")[0].trim();
+    checks.push({ name: "ffmpeg", ok: r.status === 0, detail: `${ff} (${firstLine})` });
+  } catch (err) {
+    checks.push({ name: "ffmpeg", ok: false, detail: err.message });
+  }
+
+  try {
+    const py = resolvePython();
+    checks.push({ name: "python+edge-tts", ok: true, detail: `${py.cmd} ${py.pre.join(" ")}`.trim() });
+  } catch (err) {
+    checks.push({ name: "python+edge-tts", ok: false, detail: err.message });
+  }
+
+  for (const style of ["2d-sketch", "2d-atmos", "3d-diorama"]) {
+    const mPath = path.join(ENGINE_ROOT, "styles", style, "manifest.json");
+    checks.push({ name: `manifest:${style}`, ok: fs.existsSync(mPath), detail: mPath });
+  }
+
+  let allOk = true;
+  for (const c of checks) {
+    if (!c.ok) allOk = false;
+    console.log(`${c.ok ? "OK  " : "FAIL"} ${c.name.padEnd(20)} ${c.detail}`);
+  }
+  if (!allOk) process.exit(1);
+}
+
+function printHelp() {
+  console.log(`LightEngine CLI
+
+Usage:
+  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama] [--force]
+  node core/cli.mjs validate <storyboard.json>
+  node core/cli.mjs lock <storyboard.json> [--seed <int>]
+  node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>]
+  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>]
+  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>]
+  node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
+  node core/cli.mjs doctor`);
+}
+
+const [, , cmd, ...rest] = process.argv;
+try {
+  if (cmd === "init") await cmdInit(rest);
+  else if (cmd === "validate") await cmdValidate(rest);
+  else if (cmd === "lock") await cmdLock(rest);
+  else if (cmd === "voice") await cmdVoice(rest);
+  else if (cmd === "frames") await cmdFrames(rest);
+  else if (cmd === "render") await cmdRender(rest);
+  else if (cmd === "make") await cmdMake(rest);
+  else if (cmd === "doctor") await cmdDoctor();
+  else {
+    printHelp();
+    if (cmd && cmd !== "--help" && cmd !== "-h") process.exit(1);
+  }
+} catch (err) {
+  console.error(`Error: ${err.message}`);
+  process.exit(1);
+}

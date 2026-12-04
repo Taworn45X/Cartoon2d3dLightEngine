@@ -1,0 +1,138 @@
+{
+  "version": "1.1.0",
+  "items": [
+    {
+      "id": "char_mint",
+      "version": "1.0.0",
+      "displayName": "Mint (Slim Storyteller)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.62, "h": 1.6, "d": 0.42 },
+      "body": { "height": 0.98, "build": "slim", "skin": "#f8d4b4", "headScale": 1.02 },
+      "face": { "eyeColor": "#2c1b14", "brows": "soft", "blush": true, "mouth": "smile" },
+      "defaultHair": { "style": "ponytail", "color": "#261914" },
+      "defaultOutfit": "outfit_casual_hoodie",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_ton",
+      "version": "1.0.0",
+      "displayName": "Ton (Tall Regular Explorer)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.72, "h": 1.7, "d": 0.46 },
+      "body": { "height": 1.05, "build": "regular", "skin": "#edc099", "headScale": 1.0 },
+      "face": { "eyeColor": "#1f2937", "brows": "bold", "blush": false, "mouth": "smile" },
+      "defaultHair": { "style": "spiky", "color": "#1c1917" },
+      "defaultOutfit": "outfit_street_jacket",
+      "defaultAccessories": [{ "type": "glasses", "color": "#1e293b" }]
+    },
+    {
+      "id": "char_ploy",
+      "version": "1.0.0",
+      "displayName": "Ploy (Petite Warm Narrator)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.58, "h": 1.52, "d": 0.4 },
+      "body": { "height": 0.94, "build": "slim", "skin": "#fadbc2", "headScale": 1.04 },
+      "face": { "eyeColor": "#3b2316", "brows": "soft", "blush": true, "mouth": "smile" },
+      "defaultHair": { "style": "bob", "color": "#4a2c1a" },
+      "defaultOutfit": "outfit_cafe_dress",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_boss",
+      "version": "1.0.0",
+      "displayName": "Boss (Tall Broad Authority)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.96, "h": 1.84, "d": 0.52 },
+      "body": { "height": 1.13, "build": "broad", "skin": "#e5b58d", "headScale": 0.96 },
+      "face": { "eyeColor": "#0f172a", "brows": "bold", "blush": false, "mouth": "smile" },
+      "defaultHair": { "style": "short", "color": "#1e293b" },
+      "defaultOutfit": "outfit_police",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_nong",
+      "version": "1.0.0",
+      "displayName": "Nong (Small Kid Chibi)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.54, "h": 1.24, "d": 0.38 },
+      "body": { "height": 0.76, "build": "kid", "skin": "#f9d6b8", "headScale": 1.18 },
+      "face": { "eyeColor": "#1e293b", "brows": "soft", "blush": true, "mouth": "smile" },
+      "defaultHair": { "style": "short", "color": "#3b2314" },
+      "defaultOutfit": "outfit_student_boy",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_uncle",
+      "version": "1.0.0",
+      "displayName": "Uncle Somchai (Stout Elder Mentor)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.88, "h": 1.66, "d": 0.54 },
+      "body": { "height": 1.02, "build": "stout", "skin": "#e6ba95", "headScale": 1.0 },
+      "face": { "eyeColor": "#1f2937", "brows": "bold", "blush": false, "mouth": "smile" },
+      "defaultHair": { "style": "short", "color": "#9ca3af" },
+      "defaultOutfit": "outfit_detective_trench",
+      "defaultAccessories": [
+        { "type": "mustache", "color": "#9ca3af" },
+        { "type": "glasses", "color": "#78350f" }
+      ]
+    },
+    {
+      "id": "char_ghost_broken",
+      "version": "1.0.0",
+      "displayName": "Ghost (Severed Arm w/ Cartoon Bone)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.7, "h": 1.68, "d": 0.46 },
+      "body": { "height": 1.04, "build": "slim", "skin": "#cbd5e1", "headScale": 1.02, "missingArm": "right", "ghostType": "thai_ghost" },
+      "face": { "eyeColor": "#dc2626", "brows": "bold", "blush": false, "mouth": "open" },
+      "defaultHair": { "style": "long", "color": "#09090b" },
+      "defaultOutfit": "outfit_thai_ghost_shroud",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_phi_krasue",
+      "version": "1.0.0",
+      "displayName": "Phi Krasue (Thai Floating Ghost)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.6, "h": 1.65, "d": 0.5 },
+      "body": { "height": 1.05, "build": "slim", "skin": "#d1fae5", "headScale": 1.12, "ghostType": "krasue" },
+      "face": { "eyeColor": "#ef4444", "brows": "bold", "blush": false, "mouth": "open" },
+      "defaultHair": { "style": "long", "color": "#09090b" },
+      "defaultOutfit": "outfit_thai_ghost_shroud",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_thai_ghost",
+      "version": "1.0.0",
+      "displayName": "Thai Ghost (White Shroud)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.65, "h": 1.64, "d": 0.44 },
+      "body": { "height": 1.02, "build": "slim", "skin": "#e2e8f0", "headScale": 1.02, "ghostType": "thai_ghost" },
+      "face": { "eyeColor": "#ef4444", "brows": "soft", "blush": false, "mouth": "open" },
+      "defaultHair": { "style": "long", "color": "#111827" },
+      "defaultOutfit": "outfit_thai_ghost_shroud",
+      "defaultAccessories": []
+    },
+    {
+      "id": "char_dek_waen",
+      "version": "1.0.0",
+      "displayName": "Dek Waen (Tattooed Street Racer)",
+      "anchor": "bottom-center",
+      "facing": "+Z",
+      "bounds": { "w": 0.7, "h": 1.68, "d": 0.46 },
+      "body": { "height": 1.03, "build": "regular", "skin": "#e5b58d", "headScale": 1.0, "tattoo": "sak_yant" },
+      "face": { "eyeColor": "#1e293b", "brows": "bold", "blush": false, "mouth": "smile" },
+      "defaultHair": { "style": "spiky", "color": "#111827" },
+      "defaultOutfit": "outfit_dek_waen_tee",
+      "defaultAccessories": [{ "type": "cap", "color": "#dc2626" }]
+    }
+  ]
+}

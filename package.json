@@ -1,0 +1,21 @@
+{
+  "name": "cartoon-2d-3d-light-engine",
+  "version": "1.0.0",
+  "description": "Dockerized Cartoon 2D/3D LightEngine for Thai short-form vertical video generation",
+  "type": "module",
+  "bin": {
+    "lightengine": "./core/cli.mjs"
+  },
+  "scripts": {
+    "validate": "node core/cli.mjs validate",
+    "voice": "node core/cli.mjs voice",
+    "frames": "node core/cli.mjs frames",
+    "render": "node core/cli.mjs render",
+    "doctor": "node core/cli.mjs doctor"
+  },
+  "dependencies": {
+    "forma-3d": "^0.4.2",
+    "playwright": "^1.50.0",
+    "three": "^0.170.0"
+  }
+}

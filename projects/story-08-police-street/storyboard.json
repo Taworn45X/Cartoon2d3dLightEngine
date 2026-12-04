@@ -1,0 +1,121 @@
+{
+  "meta": {
+    "title": "ตำรวจช่วยคืนกุญแจ",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "calm",
+  "seed": 108,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "police": {
+      "character": "char_boss@1.0.0",
+      "outfit": "outfit_police@1.0.0"
+    },
+    "citizen": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_sport_tee@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "คุณตำรวจ [เดินเข้ามา] บนถนนยามฝนโปรย",
+      "scene": "street",
+      "mood": "hollow",
+      "lighting": "moonlight",
+      "effects": [
+        "rain"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "police",
+          "x": -0.58,
+          "action": "walk_in",
+          "enterFrom": "left",
+          "hold": "key",
+          "talking": true
+        },
+        {
+          "cast": "citizen",
+          "x": 0.58,
+          "pose": "sad",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_house@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_streetlamp@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ส่งคืน [กุญแจรถ] ที่ทำหล่นไว้เรียบร้อย",
+      "scene": "street",
+      "mood": "warm",
+      "lighting": "sunset",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "cast": "police",
+          "x": -0.58,
+          "action": "hand_over",
+          "hold": "key",
+          "talking": false
+        },
+        {
+          "cast": "citizen",
+          "x": 0.58,
+          "pose": "cheering",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_house@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_car@1.0.0",
+          "at": "left",
+          "z": -1.1,
+          "facing": "right"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_boss": "1.0.0#08478db0af85b01d",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_police": "1.0.0#cbb5c0c28d5c3239",
+      "outfit_sport_tee": "1.0.0#3d0ebd50ad75a87e",
+      "prop_car": "1.0.0#70cd2da0d8908ab4",
+      "prop_house": "1.0.0#78cad38ecc8a8266",
+      "prop_streetlamp": "1.0.0#01816b461a9293c0",
+      "scene_street": "1.0.0#6c66f6cbdcd8621b"
+    }
+  }
+}

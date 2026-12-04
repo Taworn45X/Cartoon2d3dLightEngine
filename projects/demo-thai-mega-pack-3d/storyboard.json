@@ -1,0 +1,265 @@
+{
+  "meta": {
+    "title": "demo-thai-mega-pack-3d",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 808,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 15
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint",
+      "outfit": "outfit_thai_chut_thai"
+    },
+    "ton": {
+      "character": "char_ton",
+      "outfit": "outfit_isaan_mor_lam"
+    },
+    "waen": {
+      "character": "char_dek_waen"
+    },
+    "ghost_arm": {
+      "character": "char_ghost_broken"
+    },
+    "krasue": {
+      "character": "char_phi_krasue"
+    },
+    "phi_thai": {
+      "character": "char_thai_ghost"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "เวทีหน้าฮ้านหมอลำ เครื่องเสียง โต๊ะเบียร์ ชุดไทย",
+      "say": "เวทีหน้าฮ้านหมอลำมีเครื่องเสียงโต๊ะเบียร์และชุดไทย",
+      "scene": "mor_lam_stage",
+      "mood": "playful",
+      "lighting": "neon-rim",
+      "effects": [
+        "disco-lights",
+        "confetti"
+      ],
+      "camera": "slow-push",
+      "props": [
+        {
+          "id": "bt1",
+          "asset": "prop_beer_table",
+          "x": 0,
+          "z": -0.25
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.65,
+          "z": 0.85,
+          "pose": "fon_dance"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.65,
+          "z": 0.85,
+          "pose": "mor_lam_dance",
+          "hold": "microphone"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "มอเตอร์ไซค์เด็กแว้นกับลายสักยันต์",
+      "say": "มอเตอร์ไซค์เด็กแว้นกับลายสักยันต์",
+      "scene": "isaan_road",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "effects": [
+        "smoke-exhaust"
+      ],
+      "camera": "slow-push",
+      "props": [
+        {
+          "id": "moto1",
+          "asset": "prop_dek_waen_moto",
+          "x": 0.48,
+          "z": -0.35,
+          "rotationY": -0.85
+        }
+      ],
+      "actors": [
+        {
+          "id": "waen",
+          "cast": "waen",
+          "x": -0.52,
+          "z": 0.85,
+          "pose": "punch_flurry",
+          "hold": "bottle_beer"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ซีวิคแต่งซิ่งและกระบะคอกซิ่ง",
+      "say": "ซีวิคแต่งซิ่งและกระบะคอกซิ่ง",
+      "scene": "city_skyline",
+      "mood": "calm",
+      "lighting": "neon-rim",
+      "effects": [
+        "sparkles"
+      ],
+      "camera": "slow-push",
+      "props": [
+        {
+          "id": "civic1",
+          "asset": "prop_civic_car",
+          "x": -1.35,
+          "z": -0.6,
+          "rotationY": 0.45,
+          "scale": 0.85
+        },
+        {
+          "id": "pickup1",
+          "asset": "prop_racing_pickup",
+          "x": 1.4,
+          "z": -0.8,
+          "rotationY": -0.45,
+          "scale": 0.82
+        }
+      ],
+      "actors": [
+        {
+          "id": "waen",
+          "cast": "waen",
+          "x": 0,
+          "z": 1.15,
+          "pose": "cheering"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "ฉากใน มทร.อีสาน ราชมงคลอีสาน",
+      "say": "ฉากในมหาวิทยาลัยเทคโนโลยีราชมงคลอีสาน",
+      "scene": "rmuti_campus",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "city-pan-in",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.48,
+          "z": 0.9,
+          "pose": "waving"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.52,
+          "z": 0.9,
+          "pose": "waving"
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "ผีแขนขาดเห็นกระดูกและผีกระสือ",
+      "say": "ผีแขนขาดเห็นกระดูกและผีกระสือ",
+      "scene": "haunted_house_isaan",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "effects": [
+        "ghost-orbs",
+        "lightning"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "id": "ghost_arm",
+          "cast": "ghost_arm",
+          "x": -0.52,
+          "z": 0.8,
+          "pose": "pointing"
+        },
+        {
+          "id": "krasue",
+          "cast": "krasue",
+          "x": 0.56,
+          "z": 0.8,
+          "pose": "idle"
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "ผีไทยชุดขาวในโถงทางเดินสยองขวัญ",
+      "say": "ผีไทยชุดขาวในโถงทางเดินสยองขวัญ",
+      "scene": "haunted_corridor",
+      "mood": "dread",
+      "lighting": "flicker",
+      "effects": [
+        "fireflies"
+      ],
+      "camera": "jolt",
+      "actors": [
+        {
+          "id": "phi_thai",
+          "cast": "phi_thai",
+          "x": -0.45,
+          "z": 0.55,
+          "pose": "pointing"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.55,
+          "z": 0.95,
+          "pose": "shocked"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_dek_waen": "1.0.0#4834b747ff84b3d3",
+      "char_ghost_broken": "1.0.0#c221f8fac75cf8dc",
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_phi_krasue": "1.0.0#f1ff071e8f9529c2",
+      "char_thai_ghost": "1.0.0#a909bcf8d311ca3a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_dek_waen_tee": "1.0.0#43e7043d8efa6421",
+      "outfit_isaan_mor_lam": "1.0.0#bb9c47f71054c973",
+      "outfit_thai_chut_thai": "1.0.0#cc6b94ed5fe2ab35",
+      "outfit_thai_ghost_shroud": "1.0.0#69d9feeb4ee7a0b0",
+      "prop_beer_table": "1.0.0#222dbd429f220234",
+      "prop_civic_car": "1.0.0#213c237b208f2b5b",
+      "prop_dek_waen_moto": "1.0.0#7fdc754ab7bbb4fb",
+      "prop_racing_pickup": "1.0.0#9a7a3fa2bc58e3a0",
+      "scene_city_skyline": "1.0.0#83689a80703d34aa",
+      "scene_haunted_corridor": "1.0.0#6c9cf4baebf73548",
+      "scene_haunted_house_isaan": "1.0.0#daf47e9da4485d71",
+      "scene_isaan_road": "1.0.0#808db676d4b0ff7e",
+      "scene_mor_lam_stage": "1.0.0#ea2c3b299eab4ff6",
+      "scene_rmuti_campus": "1.0.0#56d43f92b8904e16"
+    }
+  }
+}

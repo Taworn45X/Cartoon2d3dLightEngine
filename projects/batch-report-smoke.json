@@ -1,0 +1,25 @@
+{
+  "startedAt": "2026-12-03T12:33:22.258Z",
+  "totalElapsedSec": 89.4,
+  "passed": 2,
+  "failed": 0,
+  "hostRssMb": 47.7,
+  "results": [
+    {
+      "project": "/workspace/projects/demo-smoke",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 13.51,
+      "summary": "Rendered: /workspace/projects/demo-smoke/renders/demo-smoke-final.mp4 (273 frames, 9.1s) | QA luma-check: OK | QA sheet:      /workspace/projects/demo-smoke/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/smoke-3d",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 75.89,
+      "summary": "Rendered: /workspace/projects/smoke-3d/renders/smoke-3d-final.mp4 (241 frames, 8.01s) | QA luma-check: OK | QA sheet:      /workspace/projects/smoke-3d/renders/sheet.jpg"
+    }
+  ]
+}

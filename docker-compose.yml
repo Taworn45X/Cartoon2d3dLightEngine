@@ -1,0 +1,12 @@
+services:
+  lightengine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cartoon2d3d-lightengine:latest
+    working_dir: /workspace
+    init: true
+    volumes:
+      - ./projects:/workspace/projects
+    environment:
+      - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

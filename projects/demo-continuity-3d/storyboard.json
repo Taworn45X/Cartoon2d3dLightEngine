@@ -1,0 +1,282 @@
+{
+  "meta": {
+    "title": "3D Continuity & Waypoint Proof Clip",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 404,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "ต้นเปิด [ประตูซ้าย] ส่วนมินท์เดินอ้อมโต๊ะไปหยิบกล่องส่งให้ต้น",
+      "pause": 0.25,
+      "sfx": [
+        "knock@0.2",
+        "pop@w:หยิบ|C*0.8"
+      ],
+      "scene": "living_room",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "props": [
+        {
+          "id": "door_left",
+          "asset": "prop_interactive_door@1.0.0",
+          "x": -1.15,
+          "z": -1.6,
+          "scale": 0.88
+        },
+        {
+          "id": "door_right",
+          "asset": "prop_interactive_door@1.0.0",
+          "x": 1.25,
+          "z": -1.6,
+          "scale": 0.88
+        },
+        {
+          "id": "sofa1",
+          "asset": "prop_sofa@1.0.0",
+          "x": 0.15,
+          "z": -0.9,
+          "scale": 0.95
+        },
+        {
+          "id": "table1",
+          "asset": "prop_table@1.0.0",
+          "x": -0.05,
+          "z": 0.2,
+          "scale": 0.75
+        }
+      ],
+      "items": [
+        {
+          "id": "gift1",
+          "type": "gift_box",
+          "onProp": "table1",
+          "scale": 1.2
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.9,
+          "z": -0.25,
+          "talking": true,
+          "sequence": [
+            {
+              "action": "walk",
+              "from": [
+                -0.9,
+                -0.25
+              ],
+              "waypoints": [
+                [
+                  -0.9,
+                  0.78
+                ]
+              ],
+              "to": [
+                -0.15,
+                0.82
+              ],
+              "start": 0,
+              "end": 0.34
+            },
+            {
+              "action": "pick_up",
+              "object": "gift1",
+              "start": 0.34,
+              "end": 0.56,
+              "transferAt": 0.46
+            },
+            {
+              "action": "walk",
+              "from": [
+                -0.15,
+                0.82
+              ],
+              "to": [
+                0.05,
+                0.9
+              ],
+              "start": 0.56,
+              "end": 0.68
+            },
+            {
+              "action": "hand_over",
+              "object": "gift1",
+              "target": "ton",
+              "start": 0.68,
+              "end": 0.94,
+              "transferAt": 0.82
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": -0.92,
+          "z": -0.95,
+          "lookAtTarget": "mint",
+          "talking": false,
+          "sequence": [
+            {
+              "action": "open_door",
+              "target": "door_left",
+              "start": 0.02,
+              "end": 0.26
+            },
+            {
+              "action": "walk",
+              "from": [
+                -0.92,
+                -0.95
+              ],
+              "waypoints": [
+                [
+                  0.85,
+                  -0.2
+                ]
+              ],
+              "to": [
+                0.68,
+                0.9
+              ],
+              "start": 0.26,
+              "end": 0.64,
+              "faceEnd": -0.45
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ตัดช็อตต่อเนื่อง ต้นยัง [ถือกล่องเดินไปนั่ง] บนโซฟาแล้ววางลงโต๊ะ",
+      "pause": 0.25,
+      "sfx": "chime@w:วางลงโต๊ะ|C*0.7",
+      "scene": "living_room",
+      "continuity": "continue",
+      "mood": "calm",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "lookAtTarget": "ton",
+          "talking": false,
+          "sequence": [
+            {
+              "action": "walk",
+              "waypoints": [
+                [
+                  -0.85,
+                  0.55
+                ],
+                [
+                  -0.85,
+                  -0.45
+                ]
+              ],
+              "to": [
+                -0.32,
+                -0.65
+              ],
+              "start": 0.05,
+              "end": 0.45
+            },
+            {
+              "action": "sit_talk",
+              "seatOn": "sofa1",
+              "seatSlot": "left",
+              "start": 0.45,
+              "end": 1
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "talking": true,
+          "sequence": [
+            {
+              "action": "walk",
+              "waypoints": [
+                [
+                  0.85,
+                  0.25
+                ],
+                [
+                  0.85,
+                  -0.45
+                ]
+              ],
+              "to": [
+                0.58,
+                -0.65
+              ],
+              "start": 0.02,
+              "end": 0.36
+            },
+            {
+              "action": "sit_talk",
+              "seatOn": "sofa1",
+              "seatSlot": "right",
+              "start": 0.36,
+              "end": 0.66
+            },
+            {
+              "action": "put_down",
+              "object": "gift1",
+              "onProp": "table1",
+              "start": 0.68,
+              "end": 0.94,
+              "transferAt": 0.8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_interactive_door": "1.0.0#2f9dd474370f2a31",
+      "prop_sofa": "1.0.0#568459610048889b",
+      "prop_table": "1.0.0#b5073cf49cbf1993",
+      "scene_living_room": "1.0.0#384d8e90b3b72eb5"
+    }
+  }
+}

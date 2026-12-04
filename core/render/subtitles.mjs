@@ -1,0 +1,360 @@
+/**
+ * Thai & English deterministic karaoke subtitle renderer for 1080x1920 9:16 frames.
+ * Uses Intl.Segmenter("th"), SUB_GLUE phrase merging, COMB combining-mark protection,
+ * Kanit font family, and timed phrase changes in the 9:16 safe lane.
+ */
+
+export const COMB = /[ัิ-ฺ็-๎]/;
+const COMB_ONLY_RE = /^[ัิ-ฺ็-๎]+$/;
+
+export const SAFE_SUBTITLE_LANE = Object.freeze({
+  xMin: 96,
+  xMax: 904,
+  yMin: 1340,
+  yMax: 1520,
+});
+
+const MAX_CUE_WORDS = 3;
+const MAX_CUE_CHARS = 26;
+const FONT_SIZE = 56;
+
+export const DEFAULT_SUB_GLUE = Object.freeze([
+  "อย่างไรก็ตาม",
+  "เพราะฉะนั้น",
+  "นอกจากนี้",
+  "ในที่สุด",
+  "ไม่เป็นไร",
+  "ตลอดเวลา",
+]);
+
+/**
+ * Parse `[accent]` brackets from a caption line into plain characters and highlight flags.
+ * @param {string} rawText
+ * @returns {{ plain: string[], hl: boolean[], bracketPhrases: string[] }}
+ */
+export function parseAccentText(rawText) {
+  const text = String(rawText ?? "");
+  const plain = [];
+  const hl = [];
+  let inHl = false;
+  for (const ch of text) {
+    if (ch === "[") {
+      inHl = true;
+    } else if (ch === "]") {
+      inHl = false;
+    } else {
+      plain.push(ch);
+      hl.push(inHl);
+    }
+  }
+  const bracketPhrases = [...text.matchAll(/\[([^\]]+)\]/g)]
+    .map((m) => m[1])
+    .filter((w) => w && !/\s/.test(w));
+
+  return { plain, hl, bracketPhrases };
+}
+
+/**
+ * Segment a plain string into karaoke word tokens, keeping Thai combining marks
+ * and punctuation attached to the preceding word, and merging glued phrases.
+ * @param {string} plainText
+ * @param {{ lang?: string, glue?: Iterable<string> }} [opts]
+ * @returns {string[]}
+ */
+export function tokenizeLine(plainText, opts = {}) {
+  const lang = opts.lang || "th";
+  const thai = lang.startsWith("th");
+  const s = String(plainText ?? "");
+  if (!s) return [];
+
+  if (!thai) {
+    return s.split(/(\s+)/).filter(Boolean);
+  }
+
+  const seg = new Intl.Segmenter(lang, { granularity: "word" });
+  const out = [];
+  for (const { segment, isWordLike } of seg.segment(s)) {
+    const isStandaloneComb = COMB_ONLY_RE.test(segment) || COMB.test(segment[0]);
+    const shouldGluePrev =
+      out.length > 0 &&
+      out[out.length - 1].trim() !== "" &&
+      ((!isWordLike && segment.trim() !== "") || isStandaloneComb);
+
+    if (shouldGluePrev) {
+      out[out.length - 1] += segment;
+    } else {
+      out.push(segment);
+    }
+  }
+
+  const glueSet = new Set([...DEFAULT_SUB_GLUE, ...(opts.glue || [])]);
+  for (let i = 0; i < out.length; i++) {
+    for (let n = Math.min(4, out.length - i); n >= 2; n--) {
+      const joined = out.slice(i, i + n).join("");
+      if (glueSet.has(joined)) {
+        out.splice(i, n, joined);
+        break;
+      }
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Inject scoped CSS for Kanit karaoke subtitles inside the 9:16 safe lane.
+ * @param {Document} doc
+ */
+function ensureSubtitleStyles(doc) {
+  if (doc.getElementById("lightengine-subtitles-style")) return;
+  const style = doc.createElement("style");
+  style.id = "lightengine-subtitles-style";
+  style.textContent = `
+    #captions.le-captions {
+      position: absolute;
+      left: ${SAFE_SUBTITLE_LANE.xMin}px;
+      top: ${SAFE_SUBTITLE_LANE.yMin}px;
+      width: ${SAFE_SUBTITLE_LANE.xMax - SAFE_SUBTITLE_LANE.xMin}px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+      z-index: 30;
+      font-family: "Kanit", "Noto Sans Thai", sans-serif;
+    }
+    #captions.le-captions .cap {
+      display: none;
+      width: 100%;
+      line-height: 1.28;
+      font-size: ${FONT_SIZE}px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      color: #ffffff;
+      -webkit-text-stroke: 10px #0d0f14;
+      paint-order: stroke fill;
+      text-shadow: 0 6px 18px rgba(0, 0, 0, 0.78);
+      white-space: nowrap;
+    }
+    #captions.le-captions .cap .line {
+      display: inline-block;
+    }
+    #captions.le-captions .cap .w {
+      display: inline-block;
+      white-space: pre;
+      transform-origin: center bottom;
+      will-change: transform, opacity, color;
+    }
+  `;
+  doc.head.appendChild(style);
+}
+
+/**
+ * Resolve word start times per character index from timing chunk words or linear fallback.
+ * @param {string[]} plainChars
+ * @param {{ start?: number, end?: number, words?: Array<{ w: string, s: number, e: number }> }} chunk
+ * @returns {number[]}
+ */
+function buildCharTimes(plainChars, chunk) {
+  const start = Number(chunk?.start ?? 0);
+  const end = Number(chunk?.end ?? start + 2.0);
+  const dur = Math.max(0.25, end - start);
+  const n = Math.max(1, plainChars.length);
+  const times = plainChars.map((_, k) => start + (k / n) * Math.max(0.2, dur - 0.15));
+
+  const words = Array.isArray(chunk?.words) ? chunk.words : [];
+  if (!words.length) return times;
+
+  const plainStr = plainChars.join("");
+  let cursor = 0;
+  for (const wObj of words) {
+    const token = String(wObj?.w ?? "");
+    if (!token) continue;
+    const foundAt = plainStr.indexOf(token, cursor);
+    if (foundAt >= 0) {
+      const len = [...token].length;
+      const wStart = Number(wObj.s ?? start);
+      const wEnd = Number(wObj.e ?? wStart + 0.15);
+      for (let k = 0; k < len; k++) {
+        const charIdx = [...plainStr.slice(0, foundAt)].length + k;
+        if (charIdx < times.length) {
+          times[charIdx] = wStart + (k / Math.max(1, len)) * Math.max(0.02, wEnd - wStart);
+        }
+      }
+      cursor = foundAt + token.length;
+    }
+  }
+  return times;
+}
+
+/**
+ * Split a shot's caption into short cues using the existing Thai word timings.
+ * @param {string} rawText
+ * @param {{ start: number, end: number, words?: Array<{ w: string, s: number, e: number }> }} chunk
+ * @param {{ lang?: string, glue?: Iterable<string> }} [opts]
+ * @returns {Array<{ text: string, start: number, end: number, words: Array<{ text: string, t0: number, isHighlight: boolean }> }>}
+ */
+export function buildCaptionCues(rawText, chunk, opts = {}) {
+  const start = Number(chunk.start ?? 0);
+  const end = Number(chunk.end ?? start);
+  if (!(end > start)) return [];
+
+  const { plain, hl, bracketPhrases } = parseAccentText(rawText);
+  const charTimes = buildCharTimes(plain, chunk);
+  const segments = tokenizeLine(plain.join(""), {
+    lang: opts.lang,
+    glue: [...(opts.glue || []), ...bracketPhrases],
+  });
+  const groups = [];
+  let words = [];
+  let width = 0;
+  let charIndex = 0;
+  let space = "";
+  for (const segment of segments) {
+    const index = charIndex;
+    const length = [...segment].length;
+    charIndex += length;
+    if (!segment.trim()) {
+      space = " ";
+      continue;
+    }
+    if (words.length && (words.length === MAX_CUE_WORDS || width + space.length + length > MAX_CUE_CHARS)) {
+      groups.push(words);
+      words = [];
+      width = 0;
+    }
+    const prefix = words.length ? space : "";
+    words.push({ text: prefix + segment, t0: charTimes[index] ?? start, isHighlight: Boolean(hl[index]) });
+    width += prefix.length + length;
+    space = "";
+  }
+  if (words.length) groups.push(words);
+
+  // A fallback word can share a timestamp with its neighbor. Keep the cues in order
+  // and reserve one video frame per cue when the duration allows it.
+  const minSpan = Math.min(1 / 30, (end - start) / Math.max(1, groups.length));
+  let previousStart = start - minSpan;
+  const starts = groups.map((group, index) => {
+    const latest = end - (groups.length - index) * minSpan;
+    previousStart = Math.min(latest, Math.max(previousStart + minSpan, group[0].t0));
+    return previousStart;
+  });
+  return groups.map((group, index) => ({
+    text: group.map((word) => word.text).join(""),
+    start: starts[index],
+    end: starts[index + 1] ?? end,
+    words: group,
+  }));
+}
+
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function easeOutBack(x) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+/**
+ * Create a deterministic, pure-seek subtitle renderer bound to a container element.
+ * @param {HTMLElement} container
+ * @param {object} storyboard
+ * @param {object} timing
+ * @param {{ lang?: string, glue?: string[], accentColor?: string, baseColor?: string }} [opts]
+ */
+export function createSubtitleRenderer(container, storyboard, timing, opts = {}) {
+  const doc = container.ownerDocument;
+  ensureSubtitleStyles(doc);
+  container.classList.add("le-captions");
+  container.innerHTML = "";
+
+  const lang = opts.lang || doc.documentElement.lang || "th";
+  const accentColor = opts.accentColor || "#ffd23f";
+  const baseColor = opts.baseColor || "#ffffff";
+  const globalGlue = Array.isArray(globalThis.SUB_GLUE) ? globalThis.SUB_GLUE : [];
+
+  const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
+  const chunks = Array.isArray(timing?.chunks) ? timing.chunks : [];
+  const chunkByKey = new Map(chunks.map((c) => [c.key, c]));
+  const chunkByShotId = new Map(chunks.map((c) => [c.shotId, c]));
+
+  let cursorTime = 0;
+  const entries = shots.flatMap((shot, i) => {
+    const chunk = chunkByKey.get(shot.key) || chunkByShotId.get(shot.id) || chunks[i] || {
+      key: shot.key,
+      shotId: shot.id,
+      start: cursorTime,
+      end: cursorTime + Math.max(1.5, Number(shot.pause || 0) + 2.0),
+      words: [],
+    };
+    cursorTime = Number(chunk.end ?? cursorTime + 2.0);
+
+    const cues = buildCaptionCues(shot.t, chunk, {
+      lang,
+      glue: [...globalGlue, ...(opts.glue || [])],
+    });
+    return cues.map((cue, cueIndex) => {
+      const el = doc.createElement("div");
+      el.className = "cap";
+      el.id = `cap-${i}-${cueIndex}`;
+      const line = doc.createElement("span");
+      line.className = "line";
+      const words = cue.words.map((word) => {
+        const span = doc.createElement("span");
+        span.className = word.isHighlight ? "w hl" : "w";
+        span.textContent = word.text;
+        line.appendChild(span);
+        return { ...word, el: span, t0: Math.max(cue.start, word.t0 - 0.04) };
+      });
+      el.appendChild(line);
+      container.appendChild(el);
+      return { ...cue, el, line, words };
+    });
+  });
+
+  let visible;
+  function seek(t) {
+    const entry = entries.findLast((candidate) => t >= candidate.start && t < candidate.end);
+    if (entry !== visible) {
+      if (visible) visible.el.style.display = "none";
+      visible = entry;
+      if (entry) entry.el.style.display = "block";
+    }
+    if (!entry) return;
+
+    if (!entry.fitted) {
+      const maxWidth = container.clientWidth - 24; // Reserve space for the stroke and pop animation.
+      if (entry.line.offsetWidth > maxWidth) {
+        entry.line.style.transform = `scale(${maxWidth / entry.line.offsetWidth})`;
+      }
+      entry.fitted = true;
+    }
+    const lineIn = clamp01((t - entry.start) / 0.12);
+    entry.el.style.opacity = String(lineIn);
+    entry.el.style.transform = `translateY(${((1 - lineIn) * 10).toFixed(2)}px)`;
+
+    for (const word of entry.words) {
+      const dt = t - word.t0;
+      const popP = clamp01(dt / 0.14);
+      const eased = easeOutBack(popP);
+      const ty = 14 * (1 - eased);
+      const sc = 0.9 + 0.1 * eased;
+      word.el.style.opacity = String(clamp01(popP * 1.4));
+      word.el.style.transform = `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
+      word.el.style.color = word.isHighlight || dt < 0.32 ? accentColor : baseColor;
+    }
+  }
+
+  return {
+    seek,
+    getVisibleBounds() {
+      if (!visible) return [];
+      const r = visible.line.getBoundingClientRect();
+      if (!r.width || !r.height) return [];
+      return [{ id: visible.el.id, x: r.left, y: r.top, w: r.width, h: r.height }];
+    },
+  };
+}

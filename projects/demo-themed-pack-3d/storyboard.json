@@ -1,0 +1,245 @@
+{
+  "meta": {
+    "title": "demo-themed-pack-3d",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 707,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 15
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint",
+      "outfit": "outfit_casual_hoodie"
+    },
+    "ton": {
+      "character": "char_ton"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "มุมมองคอปเตอร์บินผ่านเมืองใหญ่",
+      "say": "มุมมองคอปเตอร์บินผ่านเมืองใหญ่",
+      "scene": "city_skyline",
+      "mood": "calm",
+      "lighting": "neon-rim",
+      "camera": "helicopter-flyover",
+      "sfx": [
+        "whoosh"
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "แพนกล้องเข้าป้ายมหานคร",
+      "say": "แพนกล้องเข้าป้ายมหานคร",
+      "scene": "city_welcome_sign",
+      "mood": "calm",
+      "lighting": "neon-rim",
+      "camera": "city-pan-in",
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0,
+          "z": 0.9,
+          "pose": "waving"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ป้ายต้อนรับสู่ถิ่นอีสาน เต้นหมอลำ",
+      "say": "ป้ายต้อนรับสู่ถิ่นอีสานเต้นหมอลำ",
+      "scene": "isaan_welcome_sign",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "city-pan-in",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": 0,
+          "z": 0.9,
+          "pose": "mor_lam_dance"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "ทุ่งนาอีสาน ควาย นก ท่าฟ้อนและหมอลำ",
+      "say": "ทุ่งนาอีสานมีควายกับนกฟ้อนรำและเต้นหมอลำ",
+      "scene": "isaan_rice_field",
+      "mood": "warm",
+      "lighting": "sunset",
+      "camera": "slow-push",
+      "props": [
+        {
+          "id": "buff1",
+          "asset": "prop_buffalo",
+          "x": -0.85,
+          "z": -1.35,
+          "rotationY": 0.7
+        },
+        {
+          "id": "bird1",
+          "asset": "prop_bird",
+          "x": 0.95,
+          "z": -0.8,
+          "y": 0.9,
+          "rotationY": -0.6
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.45,
+          "z": 0.9,
+          "pose": "fon_dance"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.55,
+          "z": 0.9,
+          "pose": "mor_lam_dance"
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "ถนนอีสาน หมา แมว และท่าต่อยฮัสๆ",
+      "say": "ถนนอีสานมีหมาแมวและท่าต่อยฮัสๆ",
+      "scene": "isaan_road",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "slow-push",
+      "props": [
+        {
+          "id": "dog1",
+          "asset": "prop_dog",
+          "x": -0.78,
+          "z": 0.65,
+          "rotationY": 0.45
+        },
+        {
+          "id": "cat1",
+          "asset": "prop_cat",
+          "x": 0.78,
+          "z": 0.7,
+          "rotationY": -0.5
+        }
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0,
+          "z": 0.85,
+          "pose": "punch_flurry"
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "บ้านไม้สยองขวัญแถวอีสาน",
+      "say": "บ้านไม้สยองขวัญแถวอีสาน",
+      "scene": "haunted_house_isaan",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": 0,
+          "z": 0.9,
+          "pose": "scared"
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "key": "b7",
+      "t": "โถงทางเดินสยองขวัญ",
+      "say": "โถงทางเดินสยองขวัญ",
+      "scene": "haunted_corridor",
+      "mood": "dread",
+      "lighting": "flicker",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0,
+          "z": 0.85,
+          "pose": "shocked"
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "key": "b8",
+      "t": "ในลิฟต์สุดหลอน",
+      "say": "ในลิฟต์สุดหลอน",
+      "scene": "elevator_interior",
+      "mood": "hollow",
+      "lighting": "cold_corridor",
+      "camera": "jolt",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.45,
+          "z": 0.35,
+          "pose": "scared"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.45,
+          "z": 0.35,
+          "pose": "punch_flurry"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_bird": "1.0.0#ac15e15cf45436df",
+      "prop_buffalo": "1.0.0#f226ca4da0e4e1ce",
+      "prop_cat": "1.0.0#550081a2a1d2ae57",
+      "prop_dog": "1.0.0#40695b661f4d8f39",
+      "scene_city_skyline": "1.0.0#83689a80703d34aa",
+      "scene_city_welcome_sign": "1.0.0#30978041d16ac0f7",
+      "scene_elevator_interior": "1.0.0#cad0322822c669d2",
+      "scene_haunted_corridor": "1.0.0#6c9cf4baebf73548",
+      "scene_haunted_house_isaan": "1.0.0#daf47e9da4485d71",
+      "scene_isaan_rice_field": "1.0.0#f47008bcc2f8687d",
+      "scene_isaan_road": "1.0.0#808db676d4b0ff7e",
+      "scene_isaan_welcome_sign": "1.0.0#f976bb657842918d"
+    }
+  }
+}

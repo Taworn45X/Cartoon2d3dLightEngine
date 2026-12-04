@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "title": "เช้าวันใหม่ที่บ้าน",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 101,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "nong": {
+      "character": "char_nong@1.0.0",
+      "outfit": "outfit_student_boy@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "น้องรีบ [เดินเข้าห้อง] เตรียมไปโรงเรียน",
+      "scene": "living_room",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "mint",
+          "x": -0.58,
+          "pose": "waving",
+          "talking": true
+        },
+        {
+          "cast": "nong",
+          "x": 0.56,
+          "action": "walk_in",
+          "enterFrom": "right",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_sofa@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_lamp@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "สองพี่น้อง [นั่งคุย] วางแผนวันหยุดด้วยกัน",
+      "scene": "living_room",
+      "mood": "calm",
+      "lighting": "warm_desk",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "cast": "mint",
+          "x": -0.55,
+          "action": "sit_talk",
+          "lookAt": "right",
+          "talking": true
+        },
+        {
+          "cast": "nong",
+          "x": 0.55,
+          "action": "sit_talk",
+          "lookAt": "left",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_sofa@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_lamp@1.0.0",
+          "at": "left"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_nong": "1.0.0#bd07906f00d3915d",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_student_boy": "1.0.0#7e713a2fca4581dd",
+      "prop_lamp": "1.0.0#30032a3730c8c554",
+      "prop_sofa": "1.0.0#568459610048889b",
+      "scene_living_room": "1.0.0#384d8e90b3b72eb5"
+    }
+  }
+}

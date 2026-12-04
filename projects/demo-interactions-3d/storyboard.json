@@ -1,0 +1,288 @@
+{
+  "meta": {
+    "title": "3D Interactions Proof Clip",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 303,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "มินท์เดินไป [หยิบกล่องของขวัญ] จากโต๊ะแล้วส่งให้ต้นรับไว้",
+      "pause": 0.25,
+      "sfx": "pop@w:หยิบ|C*0.8",
+      "scene": "living_room",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "props": [
+        {
+          "id": "table1",
+          "asset": "prop_table@1.0.0",
+          "x": -0.35,
+          "z": -0.15,
+          "scale": 0.85
+        },
+        {
+          "id": "lamp1",
+          "asset": "prop_lamp@1.0.0",
+          "x": 1.25,
+          "z": -0.9
+        }
+      ],
+      "items": [
+        {
+          "id": "gift1",
+          "type": "gift_box",
+          "onProp": "table1",
+          "scale": 1.25
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": -0.88,
+          "z": 0.9,
+          "talking": true,
+          "sequence": [
+            {
+              "action": "walk",
+              "from": [
+                -0.88,
+                0.9
+              ],
+              "to": [
+                -0.35,
+                0.52
+              ],
+              "start": 0,
+              "end": 0.26
+            },
+            {
+              "action": "pick_up",
+              "object": "gift1",
+              "start": 0.26,
+              "end": 0.5,
+              "transferAt": 0.4
+            },
+            {
+              "action": "walk",
+              "from": [
+                -0.35,
+                0.52
+              ],
+              "to": [
+                0.05,
+                0.88
+              ],
+              "start": 0.5,
+              "end": 0.66
+            },
+            {
+              "action": "hand_over",
+              "object": "gift1",
+              "target": "ton",
+              "start": 0.66,
+              "end": 0.92,
+              "transferAt": 0.8
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.68,
+          "z": 0.9,
+          "lookAtTarget": "mint",
+          "talking": false
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ต้นเปิด [ประตูซ้าย] แล้วเดินมานั่งคุยกับมินท์บนโซฟา",
+      "pause": 0.25,
+      "sfx": "knock@0.2",
+      "scene": "living_room",
+      "mood": "calm",
+      "lighting": "warm_desk",
+      "camera": "static",
+      "props": [
+        {
+          "id": "door_left",
+          "asset": "prop_interactive_door@1.0.0",
+          "x": -1.1,
+          "z": -1.3,
+          "scale": 0.88
+        },
+        {
+          "id": "door_right",
+          "asset": "prop_interactive_door@1.0.0",
+          "x": 1.35,
+          "z": -1.65,
+          "scale": 0.88
+        },
+        {
+          "id": "sofa1",
+          "asset": "prop_sofa@1.0.0",
+          "x": 0.28,
+          "z": -0.75,
+          "scale": 0.95
+        }
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": -0.88,
+          "z": -0.5,
+          "talking": true,
+          "sequence": [
+            {
+              "action": "open_door",
+              "target": "door_left",
+              "start": 0.04,
+              "end": 0.36
+            },
+            {
+              "action": "walk",
+              "from": [
+                -0.88,
+                -0.5
+              ],
+              "to": [
+                -0.14,
+                -0.62
+              ],
+              "start": 0.36,
+              "end": 0.66
+            },
+            {
+              "action": "sit_talk",
+              "seatOn": "sofa1",
+              "seatSlot": "left",
+              "start": 0.66,
+              "end": 1
+            }
+          ]
+        },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "x": 0.7,
+          "z": -0.62,
+          "lookAtTarget": "ton",
+          "talking": false,
+          "sequence": [
+            {
+              "action": "sit_talk",
+              "seatOn": "sofa1",
+              "seatSlot": "right",
+              "start": 0,
+              "end": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ทั้งสองคน [ทำคนละท่า] พร้อมหันมองกันในร้านกาแฟ",
+      "pause": 0.25,
+      "sfx": "chime@w:ทำคนละท่า|C*0.7",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "slow-push",
+      "props": [
+        {
+          "id": "counter1",
+          "asset": "prop_counter@1.0.0",
+          "at": "center"
+        },
+        {
+          "id": "coffee_m",
+          "asset": "prop_coffee_machine@1.0.0",
+          "at": "left",
+          "y": 0.98
+        }
+      ],
+      "items": [
+        {
+          "id": "cup1",
+          "type": "coffee_cup",
+          "owner": "ton",
+          "scale": 1.25
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "outfit": "outfit_barista@1.0.0",
+          "x": -0.58,
+          "z": 0.95,
+          "pose": "waving",
+          "lookAtTarget": "ton",
+          "talking": true
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.58,
+          "z": 0.95,
+          "action": "hold",
+          "object": "cup1",
+          "lookAtTarget": "mint",
+          "talking": false
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_barista": "1.0.0#0295e11a6fd32c61",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_coffee_machine": "1.0.0#160284869b81daba",
+      "prop_counter": "1.0.0#97f51bc03652355f",
+      "prop_interactive_door": "1.0.0#2f9dd474370f2a31",
+      "prop_lamp": "1.0.0#30032a3730c8c554",
+      "prop_sofa": "1.0.0#568459610048889b",
+      "prop_table": "1.0.0#b5073cf49cbf1993",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1",
+      "scene_living_room": "1.0.0#384d8e90b3b72eb5"
+    }
+  }
+}

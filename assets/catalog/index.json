@@ -1,0 +1,10 @@
+{
+  "catalogVersion": "1.0.0",
+  "updated": "2026-12-03",
+  "files": {
+    "characters": "characters.json",
+    "outfits": "outfits.json",
+    "props": "props.json",
+    "scenes": "scenes.json"
+  }
+}

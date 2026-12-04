@@ -1,0 +1,49 @@
+{
+  "meta": {
+    "title": "Demo Smoke Test",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-sketch",
+  "mood": "curious",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.16,
+    "hushPauseSec": 1.5
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "สวัสดีครับ นี่คือ [การทดสอบ] ระบบเสียงภาษาไทย",
+      "pause": 0.2,
+      "sfx": "ding@w:ทดสอบ|L*0.8",
+      "scene": "desk",
+      "camera": "slow-push",
+      "pose": "pointing",
+      "props": [
+        { "type": "stickman", "at": "center", "scale": 1.0 },
+        { "type": "desk", "at": "bottom", "scale": 1.0 }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ระบบจัดจังหวะคำพูดและเสียงประกอบอัตโนมัติ",
+      "pause": 1.6,
+      "sfx": "pop@0.2",
+      "scene": "whiteboard",
+      "camera": "static",
+      "props": [
+        { "type": "lightbulb", "at": "right", "scale": 0.9 }
+      ]
+    }
+  ]
+}

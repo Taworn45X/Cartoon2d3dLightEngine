@@ -1,0 +1,102 @@
+/**
+ * Canonical shot timeline: which shot is on screen at time t.
+ *
+ * Policy (shared with engine-2d `resolve_active_shot`, keep both in sync):
+ *   - Shot i owns the window [windowStart_i, windowEnd_i):
+ *       windowStart_0 = 0                      (lead-in before the first word belongs to shot 1)
+ *       windowStart_i = chunk_{i-1}.end        (the cut happens right after the previous line's tail,
+ *                                               so a shot's `pause` is spent on its own picture)
+ *       windowEnd_i   = chunk_i.end, last shot = timing.duration (outro holds the last shot)
+ *   - phase:
+ *       "lead"   t < chunk.start              (pre-speech silence / pause of this shot)
+ *       "speech" chunk.start <= t < chunk.end
+ *       "tail"   t >= chunk.end               (only possible on the last shot: outro)
+ *   - progress       = normalized position inside the full window (drives camera rails; never frozen)
+ *   - speechProgress = normalized position inside the spoken chunk (0 during lead, 1 during tail)
+ *
+ * Chunks are matched to shots by key, then shotId, then index (legacy timing files).
+ * Shots with no chunk get an evenly divided window so old storyboards without timing still play.
+ */
+
+function chunkForShot(shot, index, chunks) {
+  return (
+    chunks.find((c) => c.key === shot.key) ||
+    chunks.find((c) => c.shotId && c.shotId === shot.id) ||
+    chunks[index] ||
+    null
+  );
+}
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, v));
+}
+
+/**
+ * Build the ordered list of shot windows once per storyboard/timing pair.
+ * @param {{ shots?: Array<{ id: string, key: string }> }} storyboard
+ * @param {{ duration?: number, chunks?: Array<{ key: string, shotId?: string, start: number, end: number }> }} timing
+ */
+export function buildShotWindows(storyboard, timing) {
+  const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
+  const chunks = Array.isArray(timing?.chunks) ? timing.chunks : [];
+  const duration = Math.max(0.001, Number(timing?.duration) || shots.length * 3 || 1);
+  if (!shots.length) return [];
+
+  const matched = shots.map((shot, i) => chunkForShot(shot, i, chunks));
+  const allMatched = matched.every(Boolean);
+
+  if (!allMatched) {
+    // Legacy / missing timing: divide duration evenly; treat whole slot as speech.
+    const slot = duration / shots.length;
+    return shots.map((shot, i) => ({
+      shot,
+      index: i,
+      chunk: { key: shot.key, shotId: shot.id, start: i * slot, end: (i + 1) * slot, words: [] },
+      windowStart: i * slot,
+      windowEnd: i === shots.length - 1 ? duration : (i + 1) * slot,
+    }));
+  }
+
+  return shots.map((shot, i) => {
+    const chunk = matched[i];
+    const windowStart = i === 0 ? 0 : Number(matched[i - 1].end);
+    const windowEnd = i === shots.length - 1 ? Math.max(duration, Number(chunk.end)) : Number(chunk.end);
+    return { shot, index: i, chunk, windowStart, windowEnd };
+  });
+}
+
+/**
+ * Resolve the active shot at time t.
+ * @returns {{ shot: object|null, chunk: object|null, index: number, progress: number,
+ *            speechProgress: number, phase: "lead"|"speech"|"tail", windowStart: number, windowEnd: number }}
+ */
+export function resolveShotAtTime(t, storyboard, timing, windows = null) {
+  const list = windows || buildShotWindows(storyboard, timing);
+  if (!list.length) {
+    return { shot: null, chunk: null, index: 0, progress: 0, speechProgress: 0, phase: "lead", windowStart: 0, windowEnd: 0 };
+  }
+  const time = Math.max(0, Number(t) || 0);
+
+  let w = list[list.length - 1];
+  for (const candidate of list) {
+    if (time < candidate.windowEnd) {
+      w = candidate;
+      break;
+    }
+  }
+
+  const { chunk } = w;
+  const start = Number(chunk.start);
+  const end = Number(chunk.end);
+  const phase = time < start ? "lead" : time < end ? "speech" : "tail";
+  return {
+    shot: w.shot,
+    chunk,
+    index: w.index,
+    progress: clamp01((time - w.windowStart) / Math.max(0.001, w.windowEnd - w.windowStart)),
+    speechProgress: clamp01((time - start) / Math.max(0.001, end - start)),
+    phase,
+    windowStart: w.windowStart,
+    windowEnd: w.windowEnd,
+  };
+}

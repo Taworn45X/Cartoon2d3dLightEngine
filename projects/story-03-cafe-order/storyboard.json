@@ -1,0 +1,126 @@
+{
+  "meta": {
+    "title": "ร้านกาแฟยามเช้า",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 103,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "barista": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_barista@1.0.0"
+    },
+    "customer": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "บาริสต้า [ส่งแก้วกาแฟ] หอมกรุ่นให้ลูกค้า",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "effects": [
+        "warm-dust"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "barista",
+          "x": -0.58,
+          "action": "hand_over",
+          "hold": "coffee_cup",
+          "talking": true
+        },
+        {
+          "cast": "customer",
+          "x": 0.58,
+          "action": "look_at",
+          "lookAt": "left",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_counter@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_coffee_machine@1.0.0",
+          "at": "left",
+          "y": 0.98
+        },
+        {
+          "asset": "prop_cash_register@1.0.0",
+          "at": "right",
+          "y": 0.98
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ลูกค้ายิ้ม [ถือแก้วกาแฟ] พร้อมเริ่มวันใหม่",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "lighting": "sunset",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "cast": "barista",
+          "x": -0.58,
+          "pose": "waving",
+          "talking": false
+        },
+        {
+          "cast": "customer",
+          "x": 0.58,
+          "action": "hold",
+          "hold": "coffee_cup",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_counter@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_coffee_machine@1.0.0",
+          "at": "left",
+          "y": 0.98
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_barista": "1.0.0#0295e11a6fd32c61",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_cash_register": "1.0.0#a5585d6067a61363",
+      "prop_coffee_machine": "1.0.0#160284869b81daba",
+      "prop_counter": "1.0.0#97f51bc03652355f",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "meta": {
+    "title": "2D Atmos Horror Showcase (Silhouette + Grain + Dip)",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "style": "2d-atmos",
+  "mood": "horror",
+  "lighting": "flicker",
+  "seed": 13,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+0%"
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_detective_coat@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "k1",
+      "t": "เสียงฝีเท้าดังขึ้นใน [ทางเดินมืด]",
+      "scene": "haunted_corridor",
+      "mood": "horror",
+      "lighting": "emergency-red",
+      "camera": "slow-push",
+      "transition": "dip-to-black",
+      "effects": ["fog-heavy", "ghost-orbs"],
+      "actors": [
+        { "cast": "ton", "pose": "back-view", "hold": "flashlight", "action": "open_door", "target": "door_main", "at": "left" }
+      ],
+      "props": [
+        { "id": "door_main", "type": "interactive_door", "at": "right", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "k2",
+      "t": "หน้า [บ้านไม้เก่ากลางทุ่ง] ฝนเริ่มตก",
+      "scene": "haunted_house_isaan",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "camera": "slow-push",
+      "transition": "dip-to-black",
+      "effects": ["rain", "lightning"],
+      "actors": [
+        { "cast": "ton", "pose": "back-view", "hold": "flashlight", "at": "center" }
+      ],
+      "props": []
+    }
+  ]
+}

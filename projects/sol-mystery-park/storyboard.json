@@ -1,0 +1,206 @@
+{
+  "meta": {
+    "title": "แสงปริศนาในสวน",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "hollow",
+  "seed": 2341,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 0
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.1
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_detective_coat@1.0.0",
+      "scale": 1.22
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "scale": 1.2
+    }
+  },
+  "shots": [
+    {
+      "id": "lights",
+      "key": "lights",
+      "t": "เอ๊ะ ไฟในสวนยังเปิดอยู่",
+      "pause": 0.5,
+      "scene": "park",
+      "lighting": "moonlight",
+      "camera": "pull-back",
+      "props": [
+        {
+          "id": "near_tree",
+          "type": "tree",
+          "x": -1.85,
+          "z": 0.85,
+          "scale": 1.1
+        },
+        {
+          "id": "far_tree",
+          "type": "tree",
+          "x": 1.9,
+          "z": -0.6,
+          "scale": 1.05
+        },
+        {
+          "id": "lamp",
+          "type": "streetlamp",
+          "x": 0.74,
+          "z": 0.9,
+          "scale": 0.82
+        },
+        {
+          "id": "bench",
+          "type": "bench",
+          "x": -1.45,
+          "z": 0,
+          "scale": 0.85
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": false,
+          "hold": "flashlight",
+          "x": -0.55,
+          "z": 2.52,
+          "rotationY": 0.08,
+          "sequence": [
+            {
+              "action": "turn_to",
+              "angle": 1.1,
+              "start": 0.19,
+              "end": 0.55
+            },
+            {
+              "action": "look_at",
+              "target": "lamp",
+              "start": 0.58,
+              "end": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trail",
+      "key": "trail",
+      "t": "มินท์ส่องไฟเดินตามทาง",
+      "pause": 0.58,
+      "scene": "park",
+      "lighting": "moonlight",
+      "camera": "orbit",
+      "continuity": "continue",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": false,
+          "hold": "flashlight",
+          "sequence": [
+            {
+              "action": "walk",
+              "to": [
+                -0.46,
+                1.76
+              ],
+              "faceEnd": 0.54,
+              "start": 0.04,
+              "end": 0.68
+            },
+            {
+              "action": "look_at",
+              "target": "lamp",
+              "start": 0.71,
+              "end": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reveal",
+      "key": "reveal",
+      "t": "ที่แท้ต้นรอเซอร์ไพรส์อยู่!",
+      "pause": 0.42,
+      "scene": "park",
+      "mood": "warm",
+      "lighting": "candle",
+      "camera": "slow-push",
+      "continuity": "continue",
+      "effects": [
+        "confetti"
+      ],
+      "sfx": "chime@0.20|0*0.40",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": false,
+          "hold": "flashlight",
+          "pose": "shocked",
+          "lookAtTarget": "ton"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": 0.54,
+          "z": 1.96,
+          "rotationY": -0.42,
+          "pose": "cheering",
+          "talking": false
+        }
+      ]
+    },
+    {
+      "id": "smile",
+      "key": "smile",
+      "t": "คดีคืนนี้ ปิดด้วยดี",
+      "pause": 0.45,
+      "scene": "park",
+      "mood": "warm",
+      "lighting": "candle",
+      "camera": "static",
+      "continuity": "continue",
+      "effects": [
+        "sparkles"
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": false,
+          "hold": "flashlight",
+          "pose": "idle",
+          "sequence": [
+            {
+              "action": "turn_to",
+              "angle": 0.21,
+              "start": 0.05,
+              "end": 0.42
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "pose": "waving",
+          "rotationY": -0.42,
+          "talking": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "meta": {
+    "title": "ประตูทางเดินยามค่ำ",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "dread",
+  "seed": 106,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "explorer": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_detective_coat@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "ต้นถือไฟฉายค่อยๆ [เปิดประตู] ที่ปลายทางเดิน",
+      "scene": "corridor",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "effects": [
+        "fog-heavy"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "explorer",
+          "x": -0.45,
+          "action": "open_door",
+          "hold": "flashlight",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_interactive_door@1.0.0",
+          "x": 0.45,
+          "z": -0.5
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ไฟกระพริบ [ตกใจ] เงาปริศนาข้างหน้า",
+      "scene": "corridor",
+      "mood": "dread",
+      "lighting": "flicker",
+      "camera": "jolt",
+      "actors": [
+        {
+          "cast": "explorer",
+          "x": 0,
+          "pose": "shocked",
+          "hold": "flashlight",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_interactive_door@1.0.0",
+          "x": 0,
+          "z": -1.4
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_detective_coat": "1.0.0#d91366121979dbfe",
+      "prop_interactive_door": "1.0.0#2f9dd474370f2a31",
+      "scene_corridor": "1.0.0#1d41e6eaa202eaad"
+    }
+  }
+}

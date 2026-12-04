@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "title": "ครัวเชฟจอมป่วน",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 107,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "chef": {
+      "character": "char_boss@1.0.0",
+      "outfit": "outfit_chef@1.0.0"
+    },
+    "helper": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_cafe_dress@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "เชฟบอส [ถือกระทะ] โชว์เมนูเด็ดประจำร้าน",
+      "scene": "kitchen",
+      "mood": "warm",
+      "lighting": "studio-key",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "chef",
+          "x": -0.58,
+          "action": "hold",
+          "hold": "frying_pan",
+          "talking": true
+        },
+        {
+          "cast": "helper",
+          "x": 0.58,
+          "action": "look_at",
+          "lookAt": "left",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_counter@1.0.0",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "หอมอร่อยจน [เฮลั่นครัว] พร้อมเสิร์ฟแล้ว",
+      "scene": "kitchen",
+      "mood": "playful",
+      "lighting": "studio-key",
+      "effects": [
+        "sparkles"
+      ],
+      "camera": "pull-back",
+      "actors": [
+        {
+          "cast": "chef",
+          "x": -0.58,
+          "pose": "cheering",
+          "hold": "frying_pan",
+          "talking": false
+        },
+        {
+          "cast": "helper",
+          "x": 0.58,
+          "pose": "cheering",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_counter@1.0.0",
+          "at": "center"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_boss": "1.0.0#08478db0af85b01d",
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "outfit_cafe_dress": "1.0.0#c0f3928038c4b78a",
+      "outfit_chef": "1.0.0#b4baf8d13b7887de",
+      "prop_counter": "1.0.0#97f51bc03652355f",
+      "scene_kitchen": "1.0.0#c4d6d35de8cadbb4"
+    }
+  }
+}

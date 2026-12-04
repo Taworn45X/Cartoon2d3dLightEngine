@@ -1,0 +1,9 @@
+.git
+.gitignore
+LightEngineBrain/
+engine-2d/target/
+node_modules/
+projects/
+*.mp4
+*.wav
+*.log

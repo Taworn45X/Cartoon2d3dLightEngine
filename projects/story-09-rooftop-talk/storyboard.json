@@ -1,0 +1,120 @@
+{
+  "meta": {
+    "title": "คุยเปิดใจบนดาดฟ้า",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "hollow",
+  "seed": 109,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ploy": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_school_uniform@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "พลอยนั่ง [เศร้าใจ] บนดาดฟ้าใต้แสงจันทร์",
+      "scene": "rooftop",
+      "mood": "hollow",
+      "lighting": "moonlight",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "mint",
+          "x": -0.56,
+          "action": "look_at",
+          "lookAt": "right",
+          "talking": true
+        },
+        {
+          "cast": "ploy",
+          "x": 0.56,
+          "pose": "sad",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_bench@1.0.0",
+          "at": "center",
+          "z": -0.4
+        },
+        {
+          "asset": "prop_building@1.0.0",
+          "at": "right",
+          "scale": 0.8
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "มินท์ให้กำลังใจจน [กลับมายิ้ม] อีกครั้ง",
+      "scene": "rooftop",
+      "mood": "playful",
+      "lighting": "neon-rim",
+      "effects": [
+        "sparkles"
+      ],
+      "camera": "orbit",
+      "actors": [
+        {
+          "cast": "mint",
+          "x": -0.56,
+          "action": "sit_talk",
+          "talking": true
+        },
+        {
+          "cast": "ploy",
+          "x": 0.56,
+          "pose": "cheering",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_bench@1.0.0",
+          "at": "center",
+          "z": -0.4
+        },
+        {
+          "asset": "prop_building@1.0.0",
+          "at": "right",
+          "scale": 0.8
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_school_uniform": "1.0.0#fce43e7ffb18e87f",
+      "prop_bench": "1.0.0#7d5034dcb493cd5c",
+      "prop_building": "1.0.0#ba193f1877c0d80a",
+      "scene_rooftop": "1.0.0#4e829b94627eb0d3"
+    }
+  }
+}

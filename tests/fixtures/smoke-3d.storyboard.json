@@ -1,0 +1,58 @@
+{
+  "meta": {
+    "title": "Smoke 3D Poly Diorama",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.16,
+    "hushPauseSec": 1.5
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "นี่คือฉาก [สามมิติ] จากพรีเซ็ตบ้านและตัวละคร",
+      "pause": 0.2,
+      "sfx": "ding@w:สามมิติ|L*0.8",
+      "scene": "street",
+      "camera": "slow-push",
+      "lighting": "sunset",
+      "pose": "pointing",
+      "props": [
+        { "type": "house", "at": "center", "scale": 1.0 },
+        { "type": "character", "at": "left", "scale": 1.0 },
+        { "type": "streetlamp", "at": "right", "scale": 1.0 }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "พร้อมโมเดล [โพลีกอน] ที่ปั้นด้วยฟอมาแบบอัตโนมัติ",
+      "pause": 0.3,
+      "sfx": "pop@0.2",
+      "scene": "pedestal",
+      "camera": "orbit",
+      "lighting": "studio-key",
+      "props": [
+        { "type": "pedestal_object", "at": "center", "scale": 1.0 }
+      ],
+      "forma_parts": [
+        {
+          "id": "poly_tower",
+          "pipe": "base = box(1.4, 1.4, 0.3) | mat(\"slate\", color=(0.3, 0.38, 0.5), metallic=0.4, roughness=0.5)\ntop = cyl(0.45, 1.1) | mat(\"gold\", color=(0.95, 0.72, 0.25), metallic=0.85, roughness=0.25) | on(base)"
+        }
+      ]
+    }
+  ]
+}

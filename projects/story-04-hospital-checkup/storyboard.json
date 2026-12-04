@@ -1,0 +1,136 @@
+{
+  "meta": {
+    "title": "ตรวจสุขภาพที่โรงพยาบาล",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "clinical",
+  "seed": 104,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "doctor": {
+      "character": "char_boss@1.0.0",
+      "outfit": "outfit_doctor@1.0.0"
+    },
+    "nurse": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_nurse@1.0.0"
+    },
+    "patient": {
+      "character": "char_nong@1.0.0",
+      "outfit": "outfit_sport_tee@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "คุณหมอ [ถือชาร์ตตรวจ] อธิบายผลกับคนไข้ตัวน้อย",
+      "scene": "hospital_room",
+      "mood": "clinical",
+      "lighting": "studio-key",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "doctor",
+          "x": -0.78,
+          "action": "hold",
+          "hold": "clipboard",
+          "talking": true
+        },
+        {
+          "cast": "patient",
+          "x": 0,
+          "action": "sit_talk",
+          "talking": false
+        },
+        {
+          "cast": "nurse",
+          "x": 0.78,
+          "pose": "waving",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_hospital_bed@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_iv_stand@1.0.0",
+          "at": "left"
+        },
+        {
+          "asset": "prop_medical_cart@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ผลตรวจแข็งแรง [หายห่วง] ทุกคนดีใจ",
+      "scene": "hospital_room",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "cast": "doctor",
+          "x": -0.78,
+          "pose": "pointing",
+          "talking": false
+        },
+        {
+          "cast": "patient",
+          "x": 0,
+          "pose": "cheering",
+          "talking": true
+        },
+        {
+          "cast": "nurse",
+          "x": 0.78,
+          "pose": "cheering",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_hospital_bed@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_iv_stand@1.0.0",
+          "at": "left"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_boss": "1.0.0#08478db0af85b01d",
+      "char_nong": "1.0.0#bd07906f00d3915d",
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "outfit_doctor": "1.0.0#0ff1a477272f7196",
+      "outfit_nurse": "1.0.0#bbd86418386c6c85",
+      "outfit_sport_tee": "1.0.0#3d0ebd50ad75a87e",
+      "prop_hospital_bed": "1.0.0#32744f63dd7cccb4",
+      "prop_iv_stand": "1.0.0#e36b97c3fbcd6d80",
+      "prop_medical_cart": "1.0.0#cfed734c234dcd80",
+      "scene_hospital_room": "1.0.0#88f5e2b780ae4655"
+    }
+  }
+}

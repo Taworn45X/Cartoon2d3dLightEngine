@@ -1,0 +1,201 @@
+{
+  "meta": {
+    "title": "Mint Reusable Cast & Mood Showcase",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 2026,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "สวัสดีค่ะ [มินท์] ยินดีต้อนรับสู่หมู่บ้านยามเย็น",
+      "pause": 0.3,
+      "sfx": "chime@w:มินท์|C*0.7",
+      "scene": "street",
+      "mood": "warm",
+      "lighting": "sunset",
+      "effects": [
+        "warm-dust"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "center",
+          "pose": "waving",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_house@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_tree@1.0.0",
+          "at": "left"
+        },
+        {
+          "asset": "prop_streetlamp@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "เข้ามาใน [ห้องนั่งเล่น] แสงอุ่นสบายต่างอารมณ์ทันที",
+      "pause": 0.35,
+      "sfx": "pop@0.15",
+      "scene": "living_room",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "left",
+          "pose": "pointing",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_sofa@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_lamp@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ฉากถนนเดิมเปลี่ยนเป็น [คืนฝนตก] พร้อมชุดนักสืบใหม่",
+      "pause": 0.4,
+      "sfx": "knock@w:คืนฝนตก|L*0.7",
+      "scene": "street",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "effects": [
+        "rain"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "mint",
+          "outfit": "outfit_detective_coat@1.0.0",
+          "accessories": [
+            {
+              "type": "glasses",
+              "color": "#1e293b"
+            },
+            {
+              "type": "scarf",
+              "color": "#dc2626"
+            }
+          ],
+          "at": "center",
+          "pose": "thinking",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_house@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_tree@1.0.0",
+          "at": "left"
+        },
+        {
+          "asset": "prop_streetlamp@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "ขึ้น [ดาดฟ้า] กับต้น พร้อมประกอบเรื่องใหม่ได้ไม่จำกัด",
+      "pause": 0.3,
+      "sfx": "ding@w:ดาดฟ้า|R*0.8",
+      "scene": "rooftop",
+      "mood": "playful",
+      "lighting": "neon-rim",
+      "effects": [
+        "sparkles"
+      ],
+      "camera": "orbit",
+      "actors": [
+        {
+          "cast": "mint",
+          "outfit": "outfit_detective_coat@1.0.0",
+          "at": "left",
+          "pose": "cheering",
+          "talking": true
+        },
+        {
+          "cast": "ton",
+          "at": "right",
+          "pose": "waving",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_building@1.0.0",
+          "at": "right",
+          "scale": 0.8
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#ee87d11e957ca160",
+      "char_ton": "1.0.0#dfdd417d32021136",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_detective_coat": "1.0.0#d91366121979dbfe",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_building": "1.0.0#ba193f1877c0d80a",
+      "prop_house": "1.0.0#78cad38ecc8a8266",
+      "prop_lamp": "1.0.0#30032a3730c8c554",
+      "prop_sofa": "1.0.0#568459610048889b",
+      "prop_streetlamp": "1.0.0#01816b461a9293c0",
+      "prop_tree": "1.0.0#c83c24b31c8e7ff5",
+      "scene_living_room": "1.0.0#a8f99d496187221e",
+      "scene_rooftop": "1.0.0#4cd9c4ce78d6cc01",
+      "scene_street": "1.0.0#cf829d27f856b3ef"
+    }
+  }
+}

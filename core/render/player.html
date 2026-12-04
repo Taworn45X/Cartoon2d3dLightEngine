@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+  <title>Cartoon2d3dLightEngine Player</title>
+  <style>
+    @font-face {
+      font-family: "Kanit";
+      src: url("../../assets/fonts/Kanit-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Kanit";
+      src: url("../../assets/fonts/Kanit-SemiBold.ttf") format("truetype");
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Kanit";
+      src: url("../../assets/fonts/Kanit-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Kanit";
+      src: url("../../assets/fonts/Kanit-ExtraBold.ttf") format("truetype");
+      font-weight: 800;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #090b10;
+      font-family: "Kanit", "Noto Sans Thai", sans-serif;
+    }
+    #root {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #090b10;
+    }
+    #stage {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      z-index: 1;
+    }
+    #captions {
+      z-index: 30;
+    }
+    #progress {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 1080px;
+      height: 6px;
+      background: linear-gradient(90deg, #ffd23f, #ff7a3f);
+      transform-origin: left center;
+      transform: scaleX(0);
+      z-index: 40;
+    }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <div id="stage"></div>
+    <div id="captions"></div>
+    <div id="progress"></div>
+  </div>
+
+  <script type="module">
+    import { createSubtitleRenderer } from "./subtitles.mjs";
+    import { buildShotWindows, resolveShotAtTime } from "./shot-timeline.mjs";
+
+    const params = new URLSearchParams(window.location.search);
+
+    async function loadJson(urlParam, fallbackData) {
+      if (fallbackData) return fallbackData;
+      const url = params.get(urlParam);
+      if (!url) return null;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Failed to fetch ${urlParam} (${url}): ${res.status}`);
+      return res.json();
+    }
+
+    async function boot() {
+      const injected = window.__LIGHTENGINE_DATA__ || {};
+      const storyboard = await loadJson("storyboard", injected.storyboard);
+      if (!storyboard) throw new Error("Missing storyboard data or ?storyboard= URL");
+
+      const timing = (await loadJson("timing", injected.timing)) || {
+        duration: Math.max(1, (storyboard.shots?.length || 1) * 3),
+        chunks: (storyboard.shots || []).map((s, i) => ({
+          key: s.key,
+          shotId: s.id,
+          start: i * 3,
+          end: (i + 1) * 3,
+          words: [],
+        })),
+      };
+
+      const styleName = params.get("style") || storyboard.style || "3d-diorama";
+      const enginePath = params.get("engine") || `../../styles/${styleName}/engine.js`;
+      const engineMod = await import(enginePath);
+      const engine = engineMod.default || engineMod;
+
+      const stageEl = document.getElementById("stage");
+      const captionsEl = document.getElementById("captions");
+      const progressEl = document.getElementById("progress");
+
+      const baseDir = params.get("projectDir") || "";
+      await engine.init(stageEl, storyboard, timing, { projectDir: baseDir });
+
+      const showSubs = params.get("subtitles") !== "false";
+      const subRenderer = showSubs
+        ? createSubtitleRenderer(captionsEl, storyboard, timing, {
+            lang: (storyboard.voice?.id || "th").slice(0, 2),
+          })
+        : { seek: () => {}, getVisibleBounds: () => [] };
+
+      if (!showSubs) captionsEl.style.display = "none";
+
+      const totalDuration = Math.max(0.001, Number(timing.duration || 1));
+      const shotWindows = buildShotWindows(storyboard, timing);
+
+      function seek(t) {
+        const clampedT = Math.max(0, Math.min(totalDuration, Number(t) || 0));
+        const active = resolveShotAtTime(clampedT, storyboard, timing, shotWindows);
+        engine.seek(clampedT, active.shot, {
+          chunk: active.chunk,
+          shotIndex: active.index,
+          progress: active.progress,
+          speechProgress: active.speechProgress,
+          phase: active.phase,
+          windowStart: active.windowStart,
+          windowEnd: active.windowEnd,
+          duration: totalDuration,
+        });
+        subRenderer.seek(clampedT);
+        if (progressEl) {
+          progressEl.style.transform = `scaleX(${(clampedT / totalDuration).toFixed(4)})`;
+        }
+        return active;
+      }
+
+      window.__LIGHTENGINE__ = {
+        init: engine.init,
+        seek,
+        getSubjectBounds: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
+        getActiveState: () => (typeof engine.getActiveState === "function" ? engine.getActiveState() : null),
+        getSubtitleBounds: () => subRenderer.getVisibleBounds(),
+        resolveShot: (t) => {
+          const a = resolveShotAtTime(t, storyboard, timing, shotWindows);
+          return { id: a.shot?.id ?? null, phase: a.phase, progress: a.progress };
+        },
+        getMeta: () => ({
+          duration: totalDuration,
+          fps: Number(storyboard.meta?.fps || 30),
+          width: Number(storyboard.meta?.width || 1080),
+          height: Number(storyboard.meta?.height || 1920),
+          style: styleName,
+        }),
+      };
+
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      seek(0);
+      window.__LIGHTENGINE_READY__ = true;
+    }
+
+    boot().catch((err) => {
+      console.error("[player.html] Boot error:", err);
+      window.__LIGHTENGINE_ERROR__ = String(err?.stack || err);
+    });
+  </script>
+</body>
+</html>

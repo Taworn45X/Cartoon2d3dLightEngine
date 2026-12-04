@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "title": "sol-gift-test",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "dread",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.16,
+    "hushPauseSec": 1.5
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "ตัวอย่างประโยคเปิด [สำคัญ]",
+      "pause": 0.4,
+      "scene": "room",
+      "camera": "static",
+      "forma_parts": [
+        {
+          "id": "prop1",
+          "pipe": "box(1.5, 1.5, 1.5) | mat(\"steel\", color=(0.6, 0.7, 0.85), metallic=0.8, roughness=0.3)"
+        }
+      ]
+    }
+  ]
+}

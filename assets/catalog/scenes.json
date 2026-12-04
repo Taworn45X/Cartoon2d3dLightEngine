@@ -1,0 +1,185 @@
+{
+  "version": "1.1.0",
+  "items": [
+    {
+      "id": "scene_street",
+      "version": "1.0.0",
+      "stageType": "street",
+      "defaultMood": "warm",
+      "defaultLighting": "sunset",
+      "anchors": {
+        "background": { "z": -2.5, "xSpread": 1.55 },
+        "midground": { "z": -0.7, "xSpread": 1.25 },
+        "foreground": { "z": 1.0, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_pedestal",
+      "version": "1.0.0",
+      "stageType": "pedestal",
+      "defaultMood": "calm",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -1.4, "xSpread": 1.2 },
+        "midground": { "z": -0.3, "xSpread": 1.0 },
+        "foreground": { "z": 0.0, "xSpread": 0.65 }
+      }
+    },
+    {
+      "id": "scene_room",
+      "version": "1.0.0",
+      "stageType": "room",
+      "defaultMood": "warm",
+      "defaultLighting": "warm_desk",
+      "anchors": {
+        "background": { "z": -2.2, "xSpread": 1.4 },
+        "midground": { "z": -0.6, "xSpread": 1.1 },
+        "foreground": { "z": 0.95, "xSpread": 0.64 }
+      }
+    },
+    {
+      "id": "scene_living_room",
+      "version": "1.0.0",
+      "stageType": "living_room",
+      "defaultMood": "warm",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -2.1, "xSpread": 1.35 },
+        "midground": { "z": -0.5, "xSpread": 1.05 },
+        "foreground": { "z": 0.95, "xSpread": 0.64 }
+      }
+    },
+    {
+      "id": "scene_classroom",
+      "version": "1.0.0",
+      "stageType": "classroom",
+      "defaultMood": "clinical",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -2.3, "xSpread": 1.35 },
+        "midground": { "z": -0.65, "xSpread": 1.05 },
+        "foreground": { "z": 0.95, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_cafe_shop",
+      "version": "1.0.0",
+      "stageType": "cafe_shop",
+      "defaultMood": "warm",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -2.2, "xSpread": 1.35 },
+        "midground": { "z": -0.55, "xSpread": 1.05 },
+        "foreground": { "z": 0.95, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_hospital_room",
+      "version": "1.0.0",
+      "stageType": "hospital_room",
+      "defaultMood": "clinical",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -2.2, "xSpread": 1.35 },
+        "midground": { "z": -0.6, "xSpread": 1.1 },
+        "foreground": { "z": 0.95, "xSpread": 0.7 }
+      }
+    },
+    {
+      "id": "scene_detective_office",
+      "version": "1.0.0",
+      "stageType": "detective_office",
+      "defaultMood": "hollow",
+      "defaultLighting": "candle",
+      "anchors": {
+        "background": { "z": -2.2, "xSpread": 1.35 },
+        "midground": { "z": -0.6, "xSpread": 1.05 },
+        "foreground": { "z": 0.95, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_kitchen",
+      "version": "1.0.0",
+      "stageType": "kitchen",
+      "defaultMood": "warm",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -2.1, "xSpread": 1.35 },
+        "midground": { "z": -0.55, "xSpread": 1.05 },
+        "foreground": { "z": 0.95, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_corridor",
+      "version": "1.0.0",
+      "stageType": "corridor",
+      "defaultMood": "dread",
+      "defaultLighting": "cold_corridor",
+      "anchors": {
+        "background": { "z": -2.6, "xSpread": 0.9 },
+        "midground": { "z": -0.8, "xSpread": 0.85 },
+        "foreground": { "z": 0.9, "xSpread": 0.62 }
+      }
+    },
+    {
+      "id": "scene_studio_stage",
+      "version": "1.0.0",
+      "stageType": "studio_stage",
+      "defaultMood": "playful",
+      "defaultLighting": "studio-key",
+      "anchors": {
+        "background": { "z": -1.8, "xSpread": 1.4 },
+        "midground": { "z": -0.4, "xSpread": 1.1 },
+        "foreground": { "z": 0.85, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_rooftop",
+      "version": "1.0.0",
+      "stageType": "rooftop",
+      "defaultMood": "hollow",
+      "defaultLighting": "moonlight",
+      "anchors": {
+        "background": { "z": -2.4, "xSpread": 1.45 },
+        "midground": { "z": -0.7, "xSpread": 1.15 },
+        "foreground": { "z": 0.95, "xSpread": 0.66 }
+      }
+    },
+    {
+      "id": "scene_town_square",
+      "version": "1.0.0",
+      "stageType": "town_square",
+      "defaultMood": "calm",
+      "defaultLighting": "sunset",
+      "anchors": {
+        "background": { "z": -2.6, "xSpread": 1.65 },
+        "midground": { "z": -0.7, "xSpread": 1.3 },
+        "foreground": { "z": 0.95, "xSpread": 0.72 }
+      }
+    },
+    { "id": "scene_bedroom", "version": "1.0.0", "stageType": "bedroom", "defaultMood": "warm", "defaultLighting": "warm_desk", "anchors": { "background": { "z": -2.1, "xSpread": 1.35 }, "midground": { "z": -0.55, "xSpread": 1.05 }, "foreground": { "z": 0.95, "xSpread": 0.64 } } },
+    { "id": "scene_bathroom", "version": "1.0.0", "stageType": "bathroom", "defaultMood": "clinical", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.1, "xSpread": 1.3 }, "midground": { "z": -0.55, "xSpread": 1.0 }, "foreground": { "z": 0.95, "xSpread": 0.64 } } },
+    { "id": "scene_attic", "version": "1.0.0", "stageType": "attic", "defaultMood": "hollow", "defaultLighting": "candle", "anchors": { "background": { "z": -2.1, "xSpread": 1.25 }, "midground": { "z": -0.55, "xSpread": 1.0 }, "foreground": { "z": 0.95, "xSpread": 0.64 } } },
+    { "id": "scene_basement", "version": "1.0.0", "stageType": "basement", "defaultMood": "dread", "defaultLighting": "flicker", "anchors": { "background": { "z": -2.1, "xSpread": 1.3 }, "midground": { "z": -0.55, "xSpread": 1.0 }, "foreground": { "z": 0.95, "xSpread": 0.64 } } },
+    { "id": "scene_office", "version": "1.0.0", "stageType": "office", "defaultMood": "calm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.2, "xSpread": 1.35 }, "midground": { "z": -0.55, "xSpread": 1.05 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_elevator_lobby", "version": "1.0.0", "stageType": "elevator_lobby", "defaultMood": "calm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.2, "xSpread": 1.3 }, "midground": { "z": -0.55, "xSpread": 1.0 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_library", "version": "1.0.0", "stageType": "library", "defaultMood": "warm", "defaultLighting": "warm_desk", "anchors": { "background": { "z": -2.2, "xSpread": 1.35 }, "midground": { "z": -0.55, "xSpread": 1.05 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_convenience_store", "version": "1.0.0", "stageType": "convenience_store", "defaultMood": "clinical", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.2, "xSpread": 1.35 }, "midground": { "z": -0.55, "xSpread": 1.05 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_police_station", "version": "1.0.0", "stageType": "police_station", "defaultMood": "calm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.2, "xSpread": 1.35 }, "midground": { "z": -0.55, "xSpread": 1.05 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_forest", "version": "1.0.0", "stageType": "forest", "defaultMood": "calm", "defaultLighting": "sunset", "anchors": { "background": { "z": -2.6, "xSpread": 1.55 }, "midground": { "z": -0.75, "xSpread": 1.25 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_forest_camp", "version": "1.0.0", "stageType": "forest_camp", "defaultMood": "hollow", "defaultLighting": "moonlight", "anchors": { "background": { "z": -2.6, "xSpread": 1.55 }, "midground": { "z": -0.75, "xSpread": 1.25 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_park", "version": "1.0.0", "stageType": "park", "defaultMood": "playful", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.6, "xSpread": 1.55 }, "midground": { "z": -0.75, "xSpread": 1.25 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_beach", "version": "1.0.0", "stageType": "beach", "defaultMood": "warm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.6, "xSpread": 1.6 }, "midground": { "z": -0.75, "xSpread": 1.25 }, "foreground": { "z": 0.95, "xSpread": 0.66 } } },
+    { "id": "scene_alley", "version": "1.0.0", "stageType": "alley", "defaultMood": "dread", "defaultLighting": "neon-rim", "anchors": { "background": { "z": -2.5, "xSpread": 1.0 }, "midground": { "z": -0.8, "xSpread": 0.9 }, "foreground": { "z": 0.9, "xSpread": 0.6 } } },
+    { "id": "scene_haunted_corridor", "version": "1.0.0", "stageType": "haunted_corridor", "defaultMood": "dread", "defaultLighting": "flicker", "anchors": { "background": { "z": -3.2, "xSpread": 0.9 }, "midground": { "z": -0.8, "xSpread": 0.85 }, "foreground": { "z": 0.9, "xSpread": 0.62 } } },
+    { "id": "scene_elevator_interior", "version": "1.0.0", "stageType": "elevator_interior", "defaultMood": "hollow", "defaultLighting": "cold_corridor", "anchors": { "background": { "z": -1.2, "xSpread": 0.75 }, "midground": { "z": -0.35, "xSpread": 0.72 }, "foreground": { "z": 0.45, "xSpread": 0.56 } } },
+    { "id": "scene_haunted_house_isaan", "version": "1.0.0", "stageType": "haunted_house_isaan", "defaultMood": "dread", "defaultLighting": "moonlight", "anchors": { "background": { "z": -2.8, "xSpread": 1.6 }, "midground": { "z": -0.7, "xSpread": 1.25 }, "foreground": { "z": 0.95, "xSpread": 0.68 } } },
+    { "id": "scene_isaan_rice_field", "version": "1.0.0", "stageType": "isaan_rice_field", "defaultMood": "warm", "defaultLighting": "sunset", "anchors": { "background": { "z": -2.8, "xSpread": 1.65 }, "midground": { "z": -0.8, "xSpread": 1.3 }, "foreground": { "z": 0.95, "xSpread": 0.72 } } },
+    { "id": "scene_isaan_road", "version": "1.0.0", "stageType": "isaan_road", "defaultMood": "warm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.8, "xSpread": 1.65 }, "midground": { "z": -0.8, "xSpread": 1.25 }, "foreground": { "z": 0.95, "xSpread": 0.72 } } },
+    { "id": "scene_isaan_welcome_sign", "version": "1.0.0", "stageType": "isaan_welcome_sign", "defaultMood": "warm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.4, "xSpread": 1.55 }, "midground": { "z": -0.6, "xSpread": 1.2 }, "foreground": { "z": 1.0, "xSpread": 0.72 } } },
+    { "id": "scene_city_skyline", "version": "1.0.0", "stageType": "city_skyline", "defaultMood": "calm", "defaultLighting": "neon-rim", "anchors": { "background": { "z": -3.0, "xSpread": 1.8 }, "midground": { "z": -0.8, "xSpread": 1.35 }, "foreground": { "z": 1.0, "xSpread": 0.75 } } },
+    { "id": "scene_city_welcome_sign", "version": "1.0.0", "stageType": "city_welcome_sign", "defaultMood": "calm", "defaultLighting": "neon-rim", "anchors": { "background": { "z": -2.4, "xSpread": 1.65 }, "midground": { "z": -0.6, "xSpread": 1.25 }, "foreground": { "z": 1.0, "xSpread": 0.75 } } },
+    { "id": "scene_mor_lam_stage", "version": "1.0.0", "stageType": "mor_lam_stage", "defaultMood": "playful", "defaultLighting": "neon-rim", "anchors": { "background": { "z": -2.8, "xSpread": 1.65 }, "midground": { "z": -0.8, "xSpread": 1.3 }, "foreground": { "z": 1.0, "xSpread": 0.75 } } },
+    { "id": "scene_rmuti_campus", "version": "1.0.0", "stageType": "rmuti_campus", "defaultMood": "warm", "defaultLighting": "studio-key", "anchors": { "background": { "z": -2.8, "xSpread": 1.65 }, "midground": { "z": -0.8, "xSpread": 1.3 }, "foreground": { "z": 1.0, "xSpread": 0.75 } } }
+  ]
+}

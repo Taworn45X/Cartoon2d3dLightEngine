@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "title": "ห้องเรียนตอบคำถาม",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "clinical",
+  "seed": 102,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "teacher": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_teacher@1.0.0"
+    },
+    "student": {
+      "character": "char_nong@1.0.0",
+      "outfit": "outfit_student_boy@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "คุณครูชี้ [กระดานดำ] ตั้งโจทย์คณิตวันนี้",
+      "scene": "classroom",
+      "mood": "clinical",
+      "lighting": "studio-key",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "teacher",
+          "x": -0.58,
+          "pose": "pointing",
+          "talking": true
+        },
+        {
+          "cast": "student",
+          "x": 0.56,
+          "action": "look_at",
+          "lookAt": "left",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_blackboard@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_school_desk@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "นักเรียน [หยิบหนังสือ] ขึ้นมาตอบอย่างมั่นใจ",
+      "scene": "classroom",
+      "mood": "playful",
+      "lighting": "studio-key",
+      "camera": "static",
+      "actors": [
+        {
+          "cast": "teacher",
+          "x": -0.58,
+          "pose": "cheering",
+          "talking": false
+        },
+        {
+          "cast": "student",
+          "x": 0.56,
+          "action": "pick_up",
+          "hold": "book",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_blackboard@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_school_desk@1.0.0",
+          "at": "right"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_nong": "1.0.0#bd07906f00d3915d",
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "outfit_student_boy": "1.0.0#7e713a2fca4581dd",
+      "outfit_teacher": "1.0.0#8629622853feac8d",
+      "prop_blackboard": "1.0.0#8ac371a081ee0116",
+      "prop_school_desk": "1.0.0#f78648eb7b0caee8",
+      "scene_classroom": "1.0.0#4922bf689348b381"
+    }
+  }
+}

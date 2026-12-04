@@ -1,0 +1,109 @@
+/**
+ * Thai ASS subtitle generator for 2D renders (engine-2d + ffmpeg libass burn-in).
+ * Renders timed Kanit captions in the 9:16 safe lane, with [accent] phrases in gold.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { buildCaptionCues, SAFE_SUBTITLE_LANE } from "./subtitles.mjs";
+
+function formatAssTime(sec) {
+  const total = Math.max(0, Math.round(Number(sec) * 100));
+  const hours = Math.floor(total / 360000);
+  const minutes = Math.floor(total / 6000) % 60;
+  const seconds = Math.floor(total / 100) % 60;
+  const centis = total % 100;
+  const fields = [minutes, seconds, centis].map((value) => String(value).padStart(2, "0"));
+  return `${hours}:${fields[0]}:${fields[1]}.${fields[2]}`;
+}
+
+function escapeAssText(text) {
+  return String(text || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\{/g, "\\{")
+    .replace(/\}/g, "\\}")
+    .replace(/\r?\n/g, "\\N");
+}
+
+/**
+ * Convert "[accent]" markup into ASS inline color overrides.
+ */
+export function formatAssAccentLine(rawText) {
+  const src = String(rawText || "");
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const open = src.indexOf("[", i);
+    if (open < 0) {
+      out += escapeAssText(src.slice(i));
+      break;
+    }
+    const close = src.indexOf("]", open + 1);
+    if (close < 0) {
+      out += escapeAssText(src.slice(i));
+      break;
+    }
+    out += escapeAssText(src.slice(i, open));
+    const accent = escapeAssText(src.slice(open + 1, close));
+    out += `{\\c&H003FD2FF&\\b1}${accent}{\\c&H00FFFFFF&\\b1}`;
+    i = close + 1;
+  }
+  return out;
+}
+
+/**
+ * Build ASS subtitle content for a storyboard + timing pair.
+ */
+export function buildAssSubtitles(storyboard, timing) {
+  const width = Number(storyboard?.meta?.width || 1080);
+  const height = Number(storyboard?.meta?.height || 1920);
+  const fontSize = Math.round(width * 0.052); // ~56px on 1080w
+  const marginLeft = Math.round(width * SAFE_SUBTITLE_LANE.xMin / 1080);
+  const marginRight = Math.round(width * (1 - SAFE_SUBTITLE_LANE.xMax / 1080));
+  const marginV = Math.round(height * 0.235); // ~451px from bottom -> sits inside y: 1210..1520
+
+  const header = [
+    "[Script Info]",
+    `Title: ${storyboard?.meta?.title || "LightEngine Subtitles"}`,
+    "ScriptType: v4.00+",
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    "WrapStyle: 1",
+    "ScaledBorderAndShadow: yes",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: Default,Kanit,${fontSize},&H00FFFFFF,&H003FD2FF,&H00120E0A,&H70000000,-1,0,0,0,100,100,0,0,1,5,2,2,${marginLeft},${marginRight},${marginV},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ];
+
+  const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
+  const chunks = Array.isArray(timing?.chunks) ? timing.chunks : [];
+  const lang = (storyboard.voice?.id || "th").slice(0, 2);
+
+  const events = [];
+  for (let i = 0; i < shots.length; i++) {
+    const shot = shots[i];
+    const chunk = chunks.find((c) => c.key === shot.key || c.shotId === shot.id) || chunks[i];
+    if (!chunk) continue;
+    for (const cue of buildCaptionCues(shot.t, chunk, { lang })) {
+      const assembled = cue.words.map((word) => (
+        word.isHighlight ? word.text.replace(/\S.*/u, "[$&]") : word.text
+      )).join("");
+      const line = formatAssAccentLine(assembled);
+      events.push(`Dialogue: 0,${formatAssTime(cue.start)},${formatAssTime(cue.end)},Default,,0,0,0,,${line}`);
+    }
+  }
+
+  return header.concat(events).join("\n") + "\n";
+}
+
+export function writeAssSubtitles(storyboard, timing, outPath) {
+  const abs = path.resolve(outPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  const content = buildAssSubtitles(storyboard, timing);
+  fs.writeFileSync(abs, content, "utf8");
+  return abs;
+}

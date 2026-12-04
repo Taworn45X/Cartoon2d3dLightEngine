@@ -1,0 +1,412 @@
+{
+  "meta": {
+    "title": "ของขวัญที่ส่งต่อ - ตัดต่อใหม่",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "warm",
+  "seed": 2026,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "มินท์มีเรื่องอยากบอกต้น แต่ไม่รู้จะเริ่มยังไง",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "talking": true,
+          "cast": "mint",
+          "pose": "thinking",
+          "x": -0.55
+        },
+        {
+          "talking": false,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "บนโต๊ะมีกล่องเล็กเล็ก ที่เธอเตรียมไว้ให้เขา",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "static",
+      "actors": [
+        {
+          "talking": false,
+          "cast": "mint",
+          "pose": "sad",
+          "x": -0.55
+        },
+        {
+          "talking": true,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ก่อนหน้านี้ ต้นเคยช่วยเธอในวันที่เหนื่อยที่สุด",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "talking": true,
+          "cast": "mint",
+          "pose": "waving",
+          "x": -0.55
+        },
+        {
+          "talking": false,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "เขานั่งฟัง โดยไม่เคยเร่งให้เธอหายเศร้า",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "talking": false,
+          "cast": "mint",
+          "pose": "shocked",
+          "x": -0.55
+        },
+        {
+          "talking": true,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "มินท์เลยอยากบอกว่า การมีเพื่อนแบบนี้สำคัญแค่ไหน",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "static",
+      "actors": [
+        {
+          "talking": false,
+          "cast": "mint",
+          "pose": "walking",
+          "x": -0.55
+        },
+        {
+          "talking": false,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "ต้นมองกล่อง แล้วถามว่า นี่ให้เราจริงจริงเหรอ",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "pull-back",
+      "actors": [
+        {
+          "talking": false,
+          "cast": "mint",
+          "pose": "pointing",
+          "x": -0.55
+        },
+        {
+          "talking": true,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "key": "b7",
+      "t": "มินท์ยิ้ม ใช่สิ เราอยากขอบคุณนายมาตั้งนานแล้ว",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "talking": true,
+          "cast": "mint",
+          "pose": "thinking",
+          "x": -0.55
+        },
+        {
+          "talking": false,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "key": "b8",
+      "t": "ต้นตอบเบาเบาว่า แค่เธอกลับมายิ้มได้ก็ดีใจแล้ว",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "static",
+      "actors": [
+        {
+          "talking": false,
+          "cast": "mint",
+          "pose": "cheering",
+          "x": -0.55
+        },
+        {
+          "talking": true,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    },
+    {
+      "id": "s9",
+      "key": "b9",
+      "t": "วันธรรมดาวันนั้น จึงอบอุ่นขึ้นเพราะคำขอบคุณ",
+      "scene": "living_room",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "talking": true,
+          "cast": "mint",
+          "pose": "waving",
+          "x": -0.55
+        },
+        {
+          "talking": false,
+          "cast": "ton",
+          "pose": "idle",
+          "x": 0.55
+        }
+      ],
+      "props": [
+        {
+          "scale": 0.72,
+          "asset": "prop_table",
+          "x": 0,
+          "id": "table1",
+          "z": 0.0
+        },
+        {
+          "at": "right",
+          "asset": "prop_lamp"
+        }
+      ],
+      "items": [
+        {
+          "onProp": "table1",
+          "id": "gift1",
+          "type": "gift_box"
+        }
+      ]
+    }
+  ]
+}

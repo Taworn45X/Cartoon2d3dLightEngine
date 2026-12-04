@@ -1,0 +1,49 @@
+{
+  "startedAt": "2026-12-03T12:57:36.592Z",
+  "totalElapsedSec": 273.1,
+  "passed": 5,
+  "failed": 0,
+  "hostRssMb": 48.4,
+  "results": [
+    {
+      "project": "/workspace/projects/story-06-night-door",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 46.14,
+      "summary": "Rendered: /workspace/projects/story-06-night-door/renders/story-06-night-door-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-06-night-door/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-07-chef-kitchen",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 58.28,
+      "summary": "Rendered: /workspace/projects/story-07-chef-kitchen/renders/story-07-chef-kitchen-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-07-chef-kitchen/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-08-police-street",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 59.87,
+      "summary": "Rendered: /workspace/projects/story-08-police-street/renders/story-08-police-street-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-08-police-street/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-09-rooftop-talk",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 50.3,
+      "summary": "Rendered: /workspace/projects/story-09-rooftop-talk/renders/story-09-rooftop-talk-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-09-rooftop-talk/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-10-square-festival",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 58.52,
+      "summary": "Rendered: /workspace/projects/story-10-square-festival/renders/story-10-square-festival-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-10-square-festival/renders/sheet.jpg"
+    }
+  ]
+}

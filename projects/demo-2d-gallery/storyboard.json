@@ -1,0 +1,83 @@
+{
+  "meta": {
+    "title": "2D Cartoon Engine Showcase (Sketch + Craft)",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "style": "2d-sketch",
+  "mood": "warm",
+  "seed": 42,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rate": "+0%"
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_barista@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_detective_coat@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "k1",
+      "t": "กาแฟวันละ [65 บาท] ครบปีเสียเท่าไหร่",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "camera": "slow-push",
+      "effects": ["warm-dust"],
+      "chips": [
+        { "text": "กาแฟวันละ [65 บาท]", "atProgress": 0.05 },
+        { "text": "ตัวเลขเป็นตัวอย่างคำนวณ", "small": true, "atProgress": 0.25 }
+      ],
+      "counter": { "from": 0, "to": 23725, "prefix": "฿", "suffix": " / ปี", "atProgress": 0.2, "dur": 1.6, "y": 530 },
+      "actors": [
+        { "cast": "mint", "pose": "waving", "hold": "coffee_cup", "at": "left" },
+        { "cast": "ton", "pose": "thinking", "hold": "magnifier", "at": "right" }
+      ],
+      "props": [
+        { "type": "counter", "at": "center", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "k2",
+      "t": "บ่ายออกไปลุย [ทุ่งนาอีสาน]",
+      "scene": "isaan_rice_field",
+      "mood": "playful",
+      "camera": "pan-right",
+      "effects": ["sparkles"],
+      "chips": [{ "text": "ทุ่งนา [อีสาน]", "atProgress": 0.08 }],
+      "actors": [
+        { "cast": "mint", "pose": "cheering", "at": "left" },
+        { "cast": "ton", "pose": "pointing", "at": "right" }
+      ],
+      "props": [
+        { "type": "buffalo", "at": "center", "layer": "midground" }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "k3",
+      "t": "คืนนี้มันส์ต่อที่ [เวทีหมอลำซิ่ง]",
+      "scene": "mor_lam_stage",
+      "mood": "energetic",
+      "camera": "orbit",
+      "effects": ["disco-lights", "confetti"],
+      "actors": [
+        { "cast": "mint", "pose": "mor_lam_dance", "hold": "microphone", "at": "left" },
+        { "cast": "ton", "pose": "cheering", "at": "right" }
+      ],
+      "props": [
+        { "type": "speaker_stack", "at": "left", "layer": "background" },
+        { "type": "speaker_stack", "at": "right", "layer": "background" }
+      ]
+    }
+  ]
+}

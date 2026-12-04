@@ -1,0 +1,1025 @@
+/**
+ * Pre-tuned 9:16 Three.js stages & decoupled mood/lighting/effects atmosphere rig.
+ *
+ * Geometry (buildStageGeometry) is completely separated from mood, lighting, sky gradient,
+ * and particle effects (createAtmosphereRig / updateAtmosphere) so the same stage can
+ * switch moods or lighting between shots without rebuilding geometry.
+ *
+ * Framing keeps foreground subjects (z ~ 1.0..1.35, h ~ 1.6) centered in the upper-middle
+ * 9:16 safe zone so feet sit comfortably above the y=1210 subtitle lane.
+ */
+
+import { EXTRA_STAGE_CONFIGS, buildExtraStageGeometry } from "./stages-extra.js";
+import { THEMED_STAGE_CONFIGS, buildThemedStageGeometry } from "./stages-themed.js";
+
+export const MOOD_PRESETS = Object.freeze({
+  dread: {
+    bg: 0x0b0f1c,
+    skyTop: "#060913",
+    skyMid: "#141b30",
+    skyHorizon: "#2a1e2e",
+    fog: 0x0d1222,
+    fogDensity: 0.042,
+    ambient: 0x3b496b,
+    ambientIntensity: 0.85,
+    hemiSky: 0x4b5d8a,
+    hemiGround: 0x111522,
+    keyColor: 0xc8dcff,
+    keyIntensity: 2.2,
+    rimColor: 0xff5a5f,
+    rimIntensity: 1.65,
+    accentColor: 0x38bdf8,
+    accentIntensity: 1.0,
+    floorColor: 0x1b2130,
+    wallColor: 0x151b29,
+  },
+  hollow: {
+    bg: 0x111827,
+    skyTop: "#0a101d",
+    skyMid: "#1d2a42",
+    skyHorizon: "#384b66",
+    fog: 0x162033,
+    fogDensity: 0.032,
+    ambient: 0x64748b,
+    ambientIntensity: 0.95,
+    hemiSky: 0x7dd3fc,
+    hemiGround: 0x1e293b,
+    keyColor: 0xe2e8f0,
+    keyIntensity: 2.0,
+    rimColor: 0x38bdf8,
+    rimIntensity: 1.45,
+    accentColor: 0x94a3b8,
+    accentIntensity: 0.9,
+    floorColor: 0x263142,
+    wallColor: 0x1d2636,
+  },
+  calm: {
+    bg: 0x1b2b44,
+    skyTop: "#13294b",
+    skyMid: "#2c5380",
+    skyHorizon: "#89b4d8",
+    fog: 0x273f5e,
+    fogDensity: 0.018,
+    ambient: 0xa8c5e5,
+    ambientIntensity: 1.05,
+    hemiSky: 0xbae6fd,
+    hemiGround: 0x334155,
+    keyColor: 0xfff5e4,
+    keyIntensity: 2.3,
+    rimColor: 0x7dd3fc,
+    rimIntensity: 1.2,
+    accentColor: 0xfbbf24,
+    accentIntensity: 0.85,
+    floorColor: 0x33475e,
+    wallColor: 0x25354a,
+  },
+  playful: {
+    bg: 0x2a2356,
+    skyTop: "#2e1f6b",
+    skyMid: "#5b42a8",
+    skyHorizon: "#f9a8d4",
+    fog: 0x3a2e72,
+    fogDensity: 0.016,
+    ambient: 0xc4b5fd,
+    ambientIntensity: 1.15,
+    hemiSky: 0xfde68a,
+    hemiGround: 0x4c1d95,
+    keyColor: 0xfffbeb,
+    keyIntensity: 2.45,
+    rimColor: 0xf472b6,
+    rimIntensity: 1.4,
+    accentColor: 0x34d399,
+    accentIntensity: 1.15,
+    floorColor: 0x3d326b,
+    wallColor: 0x2e2554,
+  },
+  warm: {
+    bg: 0x2c1e28,
+    skyTop: "#24193b",
+    skyMid: "#7c3f58",
+    skyHorizon: "#f59e56",
+    fog: 0x4a2d36,
+    fogDensity: 0.016,
+    ambient: 0xf4c29f,
+    ambientIntensity: 1.05,
+    hemiSky: 0xffd6a5,
+    hemiGround: 0x3f2720,
+    keyColor: 0xffe4b8,
+    keyIntensity: 2.45,
+    rimColor: 0xfb923c,
+    rimIntensity: 1.4,
+    accentColor: 0xfbbf24,
+    accentIntensity: 1.15,
+    floorColor: 0x4a352a,
+    wallColor: 0x3a2820,
+  },
+  clinical: {
+    bg: 0xcfe4fa,
+    skyTop: "#60a5fa",
+    skyMid: "#bfdbfe",
+    skyHorizon: "#f0f9ff",
+    fog: 0xdbeafe,
+    fogDensity: 0.012,
+    ambient: 0xe2e8f0,
+    ambientIntensity: 1.25,
+    hemiSky: 0xffffff,
+    hemiGround: 0x94a3b8,
+    keyColor: 0xffffff,
+    keyIntensity: 2.35,
+    rimColor: 0x38bdf8,
+    rimIntensity: 0.95,
+    accentColor: 0x0ea5e9,
+    accentIntensity: 0.75,
+    floorColor: 0xd1dce8,
+    wallColor: 0xe2e8f0,
+  },
+});
+
+export const STAGE_CONFIGS = Object.freeze({
+  room: {
+    fov: 38,
+    basePos: [0, 1.55, 6.8],
+    baseTarget: [0, 0.45, 0.2],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  corridor: {
+    fov: 40,
+    basePos: [0, 1.55, 6.9],
+    baseTarget: [0, 0.52, -0.6],
+    subjectOrigin: [0, 0.0, -0.2],
+    grounded: true,
+    outdoor: false,
+  },
+  pedestal: {
+    fov: 35,
+    basePos: [0, 1.85, 6.8],
+    baseTarget: [0, 0.55, 0],
+    subjectOrigin: [0, 0.6, 0],
+    grounded: false,
+    outdoor: false,
+  },
+  studio_stage: {
+    fov: 36,
+    basePos: [0, 1.55, 6.7],
+    baseTarget: [0, 0.45, 0.2],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  street: {
+    fov: 40,
+    basePos: [0, 1.65, 7.6],
+    baseTarget: [0, 0.48, -0.2],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: true,
+  },
+  living_room: {
+    fov: 38,
+    basePos: [0, 1.55, 6.8],
+    baseTarget: [0, 0.45, 0.2],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  classroom: {
+    fov: 39,
+    basePos: [0, 1.55, 7.0],
+    baseTarget: [0, 0.48, 0.1],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  cafe_shop: {
+    fov: 39,
+    basePos: [0, 1.55, 7.0],
+    baseTarget: [0, 0.48, 0.1],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  hospital_room: {
+    fov: 39,
+    basePos: [0, 1.55, 7.1],
+    baseTarget: [0, 0.48, 0.1],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  detective_office: {
+    fov: 39,
+    basePos: [0, 1.55, 7.0],
+    baseTarget: [0, 0.48, 0.1],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  kitchen: {
+    fov: 39,
+    basePos: [0, 1.55, 7.0],
+    baseTarget: [0, 0.48, 0.1],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: false,
+  },
+  rooftop: {
+    fov: 40,
+    basePos: [0, 1.68, 7.4],
+    baseTarget: [0, 0.5, -0.2],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: true,
+  },
+  town_square: {
+    fov: 40,
+    basePos: [0, 1.72, 7.7],
+    baseTarget: [0, 0.5, -0.2],
+    subjectOrigin: [0, 0.0, 0],
+    grounded: true,
+    outdoor: true,
+  },
+  ...EXTRA_STAGE_CONFIGS,
+  ...THEMED_STAGE_CONFIGS,
+});
+
+export const LIGHTING_PRESETS = Object.freeze({
+  "studio-key": {
+    ambientMul: 1.1,
+    keyColor: 0xfff8ed,
+    keyIntensity: 2.45,
+    keyPos: [3.6, 6.6, 5.2],
+    rimColor: 0x93c5fd,
+    rimIntensity: 1.25,
+    accentColor: 0xfde68a,
+    accentIntensity: 0.85,
+  },
+  moonlight: {
+    skyOverride: { skyTop: "#071024", skyMid: "#142952", skyHorizon: "#2e4d80", fog: 0x132445 },
+    ambientColor: 0x5c78a6,
+    ambientMul: 1.05,
+    keyColor: 0xc8e2ff,
+    keyIntensity: 2.15,
+    keyPos: [-3.2, 6.5, 5.2],
+    rimColor: 0x38bdf8,
+    rimIntensity: 1.55,
+    accentColor: 0x93c5fd,
+    accentIntensity: 1.25,
+  },
+  flicker: {
+    skyOverride: { skyTop: "#060811", skyMid: "#141824", skyHorizon: "#26222c", fog: 0x10131e },
+    ambientColor: 0x2c3447,
+    ambientMul: 0.65,
+    keyColor: 0xdbeafe,
+    keyIntensity: 2.0,
+    keyPos: [0.8, 5.5, 3.2],
+    rimColor: 0xef4444,
+    rimIntensity: 1.45,
+    accentColor: 0x93c5fd,
+    accentIntensity: 1.2,
+    animate: "flicker",
+  },
+  candle: {
+    skyOverride: { skyTop: "#140d0c", skyMid: "#2d1a14", skyHorizon: "#5c2e1c", fog: 0x261510 },
+    ambientColor: 0x4f3020,
+    ambientMul: 0.8,
+    keyColor: 0xffbe6b,
+    keyIntensity: 2.1,
+    keyPos: [2.0, 3.6, 3.4],
+    rimColor: 0xf97316,
+    rimIntensity: 1.35,
+    accentColor: 0xff9f1c,
+    accentIntensity: 1.45,
+    animate: "candle",
+  },
+  "neon-rim": {
+    skyOverride: { skyTop: "#09071a", skyMid: "#1e1142", skyHorizon: "#4b164c", fog: 0x1a0f33 },
+    ambientColor: 0x3b2d66,
+    ambientMul: 0.85,
+    keyColor: 0x67e8f9,
+    keyIntensity: 2.1,
+    keyPos: [4.0, 5.2, 4.2],
+    rimColor: 0xf43f5e,
+    rimIntensity: 2.2,
+    accentColor: 0xc084fc,
+    accentIntensity: 1.45,
+  },
+  sunset: {
+    skyOverride: { skyTop: "#1f1d47", skyMid: "#8a4263", skyHorizon: "#fba15b", fog: 0x5c3642 },
+    ambientColor: 0x7c4f4d,
+    ambientMul: 1.05,
+    keyColor: 0xffb36b,
+    keyIntensity: 2.6,
+    keyPos: [-4.8, 3.6, 5.0],
+    rimColor: 0xfde047,
+    rimIntensity: 1.5,
+    accentColor: 0xf472b6,
+    accentIntensity: 0.95,
+  },
+  overcast: {
+    skyOverride: { skyTop: "#64748b", skyMid: "#94a3b8", skyHorizon: "#e2e8f0", fog: 0x94a3b8 },
+    ambientColor: 0xcbd5e1,
+    ambientMul: 1.35,
+    keyColor: 0xf1f5f9,
+    keyIntensity: 1.65,
+    keyPos: [1.5, 8.0, 4.2],
+    rimColor: 0xe2e8f0,
+    rimIntensity: 0.8,
+    accentColor: 0xe2e8f0,
+    accentIntensity: 0.55,
+  },
+  studio_soft: null,
+  noir_rim: null,
+  warm_desk: null,
+  cold_corridor: null,
+});
+
+function resolveLightingPreset(name) {
+  if (!name) return null;
+  if (name === "studio_soft") return LIGHTING_PRESETS["studio-key"];
+  if (name === "noir_rim") return LIGHTING_PRESETS["neon-rim"];
+  if (name === "warm_desk") return LIGHTING_PRESETS.candle;
+  if (name === "cold_corridor") return LIGHTING_PRESETS.moonlight;
+  return LIGHTING_PRESETS[name] || null;
+}
+
+export function resolveMoodPreset(moodName) {
+  return MOOD_PRESETS[moodName] || MOOD_PRESETS.calm;
+}
+
+const skyTexCache = new Map();
+
+function getSkyTexture(THREE, top, mid, horizon, stars = false) {
+  const key = `${top}|${mid}|${horizon}|${stars ? 1 : 0}`;
+  if (skyTexCache.has(key)) return skyTexCache.get(key);
+  if (typeof document === "undefined") return null;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  grad.addColorStop(0.0, top);
+  grad.addColorStop(0.42, mid);
+  grad.addColorStop(0.68, horizon);
+  grad.addColorStop(1.0, mid);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (stars) {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+    for (let i = 0; i < 24; i++) {
+      const sx = ((i * 29 + 11) % 60) + 2;
+      const sy = ((i * 19 + 7) % 105) + 4;
+      const r = i % 3 === 0 ? 1.4 : 0.85;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  skyTexCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Build pure geometry for a stage (no lights, no scene background/fog mutation).
+ * Multiple stages can coexist in the scene and toggle visibility per shot.
+ */
+export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "calm") {
+  const name = STAGE_CONFIGS[stageName] ? stageName : "pedestal";
+  const cfg = STAGE_CONFIGS[name];
+  const mood = resolveMoodPreset(moodName);
+
+  const stageGroup = new THREE.Group();
+  stageGroup.name = `stage-${name}`;
+
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: mood.floorColor,
+    roughness: 0.76,
+    metalness: 0.1,
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: mood.wallColor,
+    roughness: 0.84,
+    metalness: 0.06,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.55,
+    metalness: 0.22,
+  });
+
+  if (name === "room") {
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMat);
+    floor.position.set(0, -0.2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMat);
+    backWall.position.set(0, 3.8, -4.5);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMat);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMat);
+    rightWall.position.set(4.8, 3.8, 0);
+    const baseboard = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.22, 0.14), trimMat);
+    baseboard.position.set(0, 0.11, -4.25);
+    const wainscot = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.08, 0.1), trimMat);
+    wainscot.position.set(0, 1.35, -4.27);
+    stageGroup.add(floor, backWall, leftWall, rightWall, baseboard, wainscot);
+  } else if (name === "corridor") {
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.4, 24), floorMat);
+    floor.position.set(0, -0.2, -4);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 24), wallMat);
+    leftWall.position.set(-2.8, 3.3, -4);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 24), wallMat);
+    rightWall.position.set(2.8, 3.3, -4);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.3, 24), wallMat);
+    ceiling.position.set(0, 6.4, -4);
+    stageGroup.add(floor, leftWall, rightWall, ceiling);
+
+    for (let z = 2; z >= -12; z -= 3.2) {
+      const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 6.4, 0.32), trimMat);
+      ribL.position.set(-2.5, 3.1, z);
+      const ribR = ribL.clone();
+      ribR.position.x = 2.5;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 0.32), trimMat);
+      beam.position.set(0, 6.15, z);
+      stageGroup.add(ribL, ribR, beam);
+    }
+  } else if (name === "studio_stage") {
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 0.4, 48), floorMat);
+    floor.position.set(0, -0.2, 0);
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.15 });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.25, 48), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.01, 0.4);
+    const backdrop = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.2, 7.2, 8.0, 40, 1, true, Math.PI * 0.72, Math.PI * 0.56),
+      wallMat
+    );
+    backdrop.material.side = THREE.DoubleSide;
+    backdrop.position.set(0, 3.8, 0.5);
+    stageGroup.add(floor, ring, backdrop);
+  } else if (name === "street") {
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x262f3f, roughness: 0.86 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x6b778c, roughness: 0.8 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x2f5e3e, roughness: 0.9 });
+
+    const road = new THREE.Mesh(new THREE.BoxGeometry(20, 0.4, 12), roadMat);
+    road.position.set(0, -0.2, 3.2);
+    const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(20, 0.46, 5.2), sidewalkMat);
+    sidewalk.position.set(0, -0.17, -1.0);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(20, 0.12, 0.24), curbMat);
+    curb.position.set(0, 0.04, 1.62);
+    const yard = new THREE.Mesh(new THREE.BoxGeometry(20, 0.44, 9.0), grassMat);
+    yard.position.set(0, -0.18, -7.8);
+
+    const dashMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+    for (let x = -6; x <= 6; x += 2.4) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.02, 0.14), dashMat);
+      dash.position.set(x, 0.01, 2.85);
+      stageGroup.add(dash);
+    }
+    // Distant skyline silhouettes for depth
+    const farMat = new THREE.MeshStandardMaterial({ color: 0x1e2538, roughness: 0.95 });
+    const farHeights = [3.6, 5.2, 4.1, 5.8, 3.8, 4.7];
+    farHeights.forEach((fh, idx) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(2.2, fh, 1.5), farMat);
+      b.position.set((idx - 2.5) * 2.7, fh / 2 - 0.1, -11.2);
+      stageGroup.add(b);
+    });
+    stageGroup.add(road, sidewalk, curb, yard);
+  } else if (name === "living_room") {
+    const woodFloorMat = new THREE.MeshStandardMaterial({ color: 0x7a5438, roughness: 0.68 });
+    const rugMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.92 });
+    const rugBorderMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 });
+    const warmWallMat = new THREE.MeshStandardMaterial({ color: 0xdfd3c3, roughness: 0.86 });
+
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), woodFloorMat);
+    floor.position.set(0, -0.2, 0);
+    const rugBorder = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.02, 3.2), rugBorderMat);
+    rugBorder.position.set(0, 0.01, 0.45);
+    const rug = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.026, 2.8), rugMat);
+    rug.position.set(0, 0.016, 0.45);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), warmWallMat);
+    backWall.position.set(0, 3.8, -3.9);
+    const baseboard = new THREE.Mesh(new THREE.BoxGeometry(12, 0.22, 0.12), trimMat);
+    baseboard.position.set(0, 0.11, -3.66);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), warmWallMat);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), warmWallMat);
+    rightWall.position.set(4.8, 3.8, 0);
+    stageGroup.add(floor, rugBorder, rug, backWall, baseboard, leftWall, rightWall);
+  } else if (name === "classroom") {
+    const floorMatCls = new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.72 });
+    const wallMatCls = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.86 });
+    const dadoMat = new THREE.MeshStandardMaterial({ color: 0xd6bfa2, roughness: 0.8 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatCls);
+    floor.position.set(0, -0.2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatCls);
+    backWall.position.set(0, 3.8, -3.9);
+    const dado = new THREE.Mesh(new THREE.BoxGeometry(12, 1.25, 0.1), dadoMat);
+    dado.position.set(0, 0.625, -3.68);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCls);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCls);
+    rightWall.position.set(4.8, 3.8, 0);
+    stageGroup.add(floor, backWall, dado, leftWall, rightWall);
+  } else if (name === "cafe_shop") {
+    const floorMatCafe = new THREE.MeshStandardMaterial({ color: 0x8d6748, roughness: 0.65 });
+    const wallMatCafe = new THREE.MeshStandardMaterial({ color: 0xf5ebe0, roughness: 0.82 });
+    const accentStripe = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.7 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatCafe);
+    floor.position.set(0, -0.2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatCafe);
+    backWall.position.set(0, 3.8, -3.9);
+    const menuBand = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 0.12), accentStripe);
+    menuBand.position.set(0, 2.75, -3.65);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCafe);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCafe);
+    rightWall.position.set(4.8, 3.8, 0);
+    stageGroup.add(floor, backWall, menuBand, leftWall, rightWall);
+  } else if (name === "hospital_room") {
+    const floorMatHosp = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
+    const wallMatHosp = new THREE.MeshStandardMaterial({ color: 0xd7f3ef, roughness: 0.78 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.6 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatHosp);
+    floor.position.set(0, -0.2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatHosp);
+    backWall.position.set(0, 3.8, -3.9);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(12, 0.24, 0.08), stripeMat);
+    stripe.position.set(0, 1.45, -3.68);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.08), redMat);
+    crossH.position.set(0, 2.75, -3.66);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.6, 0.08), redMat);
+    crossV.position.set(0, 2.75, -3.66);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatHosp);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatHosp);
+    rightWall.position.set(4.8, 3.8, 0);
+    stageGroup.add(floor, backWall, stripe, crossH, crossV, leftWall, rightWall);
+  } else if (name === "detective_office") {
+    const floorMatDet = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.72 });
+    const wallMatDet = new THREE.MeshStandardMaterial({ color: 0x3f362e, roughness: 0.85 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x2c221b, roughness: 0.7 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatDet);
+    floor.position.set(0, -0.2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatDet);
+    backWall.position.set(0, 3.8, -3.9);
+    const wainscot = new THREE.Mesh(new THREE.BoxGeometry(12, 1.3, 0.12), panelMat);
+    wainscot.position.set(0, 0.65, -3.67);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatDet);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatDet);
+    rightWall.position.set(4.8, 3.8, 0);
+    stageGroup.add(floor, backWall, wainscot, leftWall, rightWall);
+  } else if (name === "kitchen") {
+    const floorMatKit = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.65 });
+    const wallMatKit = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.8 });
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.55 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatKit);
+    floor.position.set(0, -0.2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatKit);
+    backWall.position.set(0, 3.8, -3.9);
+    const backsplash = new THREE.Mesh(new THREE.BoxGeometry(12, 1.4, 0.08), tileMat);
+    backsplash.position.set(0, 1.5, -3.68);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatKit);
+    leftWall.position.set(-4.8, 3.8, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatKit);
+    rightWall.position.set(4.8, 3.8, 0);
+    stageGroup.add(floor, backWall, backsplash, leftWall, rightWall);
+  } else if (name === "rooftop") {
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.86 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.5, 10), concreteMat);
+    deck.position.set(0, -0.25, 0);
+    const parapetBack = new THREE.Mesh(new THREE.BoxGeometry(12, 0.88, 0.35), trimMat);
+    parapetBack.position.set(0, 0.44, -4.4);
+    const coping = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.1, 0.45), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 }));
+    coping.position.set(0, 0.92, -4.4);
+    const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.95, 1.0), trimMat);
+    hvac.position.set(-3.2, 0.48, -3.1);
+    stageGroup.add(deck, parapetBack, coping, hvac);
+  } else if (name === "town_square") {
+    const plazaMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 });
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78 });
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.4, 40), plazaMat);
+    floor.position.set(0, -0.2, 0);
+    const centerRing = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.1, 36), tileMat);
+    centerRing.position.set(0, 0.05, 0.2);
+    stageGroup.add(floor, centerRing);
+  } else if (buildExtraStageGeometry(THREE, stageGroup, name)) {
+    // Geometry populated by stages-extra.js
+  } else if (buildThemedStageGeometry(THREE, stageGroup, name)) {
+    // Geometry populated by stages-themed.js
+  } else {
+    // pedestal: clean showcase stage with glowing rim ring
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.4, 48), floorMat);
+    floor.position.set(0, -0.2, 0);
+    const plinthMat = new THREE.MeshStandardMaterial({
+      color: 0x2d3748,
+      roughness: 0.4,
+      metalness: 0.38,
+    });
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.8, 0.6, 40), plinthMat);
+    plinth.position.set(0, 0.3, 0);
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      metalness: 0.6,
+    });
+    const plinthRim = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.035, 12, 48), rimMat);
+    plinthRim.rotation.x = Math.PI / 2;
+    plinthRim.position.set(0, 0.6, 0);
+    stageGroup.add(floor, plinth, plinthRim);
+  }
+
+  stageGroup.traverse((obj) => {
+    if (obj.isMesh) obj.receiveShadow = true;
+  });
+
+  return { name, stageGroup, config: cfg };
+}
+
+/**
+ * Create a single shared lighting + sky dome + deterministic particle effects rig.
+ */
+export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingName = null) {
+  const mood = resolveMoodPreset(moodName);
+  const rigGroup = new THREE.Group();
+  rigGroup.name = "atmosphere-rig";
+
+  const skyGeo = new THREE.SphereGeometry(42, 24, 16);
+  const skyMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.name = "sky-dome";
+  rigGroup.add(skyDome);
+
+  const ambient = new THREE.AmbientLight(mood.ambient, mood.ambientIntensity);
+  const hemi = new THREE.HemisphereLight(mood.hemiSky, mood.hemiGround, 0.65);
+
+  const keyLight = new THREE.DirectionalLight(mood.keyColor, mood.keyIntensity);
+  keyLight.position.set(3.5, 6.5, 5.0);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.camera.near = 0.5;
+  keyLight.shadow.camera.far = 26;
+  keyLight.shadow.camera.left = -6.5;
+  keyLight.shadow.camera.right = 6.5;
+  keyLight.shadow.camera.top = 6.5;
+  keyLight.shadow.camera.bottom = -6.5;
+
+  const rimLight = new THREE.DirectionalLight(mood.rimColor, mood.rimIntensity);
+  rimLight.position.set(-4.0, 4.4, -3.5);
+
+  const accentLight = new THREE.PointLight(mood.accentColor, mood.accentIntensity, 16);
+  accentLight.position.set(0, 3.0, 2.8);
+
+  // Deterministic particle pool for decoupled effects (warm-dust / rain / sparkles / snow)
+  const particleCount = 60;
+  const particleGeo = new THREE.BufferGeometry();
+  const positions = new Float32Array(particleCount * 3);
+  particleGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const particleMat = new THREE.PointsMaterial({
+    color: 0xfde68a,
+    size: 0.08,
+    transparent: true,
+    opacity: 0.75,
+    depthWrite: false,
+  });
+  const particles = new THREE.Points(particleGeo, particleMat);
+  particles.visible = false;
+  particles.name = "atmosphere-particles";
+
+  rigGroup.add(ambient, hemi, keyLight, rimLight, accentLight, particles);
+  scene.add(rigGroup);
+
+  const rig = {
+    THREE,
+    scene,
+    rigGroup,
+    skyDome,
+    skyMat,
+    lastSkyKey: null,
+    particles,
+    particlePositions: positions,
+    lights: { ambient, hemi, keyLight, rimLight, accentLight },
+    defaultMood: moodName,
+    defaultLighting: lightingName,
+  };
+
+  updateAtmosphere(rig, { moodName, lightingName, effects: [], t: 0, seed: 1 });
+  return rig;
+}
+
+/**
+ * Deterministically update mood, sky gradient, fog, lights, and particle effects at time t.
+ */
+export function updateAtmosphere(rig, opts = {}) {
+  if (!rig?.lights) return;
+  const { THREE, scene, skyMat, particles, particlePositions } = rig;
+  const { ambient, hemi, keyLight, rimLight, accentLight } = rig.lights;
+  const t = Number(opts.t ?? 0);
+  const seed = Number(opts.seed ?? 1);
+  const mood = resolveMoodPreset(opts.moodName || rig.defaultMood);
+  const preset = resolveLightingPreset(opts.lightingName || rig.defaultLighting);
+  const effects = Array.isArray(opts.effects) ? opts.effects : [];
+
+  const skyTop = preset?.skyOverride?.skyTop || mood.skyTop;
+  const skyMid = preset?.skyOverride?.skyMid || mood.skyMid;
+  const skyHorizon = preset?.skyOverride?.skyHorizon || mood.skyHorizon;
+  const fogColor = preset?.skyOverride?.fog ?? mood.fog;
+  const isNight =
+    opts.lightingName === "moonlight" ||
+    opts.lightingName === "neon-rim" ||
+    opts.lightingName === "flicker" ||
+    opts.moodName === "dread" ||
+    opts.moodName === "hollow";
+
+  const skyKey = `${skyTop}|${skyMid}|${skyHorizon}|${isNight ? 1 : 0}`;
+  if (rig.lastSkyKey !== skyKey) {
+    const tex = getSkyTexture(THREE, skyTop, skyMid, skyHorizon, isNight);
+    if (tex) {
+      skyMat.map = tex;
+      skyMat.needsUpdate = true;
+    }
+    rig.lastSkyKey = skyKey;
+  }
+
+  scene.background = new THREE.Color(fogColor);
+  const fogScale = effects.includes("fog-heavy") ? 1.85 : 1.0;
+  if (!scene.fog) {
+    scene.fog = new THREE.FogExp2(fogColor, mood.fogDensity * fogScale);
+  } else {
+    scene.fog.color.setHex(fogColor);
+    scene.fog.density = mood.fogDensity * fogScale;
+  }
+
+  hemi.color.setHex(mood.hemiSky);
+  hemi.groundColor.setHex(mood.hemiGround);
+
+  if (!preset) {
+    ambient.color.setHex(mood.ambient);
+    ambient.intensity = mood.ambientIntensity;
+    keyLight.color.setHex(mood.keyColor);
+    keyLight.intensity = mood.keyIntensity;
+    keyLight.position.set(3.5, 6.5, 5.0);
+    rimLight.color.setHex(mood.rimColor);
+    rimLight.intensity = mood.rimIntensity;
+    accentLight.color.setHex(mood.accentColor);
+    accentLight.intensity = mood.accentIntensity;
+  } else {
+    ambient.color.setHex(preset.ambientColor ?? mood.ambient);
+    ambient.intensity = mood.ambientIntensity * (preset.ambientMul ?? 1.0);
+    keyLight.color.setHex(preset.keyColor);
+    keyLight.position.set(...preset.keyPos);
+    rimLight.color.setHex(preset.rimColor);
+    rimLight.intensity = preset.rimIntensity;
+    accentLight.color.setHex(preset.accentColor);
+
+    let keyMul = 1.0;
+    let accentMul = 1.0;
+    if (preset.animate === "flicker") {
+      const wave = Math.sin(t * 23.0 + seed) * Math.sin(t * 7.3) + Math.cos(t * 41.0) * 0.4;
+      keyMul = wave > 0.55 ? 0.3 : 0.88 + 0.12 * Math.sin(t * 13.0);
+      accentMul = wave > 0.55 ? 0.25 : 1.0;
+    } else if (preset.animate === "candle") {
+      const sway = 0.88 + 0.12 * Math.sin(t * 6.4 + seed) + 0.05 * Math.cos(t * 11.7);
+      keyMul = sway;
+      accentMul = sway;
+      accentLight.position.x = Math.sin(t * 4.2) * 0.14;
+    }
+    keyLight.intensity = preset.keyIntensity * keyMul;
+    accentLight.intensity = preset.accentIntensity * accentMul;
+  }
+
+  // Dynamic lighting effects (disco-lights, lightning)
+  if (effects.includes("disco-lights")) {
+    const palette = [0xec4899, 0x38bdf8, 0xfacc15, 0x22c55e, 0xa855f7];
+    const idxA = Math.floor(t * 3.5) % palette.length;
+    const idxB = (idxA + 2) % palette.length;
+    rimLight.color.setHex(palette[idxA]);
+    rimLight.intensity = 2.6 + Math.sin(t * 9) * 0.6;
+    accentLight.color.setHex(palette[idxB]);
+    accentLight.intensity = 2.4 + Math.cos(t * 8) * 0.6;
+    accentLight.position.x = Math.sin(t * 3.2) * 3.0;
+  }
+  if (effects.includes("lightning")) {
+    const cycle = (t * 1.1 + seed * 0.37) % 3.2;
+    const flash = (cycle > 1.8 && cycle < 1.92) || (cycle > 2.02 && cycle < 2.12);
+    if (flash) {
+      keyLight.color.setHex(0xe0f2fe);
+      keyLight.intensity = 6.5;
+      ambient.intensity = 2.6;
+    }
+  }
+
+  // Deterministic particle effects decoupled from stage geometry
+  const activeParticleEffect = effects.find(
+    (e) =>
+      e === "rain" ||
+      e === "warm-dust" ||
+      e === "sparkles" ||
+      e === "snow" ||
+      e === "fireflies" ||
+      e === "ghost-orbs" ||
+      e === "smoke-exhaust" ||
+      e === "confetti"
+  );
+  if (!activeParticleEffect) {
+    particles.visible = false;
+  } else {
+    particles.visible = true;
+    const count = particlePositions.length / 3;
+    if (activeParticleEffect === "rain") {
+      particles.material.color.setHex(0x93c5fd);
+      particles.material.size = 0.065;
+      particles.material.opacity = 0.68;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 73 + seed * 17) % 100) / 100;
+        const h2 = ((i * 37 + seed * 29) % 100) / 100;
+        const h3 = ((i * 53 + seed * 13) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 6.0;
+        particlePositions[i * 3 + 1] = ((h2 * 5.0 - t * 4.8) % 5.0 + 5.0) % 5.0;
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+      }
+    } else if (activeParticleEffect === "snow") {
+      particles.material.color.setHex(0xf8fafc);
+      particles.material.size = 0.095;
+      particles.material.opacity = 0.85;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 61 + seed * 19) % 100) / 100;
+        const h2 = ((i * 41 + seed * 31) % 100) / 100;
+        const h3 = ((i * 23 + seed * 11) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 6.0 + Math.sin(t * 1.6 + i) * 0.2;
+        particlePositions[i * 3 + 1] = ((h2 * 4.8 - t * 0.7) % 4.8 + 4.8) % 4.8;
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+      }
+    } else if (activeParticleEffect === "fireflies") {
+      particles.material.color.setHex(0xd9f99d);
+      particles.material.size = 0.12;
+      particles.material.opacity = 0.92;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 71 + seed * 19) % 100) / 100;
+        const h2 = ((i * 47 + seed * 23) % 100) / 100;
+        const h3 = ((i * 31 + seed * 13) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 6.4 + Math.sin(t * 1.8 + i * 1.7) * 0.45;
+        particlePositions[i * 3 + 1] = 0.4 + h2 * 2.8 + Math.cos(t * 2.1 + i) * 0.25;
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+      }
+    } else if (activeParticleEffect === "ghost-orbs") {
+      particles.material.color.setHex(0x4ade80);
+      particles.material.size = 0.16;
+      particles.material.opacity = 0.85;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 59 + seed * 29) % 100) / 100;
+        const h2 = ((i * 37 + seed * 17) % 100) / 100;
+        const h3 = ((i * 43 + seed * 11) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 5.4 + Math.cos(t * 0.9 + i) * 0.35;
+        particlePositions[i * 3 + 1] = 0.5 + ((h2 * 3.2 + t * 0.35) % 3.2);
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 4.5;
+      }
+    } else if (activeParticleEffect === "smoke-exhaust") {
+      particles.material.color.setHex(0xcbd5e1);
+      particles.material.size = 0.22;
+      particles.material.opacity = 0.52;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 41 + seed * 13) % 100) / 100;
+        const h2 = ((i * 53 + seed * 29) % 100) / 100;
+        const h3 = ((i * 29 + seed * 17) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 4.6 + Math.sin(t * 1.4 + i) * 0.3;
+        particlePositions[i * 3 + 1] = 0.15 + ((h2 * 2.6 + t * 0.85) % 2.6);
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 3.6;
+      }
+    } else if (activeParticleEffect === "confetti") {
+      const confPalette = [0xfacc15, 0xec4899, 0x38bdf8, 0x22c55e];
+      particles.material.color.setHex(confPalette[Math.floor(t * 4) % confPalette.length]);
+      particles.material.size = 0.13;
+      particles.material.opacity = 0.92;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 67 + seed * 19) % 100) / 100;
+        const h2 = ((i * 43 + seed * 31) % 100) / 100;
+        const h3 = ((i * 23 + seed * 11) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 6.2 + Math.sin(t * 3.2 + i) * 0.35;
+        particlePositions[i * 3 + 1] = ((h2 * 5.0 - t * 1.4) % 5.0 + 5.0) % 5.0;
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 4.8;
+      }
+    } else {
+      particles.material.color.setHex(activeParticleEffect === "sparkles" ? 0xfef08a : 0xfdba74);
+      particles.material.size = activeParticleEffect === "sparkles" ? 0.1 : 0.07;
+      particles.material.opacity = 0.78;
+      for (let i = 0; i < count; i++) {
+        const h1 = ((i * 67 + seed * 23) % 100) / 100;
+        const h2 = ((i * 43 + seed * 13) % 100) / 100;
+        const h3 = ((i * 29 + seed * 37) % 100) / 100;
+        particlePositions[i * 3] = (h1 - 0.5) * 5.2 + Math.sin(t * 0.9 + i) * 0.16;
+        particlePositions[i * 3 + 1] = 0.3 + ((h2 * 3.4 + t * 0.22) % 3.4);
+        particlePositions[i * 3 + 2] = (h3 - 0.5) * 4.2;
+      }
+    }
+    particles.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+export function createStage(THREE, scene, stageName = "pedestal", moodName = "calm", lightingName) {
+  const geo = buildStageGeometry(THREE, stageName, moodName);
+  scene.add(geo.stageGroup);
+  const rig = createAtmosphereRig(THREE, scene, moodName, lightingName);
+  return {
+    ...geo,
+    mood: resolveMoodPreset(moodName),
+    lightingName: lightingName || null,
+    lights: rig.lights,
+    rig,
+  };
+}
+
+export function updateStageLighting(stageInfo, lightingName, t = 0) {
+  if (stageInfo?.rig) {
+    updateAtmosphere(stageInfo.rig, { lightingName, t });
+  }
+}
+
+/**
+ * Compute deterministic camera position & target along safe 9:16 rails.
+ */
+export function evaluateCameraRail(cameraType = "slow-push", railConfig, progress = 0, t = 0) {
+  const p = Math.max(0, Math.min(1, progress));
+  const ease = p * p * (3 - 2 * p);
+  const [bx, by, bz] = railConfig.basePos;
+  const [tx, ty, tz] = railConfig.baseTarget;
+
+  let x = bx;
+  let y = by;
+  let z = bz;
+  const targetX = tx;
+  const targetY = ty;
+  const targetZ = tz;
+
+  switch (cameraType) {
+    case "pull-back":
+      z = bz - 0.55 + ease * 1.15;
+      y = by + ease * 0.18;
+      break;
+    case "orbit": {
+      const angle = (ease - 0.5) * 0.65;
+      const radius = Math.hypot(bx - tx, bz - tz);
+      x = tx + Math.sin(angle) * radius;
+      z = tz + Math.cos(angle) * radius;
+      break;
+    }
+    case "jolt": {
+      const decay = Math.exp(-p * 7.5);
+      x = bx + Math.sin(t * 42) * 0.14 * decay;
+      y = by + Math.cos(t * 36) * 0.1 * decay;
+      z = bz - ease * 0.4;
+      break;
+    }
+    case "helicopter-flyover": {
+      // Aerial helicopter sweep high across city/road with gentle rotor bob
+      x = bx - 4.2 + ease * 8.4;
+      y = by + 3.1 - ease * 1.15 + Math.sin(t * 2.2) * 0.08;
+      z = bz + 2.8 - ease * 5.2;
+      return {
+        position: [x, y, z],
+        target: [tx + (ease - 0.5) * 1.6, ty + 0.75, tz - 2.6],
+      };
+    }
+    case "city-pan-in": {
+      // Elevated establishing glide descending smoothly into city/welcome sign
+      x = bx - 1.6 + ease * 1.6;
+      y = by + 2.6 - ease * 2.15;
+      z = bz + 4.4 - ease * 4.8;
+      return {
+        position: [x, y, z],
+        target: [tx, ty + 0.55 * (1 - ease), tz - 1.2 * (1 - ease)],
+      };
+    }
+    case "static":
+      break;
+    case "slow-push":
+    default:
+      z = bz - ease * 0.9;
+      y = by - ease * 0.06;
+      break;
+  }
+
+  return {
+    position: [x, y, z],
+    target: [targetX, targetY, targetZ],
+  };
+}

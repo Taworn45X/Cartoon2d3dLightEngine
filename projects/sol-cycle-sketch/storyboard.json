@@ -1,0 +1,56 @@
+{
+  "meta": {
+    "title": "ปั่นไปพักที่สวน",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-sketch",
+  "mood": "curious",
+  "seed": 71,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 0
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.12
+  },
+  "shots": [
+    {
+      "id": "city",
+      "key": "city",
+      "t": "[ปั่นออกจากเมือง]กัน!",
+      "pause": 0.3,
+      "scene": "street",
+      "camera": "static",
+      "sfx": "whoosh@0.55|0*0.16"
+    },
+    {
+      "id": "trees",
+      "key": "trees",
+      "t": "[ทางร่มไม้] [เย็นดีจัง]",
+      "pause": 0.35,
+      "scene": "blank",
+      "camera": "static"
+    },
+    {
+      "id": "park",
+      "key": "park",
+      "t": "ถึงสวนแล้ว [ชะลอหน่อย]",
+      "pause": 0.45,
+      "scene": "blank",
+      "camera": "static",
+      "sfx": "chime@0.55|0*0.24"
+    },
+    {
+      "id": "rest",
+      "key": "rest",
+      "t": "[จอดพัก] [ยืดแขนสักที]",
+      "pause": 0.45,
+      "scene": "blank",
+      "camera": "static"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# Dependencies & build artifacts
+node_modules/
+engine-2d/target/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+
+# Private workspace agent brain (keep local, do not publish)
+LightEngineBrain/
+
+# Generated heavy media & scratch renders (users regenerate via `cli make`)
+projects/*/renders/
+projects/*/assets/voice/
+projects/*/mix.wav
+projects/*/timing.json
+projects/*/*.srt
+projects/*/*.ass
+projects/*/*.glb
+projects/*/*.png
+*.mp4
+*.wav
+*.mp3

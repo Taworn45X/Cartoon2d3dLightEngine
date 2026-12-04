@@ -1,0 +1,49 @@
+{
+  "startedAt": "2026-12-03T12:57:30.460Z",
+  "totalElapsedSec": 276.52,
+  "passed": 5,
+  "failed": 0,
+  "hostRssMb": 48.2,
+  "results": [
+    {
+      "project": "/workspace/projects/story-01-home-morning",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 52.01,
+      "summary": "Rendered: /workspace/projects/story-01-home-morning/renders/story-01-home-morning-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-01-home-morning/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-02-school-quiz",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 57.68,
+      "summary": "Rendered: /workspace/projects/story-02-school-quiz/renders/story-02-school-quiz-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-02-school-quiz/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-03-cafe-order",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 54.91,
+      "summary": "Rendered: /workspace/projects/story-03-cafe-order/renders/story-03-cafe-order-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-03-cafe-order/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-04-hospital-checkup",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 54.17,
+      "summary": "Rendered: /workspace/projects/story-04-hospital-checkup/renders/story-04-hospital-checkup-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-04-hospital-checkup/renders/sheet.jpg"
+    },
+    {
+      "project": "/workspace/projects/story-05-detective-clue",
+      "cmd": "render",
+      "ok": true,
+      "exitCode": 0,
+      "elapsedSec": 57.74,
+      "summary": "Rendered: /workspace/projects/story-05-detective-clue/renders/story-05-detective-clue-final.mp4 (102 frames, 3.4s) | QA luma-check: OK | QA sheet:      /workspace/projects/story-05-detective-clue/renders/sheet.jpg"
+    }
+  ]
+}

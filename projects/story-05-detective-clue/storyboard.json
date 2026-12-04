@@ -1,0 +1,119 @@
+{
+  "meta": {
+    "title": "ห้องสืบสวนคดีปริศนา",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "hollow",
+  "seed": 105,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "detective": {
+      "character": "char_uncle@1.0.0",
+      "outfit": "outfit_detective_trench@1.0.0"
+    },
+    "partner": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_detective_coat@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "สารวัตรลุง [ส่องแว่นขยาย] ตรวจเบาะแสบนบอร์ด",
+      "scene": "detective_office",
+      "mood": "hollow",
+      "lighting": "candle",
+      "effects": [
+        "warm-dust"
+      ],
+      "camera": "slow-push",
+      "actors": [
+        {
+          "cast": "detective",
+          "x": -0.58,
+          "action": "hold",
+          "hold": "magnifier",
+          "lookAt": "right",
+          "talking": true
+        },
+        {
+          "cast": "partner",
+          "x": 0.58,
+          "pose": "thinking",
+          "talking": false
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_evidence_board@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_filing_cabinet@1.0.0",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ทั้งคู่ [หันมอง] เจอจุดเชื่อมโยงสำคัญของคดี",
+      "scene": "detective_office",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "camera": "jolt",
+      "actors": [
+        {
+          "cast": "detective",
+          "x": -0.58,
+          "pose": "pointing",
+          "hold": "magnifier",
+          "talking": false
+        },
+        {
+          "cast": "partner",
+          "x": 0.58,
+          "action": "look_at",
+          "lookAt": "left",
+          "talking": true
+        }
+      ],
+      "props": [
+        {
+          "asset": "prop_evidence_board@1.0.0",
+          "at": "center"
+        },
+        {
+          "asset": "prop_filing_cabinet@1.0.0",
+          "at": "right"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_uncle": "1.0.0#48c3ef13eede15ed",
+      "outfit_detective_coat": "1.0.0#d91366121979dbfe",
+      "outfit_detective_trench": "1.0.0#be4196840e7111b5",
+      "prop_evidence_board": "1.0.0#adfd0f3f2fc52f9c",
+      "prop_filing_cabinet": "1.0.0#1f70ccdbde73be48",
+      "scene_detective_office": "1.0.0#258dfb635cf2e8be"
+    }
+  }
+}

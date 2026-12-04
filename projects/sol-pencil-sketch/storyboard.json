@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "title": "ดินสอไปไหน",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-sketch",
+  "mood": "curious",
+  "seed": 166,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 0
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.09
+  },
+  "shots": [
+    {
+      "id": "drop",
+      "key": "drop",
+      "t": "ตุ้บ! [ดินสอตกเหรอ]",
+      "scene": "desk",
+      "camera": "static",
+      "pose": "shocked",
+      "pause": 0.4,
+      "sfx": "thud@0.72|R*0.30",
+      "props": [
+        {
+          "type": "desk",
+          "at": "right",
+          "scale": 0.9
+        },
+        {
+          "type": "stickman",
+          "at": "left",
+          "scale": 1.4
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "key": "search",
+      "t": "[มองใต้โต๊ะ] [ก็ไม่เจอ]",
+      "scene": "desk",
+      "camera": "static",
+      "pose": "thinking",
+      "pause": 0.45,
+      "props": [
+        {
+          "type": "desk",
+          "at": "right",
+          "scale": 0.9
+        },
+        {
+          "type": "stickman",
+          "at": "left",
+          "scale": 1.4
+        }
+      ]
+    },
+    {
+      "id": "reveal",
+      "key": "reveal",
+      "t": "อ้าว [ดินสอเหน็บหู]อยู่",
+      "scene": "desk",
+      "camera": "static",
+      "pose": "waving",
+      "pause": 0.48,
+      "sfx": "chime@0.27|0*0.32",
+      "props": [
+        {
+          "type": "stickman",
+          "at": "center",
+          "scale": 2.35
+        }
+      ]
+    },
+    {
+      "id": "smile",
+      "key": "smile",
+      "t": "ที่ตกคือ [ยางลบ]นี่เอง",
+      "scene": "desk",
+      "camera": "static",
+      "pose": "pointing",
+      "pause": 0.36,
+      "props": [
+        {
+          "type": "desk",
+          "at": "right",
+          "scale": 0.9
+        },
+        {
+          "type": "stickman",
+          "at": "left",
+          "scale": 1.4
+        }
+      ]
+    }
+  ]
+}
