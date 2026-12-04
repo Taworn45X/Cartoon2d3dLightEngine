@@ -39,10 +39,11 @@
       "sfx": "pop@0.2",
       "scene": "cafe_shop",
       "mood": "warm",
-      "camera": "slow-push",
+      "lighting": "warm_desk",
+      "camera": "wide-establish",
       "actors": [
         { "cast": "mint", "pose": "shocked", "lookAt": "right", "indicator": "exclamation", "at": "left" },
-        { "cast": "ton", "pose": "waving", "hold": "coffee_cup", "indicator": "glow_nose", "at": "right" }
+        { "cast": "ton", "pose": "idle", "hold": "coffee_cup", "indicator": "glow_nose", "at": "right" }
       ],
       "props": []
     },
@@ -54,7 +55,8 @@
       "pause": 0.25,
       "scene": "street",
       "mood": "calm",
-      "camera": "orbit",
+      "lighting": "studio-key",
+      "camera": "wide-establish",
       "actors": [
         { "cast": "mint", "pose": "waving", "at": "left" },
         { "cast": "ton", "pose": "idle", "at": "right" }
@@ -69,10 +71,11 @@
       "pause": 0.3,
       "scene": "living_room",
       "mood": "warm",
-      "camera": "slow-push",
+      "lighting": "candle",
+      "camera": "over-shoulder-left",
       "actors": [
         { "cast": "mint", "pose": "walking", "action": "walk_in", "enterFrom": "left", "indicator": "question", "at": "left" },
-        { "cast": "ton", "pose": "scared", "hold": "gift_box", "indicator": "sweat", "at": "right" }
+        { "cast": "ton", "pose": "hide_behind", "hold": "gift_box", "indicator": "sweat", "at": "right" }
       ],
       "props": []
     },
@@ -86,10 +89,11 @@
       "scene": "living_room",
       "continuity": "continue",
       "mood": "hollow",
-      "camera": "jolt",
+      "lighting": "noir_rim",
+      "camera": "close-right",
       "actors": [
-        { "cast": "mint", "pose": "pointing", "lookAt": "right", "indicator": "question", "at": "left" },
-        { "cast": "ton", "pose": "waving", "hold": "gift_box", "indicator": "glow_nose", "at": "right" }
+        { "cast": "mint", "pose": "thinking", "lookAt": "right", "indicator": "question", "at": "left" },
+        { "cast": "ton", "pose": "hide_behind", "hold": "gift_box", "indicator": "glow_nose", "at": "right" }
       ],
       "props": []
     },
@@ -101,9 +105,10 @@
       "pause": 0.3,
       "scene": "cafe_shop",
       "mood": "warm",
-      "camera": "slow-push",
+      "lighting": "warm_desk",
+      "camera": "over-shoulder-right",
       "actors": [
-        { "cast": "mint", "pose": "pointing", "lookAt": "right", "indicator": "exclamation", "at": "left" },
+        { "cast": "mint", "pose": "thinking", "lookAt": "right", "indicator": "question", "at": "left" },
         { "cast": "ton", "pose": "sad", "indicator": "glow_nose", "at": "right" }
       ],
       "props": []
@@ -118,10 +123,11 @@
       "scene": "cafe_shop",
       "continuity": "continue",
       "mood": "playful",
-      "camera": "pull-back",
+      "lighting": "studio-key",
+      "camera": "close-left",
       "effects": ["sparkles"],
       "actors": [
-        { "cast": "mint", "pose": "waving", "indicator": "glow_nose", "at": "left" },
+        { "cast": "mint", "pose": "scared", "indicator": "glow_nose", "at": "left" },
         { "cast": "ton", "pose": "shocked", "lookAt": "left", "indicator": "exclamation", "at": "right" }
       ],
       "props": []

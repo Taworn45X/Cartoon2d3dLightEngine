@@ -533,18 +533,54 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
   } else if (name === "cafe_shop") {
     const floorMatCafe = new THREE.MeshStandardMaterial({ color: 0x8d6748, roughness: 0.65 });
     const wallMatCafe = new THREE.MeshStandardMaterial({ color: 0xf5ebe0, roughness: 0.82 });
-    const accentStripe = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.7 });
+    const accentStripe = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.68 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.6 });
+    const darkTopMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.2 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.75 });
+    const cupMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+    const warmLampMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.4 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, roughness: 0.1 });
+
     const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatCafe);
     floor.position.set(0, -0.2, 0);
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatCafe);
-    backWall.position.set(0, 3.8, -3.9);
-    const menuBand = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 0.12), accentStripe);
-    menuBand.position.set(0, 2.75, -3.65);
+    backWall.position.set(0, 3.8, -3.5);
+    const wainscot = new THREE.Mesh(new THREE.BoxGeometry(12, 1.2, 0.1), woodMat);
+    wainscot.position.set(0, 0.6, -3.28);
+    // Framed green cafe menu board clearly visible in 9:16 upper-mid frame
+    const menuFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 0.1), woodMat);
+    menuFrame.position.set(0, 2.35, -3.26);
+    const menuBand = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.86, 0.12), accentStripe);
+    menuBand.position.set(0, 2.35, -3.24);
+    // Built-in wooden service counter behind actors so cafe_shop is instantly recognizable
+    const counterBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.92, 0.72), woodMat);
+    counterBody.position.set(0, 0.46, -1.55);
+    const counterTop = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.08, 0.82), darkTopMat);
+    counterTop.position.set(0, 0.96, -1.55);
+    // Espresso machine + pastry case + coffee cups on counter
+    const espresso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.52, 0.44), metalMat);
+    espresso.position.set(-0.95, 1.26, -1.58);
+    const pastryCase = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.42, 0.48), glassMat);
+    pastryCase.position.set(0.85, 1.21, -1.52);
+    const cup1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 0.13, 12), cupMat);
+    cup1.position.set(-0.18, 1.06, -1.42);
+    const cup2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 0.13, 12), cupMat);
+    cup2.position.set(0.12, 1.06, -1.45);
+    // Hanging warm pendant lamps visible at top of 9:16 frame
+    for (const lx of [-1.05, 0, 1.05]) {
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 8), darkTopMat);
+      cord.position.set(lx, 3.35, -1.5);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.24, 14), darkTopMat);
+      shade.position.set(lx, 2.75, -1.5);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), warmLampMat);
+      bulb.position.set(lx, 2.63, -1.5);
+      stageGroup.add(cord, shade, bulb);
+    }
     const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCafe);
     leftWall.position.set(-4.8, 3.8, 0);
     const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCafe);
     rightWall.position.set(4.8, 3.8, 0);
-    stageGroup.add(floor, backWall, menuBand, leftWall, rightWall);
+    stageGroup.add(floor, backWall, wainscot, menuFrame, menuBand, counterBody, counterTop, espresso, pastryCase, cup1, cup2, leftWall, rightWall);
   } else if (name === "hospital_room") {
     const floorMatHosp = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
     const wallMatHosp = new THREE.MeshStandardMaterial({ color: 0xd7f3ef, roughness: 0.78 });
@@ -1007,6 +1043,56 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
       return {
         position: [x, y, z],
         target: [tx, ty + 0.55 * (1 - ease), tz - 1.2 * (1 - ease)],
+      };
+    }
+    case "wide-establish": {
+      // Wide establishing shot showing lived-in place + furniture + full cast
+      x = bx + (ease - 0.5) * 0.45;
+      y = by + 0.42;
+      z = bz + 1.95 - ease * 0.35;
+      return {
+        position: [x, y, z],
+        target: [tx, ty + 0.25, tz - 0.8],
+      };
+    }
+    case "close-left": {
+      // Tight close-up on left actor's face & emotional reaction / reveal
+      x = -0.58 + ease * 0.06;
+      y = by + 0.08;
+      z = bz - 2.25 - ease * 0.28;
+      return {
+        position: [x, y, z],
+        target: [-0.56, 1.28, 0.48],
+      };
+    }
+    case "close-right": {
+      // Tight close-up on right actor's face & emotional reaction / reveal
+      x = 0.56 - ease * 0.06;
+      y = by + 0.08;
+      z = bz - 2.15 - ease * 0.28;
+      return {
+        position: [x, y, z],
+        target: [0.54, 1.28, 0.72],
+      };
+    }
+    case "over-shoulder-left": {
+      // Angled 3/4 depth shot from left looking across toward right actor
+      x = -1.55 + ease * 0.22;
+      y = by + 0.16;
+      z = bz - 0.55 - ease * 0.3;
+      return {
+        position: [x, y, z],
+        target: [0.32, 1.18, 0.52],
+      };
+    }
+    case "over-shoulder-right": {
+      // Angled 3/4 depth shot from right looking across toward left actor
+      x = 1.55 - ease * 0.22;
+      y = by + 0.16;
+      z = bz - 0.55 - ease * 0.3;
+      return {
+        position: [x, y, z],
+        target: [-0.32, 1.18, 0.52],
       };
     }
     case "static":

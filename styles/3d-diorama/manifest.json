@@ -55,7 +55,12 @@
     "jolt",
     "orbit",
     "helicopter-flyover",
-    "city-pan-in"
+    "city-pan-in",
+    "wide-establish",
+    "close-left",
+    "close-right",
+    "over-shoulder-left",
+    "over-shoulder-right"
   ],
   "props": [
     "character",
@@ -132,6 +137,7 @@
     "cheering",
     "sad",
     "scared",
+    "hide_behind",
     "punch_flurry",
     "mor_lam_dance",
     "fon_dance"

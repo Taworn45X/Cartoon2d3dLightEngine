@@ -121,12 +121,14 @@ function buildHead(THREE, look, skinMat) {
     eyes.push(eye);
   }
 
-  // Brows
+  // Brows (stored on rig for expressive emotion morphing)
   const browMat = mat(THREE, shade(hair.color || "#2a1d17", 0.05));
+  const brows = [];
   for (const sx of [-1, 1]) {
-    const brow = part(THREE, boxGeo(THREE, 0.072, 0.018, 0.018), browMat, sx * 0.08, 0.095, 0.202);
+    const brow = part(THREE, boxGeo(THREE, 0.076, 0.02, 0.02), browMat, sx * 0.08, 0.098, 0.203);
     brow.rotation.z = sx * (face.brows === "bold" ? 0.14 : 0.05);
     head.add(brow);
+    brows.push(brow);
   }
 
   // Animated mouth
@@ -141,7 +143,7 @@ function buildHead(THREE, look, skinMat) {
   }
 
   buildHair(THREE, head, hair);
-  return { head, eyes, mouth };
+  return { head, eyes, brows, mouth };
 }
 
 function buildHair(THREE, head, hair) {
@@ -539,7 +541,7 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
   torso.position.set(0, 0.07, 0);
   hips.add(torso);
 
-  const { head, eyes, mouth } = buildHead(THREE, L, skinMat);
+  const { head, eyes, brows, mouth } = buildHead(THREE, L, skinMat);
   const headScale = Number(L.body?.headScale ?? 1.0);
   head.scale.setScalar(headScale);
   head.position.set(0, 0.54 + 0.18 * headScale, 0);
@@ -593,12 +595,13 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     const ind = new THREE.Group();
     ind.name = `indicator-${opts.indicator}`;
     if (opts.indicator === "glow_nose") {
-      const noseMat = mat(THREE, "#ff3b30", { emissive: "#ff2d20", emissiveIntensity: 2.6, roughness: 0.18 });
-      ind.add(part(THREE, sphGeo(THREE, 0.064, 14, 12), noseMat, 0, -0.025, 0.22));
-      const haloMat = new THREE.MeshBasicMaterial({ color: 0xff5a4f, transparent: true, opacity: 0.45 });
-      ind.add(part(THREE, sphGeo(THREE, 0.115, 14, 12), haloMat, 0, -0.025, 0.225));
-      const noseLight = new THREE.PointLight(0xff453a, 2.6, 3.4, 1.5);
-      noseLight.position.set(0, -0.02, 0.34);
+      // Crisp localized glowing nose bulb (tight PointLight so eyes/expression stay clear, not red-washed)
+      const noseMat = mat(THREE, "#ff2a1f", { emissive: "#ff2418", emissiveIntensity: 2.8, roughness: 0.15 });
+      ind.add(part(THREE, sphGeo(THREE, 0.058, 14, 12), noseMat, 0, -0.025, 0.22));
+      const haloMat = new THREE.MeshBasicMaterial({ color: 0xff5a4f, transparent: true, opacity: 0.34 });
+      ind.add(part(THREE, sphGeo(THREE, 0.082, 14, 12), haloMat, 0, -0.025, 0.225));
+      const noseLight = new THREE.PointLight(0xff3b30, 0.75, 0.9, 2.0);
+      noseLight.position.set(0, -0.025, 0.28);
       ind.add(noseLight);
     } else if (opts.indicator === "exclamation") {
       const exMat = mat(THREE, "#ef4444", { emissive: "#dc2626", emissiveIntensity: 1.1, roughness: 0.3 });
@@ -628,6 +631,7 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     torso,
     head,
     eyes,
+    brows,
     mouth,
     indicatorMesh,
     leftShoulder: leftArm.shoulder,
@@ -947,9 +951,22 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
         break;
       }
       case "sad":
-        torso.rotation.x = 0.18;
-        head.rotation.set(0.32, 0, 0);
+        torso.rotation.x = 0.2;
+        head.rotation.set(0.32, 0, 0.08);
+        leftShoulder.rotation.set(0.12, 0, -0.04);
+        rightShoulder.rotation.set(0.12, 0, 0.04);
         break;
+      case "hide_behind": {
+        // Tuck arms & held prop behind back while glancing nervously
+        const glance = Math.sin(t * 3.4 + ph) * 0.22;
+        torso.rotation.x = 0.12;
+        head.rotation.set(0.06, glance, -0.05);
+        leftShoulder.rotation.set(0.58, 0.35, -0.18);
+        rightShoulder.rotation.set(0.58, -0.35, 0.18);
+        leftElbow.rotation.set(-1.35, 0, 0);
+        rightElbow.rotation.set(-1.35, 0, 0);
+        break;
+      }
       case "idle":
       default:
         torso.rotation.x = breath;
@@ -981,23 +998,55 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     else if (group.userData.lookAt === "right") head.rotation.y += 0.32;
   }
 
-  // Deterministic blink + talking mouth
+  // Deterministic blink + expressive emotion eyes, brows & mouth
   const blinkCycle = (t + seed * 0.77) % 3.4;
-  const eyeY = blinkCycle < 0.12 ? 0.12 : 1;
-  for (const eye of rig.eyes) eye.scale.y = eyeY;
   const talking = Boolean(opts.talking);
   const isShocked = pose === "shocked" || action === "shocked";
-  const isScared = pose === "scared" || action === "scared";
+  const isScared = pose === "scared" || action === "scared" || pose === "hide_behind";
+  const isSad = pose === "sad";
+  const isSkeptical = pose === "thinking" || pose === "pointing";
+  const isHappy = pose === "cheering" || pose === "waving";
+
+  const baseEyeY = isShocked ? 1.32 : isSkeptical ? 0.8 : isSad ? 0.86 : 1.0;
+  const eyeY = blinkCycle < 0.12 ? 0.12 : baseEyeY;
+  for (const eye of rig.eyes) eye.scale.y = eyeY;
+
+  if (Array.isArray(rig.brows) && rig.brows.length === 2) {
+    const [lBrow, rBrow] = rig.brows;
+    if (isShocked) {
+      lBrow.position.y = 0.122; rBrow.position.y = 0.122;
+      lBrow.rotation.z = 0.16; rBrow.rotation.z = -0.16;
+    } else if (isScared) {
+      lBrow.position.y = 0.112; rBrow.position.y = 0.112;
+      lBrow.rotation.z = 0.3; rBrow.rotation.z = -0.3;
+    } else if (isSad) {
+      lBrow.position.y = 0.088; rBrow.position.y = 0.088;
+      lBrow.rotation.z = 0.34; rBrow.rotation.z = -0.34;
+    } else if (isSkeptical) {
+      lBrow.position.y = 0.116; rBrow.position.y = 0.084;
+      lBrow.rotation.z = 0.12; rBrow.rotation.z = 0.24;
+    } else if (isHappy) {
+      lBrow.position.y = 0.11; rBrow.position.y = 0.11;
+      lBrow.rotation.z = 0.08; rBrow.rotation.z = -0.08;
+    } else {
+      lBrow.position.y = 0.098; rBrow.position.y = 0.098;
+      lBrow.rotation.z = -0.05; rBrow.rotation.z = 0.05;
+    }
+  }
+
   const open = talking
     ? 0.35 + 0.95 * Math.abs(Math.sin(t * 13 + ph)) * (0.6 + 0.4 * Math.sin(t * 3.1))
     : isShocked
-      ? 1.45
+      ? 1.55
       : isScared
         ? 0.72 + Math.abs(Math.sin(t * 24)) * 0.25
-        : pose === "sad"
-          ? 0.2
-          : 0.36;
-  rig.mouth.scale.set(isShocked ? 0.85 : 1.2, Math.max(0.15, open), 0.35);
+        : isHappy
+          ? 0.68
+          : isSad
+            ? 0.22
+            : 0.36;
+  rig.mouth.scale.set(isShocked ? 0.85 : isHappy ? 1.48 : isSad ? 0.82 : 1.2, Math.max(0.15, open), 0.35);
+  rig.mouth.position.y = isSad ? -0.086 : -0.078;
 }
 
 export function characterCacheStats() {
