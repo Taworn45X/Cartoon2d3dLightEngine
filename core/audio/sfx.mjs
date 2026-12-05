@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveFfmpeg } from "../tts/synth.mjs";
+import { buildShotWindows } from "../render/shot-timeline.mjs";
+import { normalizeActorSteps } from "../../styles/3d-diorama/interactions.js";
+import { getRunMotion, isRunAction, RUN_STEP_SECONDS } from "../../styles/shared-motion.js";
 
 const sine = (f) => `sin(2*PI*(${f})*t)`;
 const slide = (f0, f1, d) => `sin(2*PI*(${f0}*t+(${f1 - f0})*t*t/(2*${d})))`;
@@ -22,6 +25,7 @@ export const SOUNDS = {
   whoosh: { d: 0.40, e: `${noise}*sin(PI*t/0.4)*sin(PI*t/0.4)`, af: "highpass=f=350,lowpass=f=2600", gain: 0.20, use: "scene transition sweep" },
   knock:  { d: 0.22, e: `(${sine(160)}+0.5*${sine(310)})*${decay(28)}`, af: "lowpass=f=1200", gain: 0.35, use: "wooden knock / door tap" },
   thud:   { d: 0.35, e: `${slide(130, 48, 0.35)}*${decay(14)}`, af: "lowpass=f=450", gain: 0.38, use: "heavy impact / dread beat" },
+  footstep: { d: 0.13, e: `(0.7*${slide(132, 55, 0.13)}+0.48*${noise})*${decay(40)}`, af: "highpass=f=45,lowpass=f=1300", gain: 0.20, use: "running shoe contact" },
 };
 
 function peakDb(ffmpeg, wavPath) {
@@ -91,6 +95,44 @@ export function buildSounds(sfxDir, names = Object.keys(SOUNDS)) {
   return made;
 }
 
+/** Place procedural footsteps on the same global gait beats as 2D and 3D foot contacts. */
+function resolveFootstepCues(storyboard, windows) {
+  const is3D = storyboard.style === "3d-diorama";
+  const footsteps = new Map();
+  for (const { shot, windowStart, windowEnd } of windows) {
+    const shotDuration = windowEnd - windowStart;
+    if (shotDuration <= 0) continue;
+    for (const actor of shot.actors || []) {
+      const steps = is3D
+        ? normalizeActorSteps(actor, { x: 0, z: 0 })
+        : [{
+            type: actor.action,
+            start: Number(actor.actionStart ?? 0),
+            end: Number(actor.actionEnd ?? (actor.action === "run" ? 0.65 : 1)),
+          }];
+      for (const step of steps) {
+        if (!isRunAction(step.type)) continue;
+        const span = Math.max(0.001, step.end - step.start);
+        const start = Math.max(windowStart, windowStart + step.start * shotDuration);
+        const end = Math.min(windowEnd, windowStart + (step.start + span * (is3D ? 0.98 : 1)) * shotDuration);
+        const firstBeat = Math.ceil(start / RUN_STEP_SECONDS - 1e-9);
+        for (let beat = firstBeat; beat * RUN_STEP_SECONDS < end; beat++) {
+          const beatTime = beat * RUN_STEP_SECONDS;
+          const progress = ((beatTime - windowStart) / shotDuration - step.start) / span;
+          const { effort } = getRunMotion(progress);
+          if (effort < 0.05) continue;
+          const gain = SOUNDS.footstep.gain * effort * (beat % 2 === 0 ? 1 : 0.84);
+          const t = Number(beatTime.toFixed(3));
+          if (gain <= (footsteps.get(t)?.gain ?? 0)) continue;
+          const pan = actor.at === "left" ? -0.25 : actor.at === "right" ? 0.25 : 0;
+          footsteps.set(t, { t, name: "footstep", pan, gain, why: `${shot.key} (${step.type})` });
+        }
+      }
+    }
+  }
+  return [...footsteps.values()];
+}
+
 /**
  * Resolve SFX cues from storyboard shots + timing.json.
  * Supports: "knock@w:คำเน้น|L*0.8", "tick@0.4", or arrays.
@@ -98,9 +140,9 @@ export function buildSounds(sfxDir, names = Object.keys(SOUNDS)) {
  * @param {object} timing
  * @returns {Array<{ t: number, name: string, pan: number, gain: number, why: string }>}
  */
-export function resolveSfxCues(storyboard, timing) {
+export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(storyboard, timing)) {
   const chunkByKey = new Map(timing.chunks.map((c) => [c.key, c]));
-  const cues = [];
+  const cues = resolveFootstepCues(storyboard, windows);
 
   // Auto scene-cut whoosh between shots
   timing.chunks.slice(1).forEach((chunk) => {

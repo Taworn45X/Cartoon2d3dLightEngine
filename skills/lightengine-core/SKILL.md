@@ -19,12 +19,12 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 | Step | Command & Verified Flags |
 | :--- | :--- |
 | Doctor | `<cli> doctor` |
-| Init Starter | `<cli> init <slug> [--style 2d-sketch\|2d-atmos\|3d-diorama] [--force]` |
-| Validate | `<cli> validate <storyboard.json\|dir>` |
+| Init Starter | `<cli> init <slug> [--style 2d-sketch\|2d-atmos\|3d-diorama] [--template comedy\|horror\|action\|explainer\|street_race] [--force]` *(beat blueprint — always replace plot/scenes/outfits/dialogue for each new story)* |
+| Validate | `<cli> validate <storyboard.json\|dir> [--fix]` *(`--fix` auto-snaps enum typos, fills missing `id`/`key`, and spreads overlapping `at` slots)* |
 | Lock Assets | `<cli> lock <storyboard.json\|dir> [--seed <int>]` |
 | Voice | `<cli> voice <storyboard.json\|dir> [--force] [--tempo <n>]` |
-| One-Cmd Make | `<cli> make <storyboard.json\|dir> [--force] [--max-duration <sec>]` |
-| Render / Frames | `<cli> render <storyboard.json\|dir> [--out <mp4>] [--max-duration <sec>]` / `<cli> frames <storyboard.json\|dir>` |
+| One-Cmd Make | `<cli> make <storyboard.json\|dir> [--draft] [--force] [--max-duration <sec>]` *(use `--draft` for fast 540×960 @ 15fps QA)* |
+| Render / Frames | `<cli> render <storyboard.json\|dir> [--draft] [--out <mp4>] [--max-duration <sec>]` / `<cli> frames <storyboard.json\|dir>` |
 | 2D Rust Binary | `engine-2d --storyboard <path> --timing <path> --out <out.mp4\|.svg> [--frame <n>]` *(Docker: `--entrypoint engine-2d lightengine ...`)* |
 | Safe-Area QA | `node core/qa/safe-area.mjs --storyboard <path> [--timing <path>] [--style <name>]` |
 | Luma / Contact QA | `node core/qa/luma-check.mjs --video <final.mp4> [--samples 8]` · `node core/qa/sheet.mjs --video <final.mp4> [--out <sheet.jpg>] [--cols 4] [--rows 4]` |
@@ -34,7 +34,8 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 - **`meta`**: `{ title (str), fps (1..120), width (120..4096), height (120..4096) }`.
 - **`voice`**: `{ provider ("edge"|"piper"|"sapi"; "edge" active), id ("th-TH-PremwadeeNeural"|"th-TH-NiwatNeural"), rateCharsPerSec? (0..40, 14.4), pitch? ("+0Hz"), edgeRate? ("+0%") }`.
 - **`music`**: `{ mood? ("dread"|"hollow"|"calm"|"playful"|"none"), level? (0..1, 0.18), hushPauseSec? (0..30, 1.5) }`.
-- **`shots[]`**: `{ id (unique), key (unique), t (str), scene (manifest), mood?, say?, pause? (0..30), sfx?, camera? (manifest, "static"), pose? (manifest), lighting? (manifest), effects? (manifest), chips? ([str|{ text, small?, atWord?, atProgress? }]), counter? ({ from?, to, prefix?, suffix?, atWord?, atProgress?, dur?, y?, color? }), transition? ("dip-to-black"|"none"), actors? ([{ cast, outfit?, hair?, accessories?, pose?, action?, hold?, silhouette?, talking?, at?, layer?, facing?, x?, y?, z?, scale? }]), props? ([{ id?, type? (manifest), asset? (catalog id@ver), at?, layer?, facing?, scale?, x?, y?, z?, rotationY? }]), forma_parts? ([{ id, pipe }], 3d-diorama) }`.
+- **`shots[]`**: `{ id (unique), key (unique), t (str), scene (manifest), mood?, say?, pause? (0..30), sfx?, camera? (manifest, "static"), pose? (manifest), lighting? (manifest), effects? (manifest), chips? ([str|{ text, small?, atWord?, atProgress? }]), counter? ({ from?, to, prefix?, suffix?, atWord?, atProgress?, dur?, y?, color? }), transition? ("dip-to-black"|"none"), actors? ([{ id?, cast, outfit?, hair? ({ style?, color?, glb?, scale?, offset? }), accessories?, pose?, expression?, faceStyle? ("3d"|"decal"), action?, hold?, holdGlb?, target?, object?, seatOn?, seatSlot?, from?, to?, waypoints?, actionStart?, actionEnd?, sequence?, indicator?, silhouette?, talking?, at?, layer?, facing?, x?, y?, z?, scale? }]), props? ([{ id?, type? (manifest), asset? (catalog id@ver), at?, layer?, facing?, scale?, x?, y?, z?, rotationY? }]), items? ([{ id, type, x?, y?, z?, onProp?, owner?, scale? }]), forma_parts? ([{ id, pipe }], 3d-diorama) }`.
+- **Automatic Audio-Driven & Scene-Alive Polish**: `voice`/`render` automatically extract `timing.speechEnvelope` for real voice lip-sync (both 2D & 3D, with sine-wave fallback), add scene-matched ambience/footsteps, apply dynamic camera impact punch during `sword_clash` & `cast_spell` (`0.40..0.72`), enable subtle auto look-at between co-starring actors (opt out with `lookAt: "camera"`), add 3D practical stage lights, and render Thai comic SFX impact pop-ups in 2D (`shots[].comicSfx: false` to disable).
 
 ## Medium-Model Quality Rules & Progressive References
 Load ONLY the reference needed for the current step (each <700 tokens):

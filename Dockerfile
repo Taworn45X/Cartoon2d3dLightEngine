@@ -1,5 +1,11 @@
-# Stage 1: Build Rust fframes 2D engine
-FROM rust:1-bookworm AS rust-builder
+# Optional legacy Rust fframes 2D backend (default WITH_RUST=0 keeps JS-only rebuilds ~3s!)
+# Pass `--build-arg WITH_RUST=1` only if you need the legacy `--backend rust` binary.
+ARG WITH_RUST=0
+
+FROM debian:bookworm-slim AS rust-bin-0
+RUN mkdir -p /out
+
+FROM rust:1-bookworm AS rust-bin-1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
@@ -18,9 +24,13 @@ WORKDIR /build/engine-2d
 COPY engine-2d/Cargo.toml ./
 COPY engine-2d/src ./src
 
-RUN cargo build --release
+RUN cargo build --release \
+    && mkdir -p /out \
+    && cp /build/engine-2d/target/release/engine-2d /out/engine-2d
 
-# Stage 2: Runtime (FFmpeg + Python edge-tts + Node 22 + Playwright Chromium + engine-2d)
+FROM rust-bin-${WITH_RUST} AS rust-artifacts
+
+# Stage 2: Runtime (FFmpeg + Python edge-tts + Node 22 + Playwright Chromium + optional engine-2d)
 FROM debian:bookworm-slim AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -61,8 +71,8 @@ RUN npm install --omit=dev \
 COPY assets/fonts/ /usr/share/fonts/kanit/
 RUN fc-cache -f
 
-# Compiled 2D binary + runtime core, styles & asset catalog
-COPY --from=rust-builder /build/engine-2d/target/release/engine-2d /usr/local/bin/engine-2d
+# Optional compiled Rust 2D binary + runtime core, styles & asset catalog
+COPY --from=rust-artifacts /out/ /usr/local/bin/
 COPY core/ ./core/
 COPY styles/ ./styles/
 COPY assets/ ./assets/

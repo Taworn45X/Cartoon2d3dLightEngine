@@ -1,0 +1,173 @@
+{
+  "meta": {
+    "title": "Last Coffee in the Office 3D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "calm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton"
+    },
+    "ploy": {
+      "character": "char_ploy"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "office",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "wide-establish",
+      "effects": [],
+      "t": "กาแฟแก้วสุดท้าย [เหลือแค่แก้วเดียว]",
+      "say": "กาแฟแก้วสุดท้าย เหลือแค่แก้วเดียวครับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "thinking",
+          "expression": "curious",
+          "hair": {
+            "style": "wolf_cut",
+            "color": "#1c1917"
+          },
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "pose": "idle",
+          "hold": "coffee_cup",
+          "expression": "happy",
+          "hair": {
+            "style": "twin_tails",
+            "color": "#db2777"
+          },
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "office",
+      "mood": "tense",
+      "lighting": "studio-key",
+      "camera": "wide-establish",
+      "effects": [
+        "speed-lines"
+      ],
+      "t": "ต้นพุ่งเข้าไป [ขอแบ่งครึ่ง] ทันที",
+      "say": "ต้นพุ่งเข้าไปขอแบ่งครึ่งทันที",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "run",
+          "from": [-0.95, 0.72],
+          "to": [-0.18, 0.72],
+          "expression": "serious",
+          "hair": {
+            "style": "wolf_cut",
+            "color": "#1c1917"
+          },
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "pose": "idle",
+          "hold": "coffee_cup",
+          "hair": {
+            "style": "twin_tails",
+            "color": "#db2777"
+          },
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "office",
+      "mood": "horror",
+      "lighting": "neon-rim",
+      "camera": "close-right",
+      "effects": [
+        "embers"
+      ],
+      "t": "แต่พลอยดัน [ทำหกหมดแก้ว]!",
+      "say": "แต่พลอยดันทำหกหมดแก้ว",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "shocked",
+          "hair": {
+            "style": "wolf_cut",
+            "color": "#1c1917"
+          },
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "pose": "shocked",
+          "faceStyle": "decal",
+          "expression": "shock",
+          "indicator": "exclamation",
+          "hair": {
+            "style": "twin_tails",
+            "color": "#db2777"
+          },
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "s4",
+      "scene": "office",
+      "mood": "warm",
+      "lighting": "warm_desk",
+      "camera": "close-up",
+      "effects": [
+        "sparkles"
+      ],
+      "t": "สุดท้ายเลยต้อง [ชงใหม่ทั้งคู่] ครับ",
+      "say": "สุดท้ายเลยต้องชงใหม่ทั้งคู่ครับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "arms_crossed",
+          "faceStyle": "decal",
+          "expression": "smug",
+          "hair": {
+            "style": "curtain",
+            "color": "#5b3a24"
+          },
+          "at": "center"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_cafe_dress": "1.0.0#c0f3928038c4b78a",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_office": "1.0.0#a41e018209cb1658"
+    }
+  }
+}

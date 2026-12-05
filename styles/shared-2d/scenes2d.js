@@ -6,6 +6,7 @@
  */
 
 import { drawExtraScene2D } from "./scenes2d-extra.js";
+import { getForegroundEdge } from "../camera-effects.js";
 
 export const CANVAS_W = 1080;
 export const CANVAS_H = 1920;
@@ -866,16 +867,18 @@ export function drawProp2D(ctx, prop = {}, opts = {}) {
     scale = 1.0,
     styleMode = "2d-sketch",
     doorOpen = 0,
+    facingDir = 1,
     t = 0,
   } = opts;
   const type = prop.type || prop.rendererType || "crate";
   const dark = styleMode === "2d-atmos";
   const stroke = dark ? "#070a12" : "#1c1917";
   const s = Number(scale ?? 1.0);
+  const flip = facingDir < 0 ? -1 : 1;
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(s, s);
+  ctx.scale(s * flip, s);
 
   let bw = 160;
   let bh = 160;
@@ -1007,18 +1010,57 @@ export function drawProp2D(ctx, prop = {}, opts = {}) {
     case "racing_pickup":
     case "dek_waen_moto": {
       const moto = type === "dek_waen_moto";
-      bw = moto ? 180 : 320;
-      bh = moto ? 120 : 150;
-      const bodyCol = type === "racing_pickup" ? "#16a34a" : type === "civic_car" ? "#ef4444" : "#3b82f6";
+      const pickup = type === "racing_pickup";
+      const civic = type === "civic_car";
+      bw = moto ? 190 : 330;
+      bh = moto ? 125 : 158;
+      const bodyCol = prop.color || (pickup ? "#0284c7" : civic ? "#dc2626" : "#3b82f6");
       if (moto) {
-        fillStrokeRect(ctx, -70, -78, 135, 36, "#ef4444", stroke, 4, 12);
-        ctx.fillStyle = "#111827"; ctx.strokeStyle = stroke; ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.arc(-55, -28, 28, 0, Math.PI * 2); ctx.arc(55, -28, 28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // Chrome loud exhaust + slim racing body + shaved seat + handlebars + gold-rim wheels
+        fillStrokeRect(ctx, -84, -46, 68, 12, "#cbd5e1", stroke, 3, 5);
+        fillStrokeRect(ctx, -68, -76, 126, 32, bodyCol, stroke, 4, 12);
+        fillStrokeRect(ctx, -58, -86, 74, 14, "#111827", stroke, 3, 6);
+        // Front fork + handlebars + LED headlight
+        ctx.strokeStyle = stroke; ctx.lineWidth = 7; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(46, -28); ctx.lineTo(66, -104); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(52, -104); ctx.lineTo(74, -100); ctx.stroke();
+        fillStrokeRect(ctx, 62, -94, 18, 14, "#38bdf8", stroke, 3, 5);
+        for (const wx of [-56, 56]) {
+          ctx.fillStyle = "#111827"; ctx.strokeStyle = stroke; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.arc(wx, -28, 28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#facc15";
+          ctx.beginPath(); ctx.arc(wx, -28, 15, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (pickup) {
+        // Thai street-racing pickup: cab + open rear bed + chrome roll-bar + gold rims
+        fillStrokeRect(ctx, -162, -96, 324, 62, bodyCol, stroke, 5, 14);
+        fillStrokeRect(ctx, 52, -102, 102, 12, "#111827", stroke, 3, 4); // carbon hood
+        fillStrokeRect(ctx, -20, -154, 118, 60, "rgba(186, 230, 253, 0.72)", stroke, 5, 14);
+        // Chrome roll-bar in rear pickup bed
+        ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 7; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(-142, -96); ctx.lineTo(-142, -148); ctx.lineTo(-34, -148); ctx.lineTo(-34, -96); ctx.stroke();
+        for (const wx of [-98, 98]) {
+          ctx.fillStyle = "#111827"; ctx.strokeStyle = stroke; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.arc(wx, -32, 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#facc15";
+          ctx.beginPath(); ctx.arc(wx, -32, 17, 0, Math.PI * 2); ctx.fill();
+        }
       } else {
+        // Civic / sedan with translucent cabin + optional Type-R GT spoiler
         fillStrokeRect(ctx, -155, -96, 310, 62, bodyCol, stroke, 5, 16);
-        fillStrokeRect(ctx, -92, -148, 175, 58, "#bae6fd", stroke, 5, 16);
-        ctx.fillStyle = "#111827"; ctx.strokeStyle = stroke; ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.arc(-96, -32, 32, 0, Math.PI * 2); ctx.arc(96, -32, 32, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        fillStrokeRect(ctx, -92, -150, 178, 60, "rgba(186, 230, 253, 0.72)", stroke, 5, 16);
+        if (civic) {
+          fillStrokeRect(ctx, -152, -132, 14, 38, "#111827", stroke, 3, 3);
+          fillStrokeRect(ctx, -166, -138, 42, 12, bodyCol, stroke, 3, 4);
+        }
+        for (const wx of [-96, 96]) {
+          ctx.fillStyle = "#111827"; ctx.strokeStyle = stroke; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.arc(wx, -32, 32, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          if (civic) {
+            ctx.fillStyle = "#ef4444";
+            ctx.beginPath(); ctx.arc(wx, -32, 16, 0, Math.PI * 2); ctx.fill();
+          }
+        }
       }
       break;
     }
@@ -1118,6 +1160,22 @@ export function drawProp2D(ctx, prop = {}, opts = {}) {
   };
 }
 
+export function drawForegroundEdge2D(ctx, setting, bounds) {
+  const edge = getForegroundEdge(setting, bounds, CANVAS_W, CANVAS_H);
+  if (!edge) return;
+
+  ctx.save();
+  ctx.translate(edge.right ? edge.x + edge.w : edge.x, edge.y + edge.h / 2);
+  ctx.scale(edge.right ? -edge.w : edge.w, edge.h / 2);
+  const blur = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  blur.addColorStop(0, "rgba(9, 13, 24, 0.38)");
+  blur.addColorStop(1, "rgba(9, 13, 24, 0)");
+  ctx.globalAlpha *= edge.opacity;
+  ctx.fillStyle = blur;
+  ctx.fillRect(0, -1, 1, 2);
+  ctx.restore();
+}
+
 /**
  * Draw lighting grade, atmospheric vignette, and deterministic particle effects.
  */
@@ -1143,7 +1201,8 @@ export function drawAtmosphere2D(ctx, opts = {}) {
   // Lighting overlays
   if (lighting === "flicker") {
     const hasPulse = Array.isArray(effects) && effects.includes("vignette-pulse");
-    const dim = Math.sin(t * 27) > 0.72 ? (hasPulse ? 0.18 : 0.26) : 0.03;
+    const maxDim = styleMode === "2d-atmos" ? (hasPulse ? 0.10 : 0.16) : (hasPulse ? 0.16 : 0.24);
+    const dim = Math.sin(t * 27) > 0.72 ? maxDim : 0.02;
     ctx.fillStyle = `rgba(0, 0, 0, ${dim})`;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   } else if (lighting === "emergency-red") {

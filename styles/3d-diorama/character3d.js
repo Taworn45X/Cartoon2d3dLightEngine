@@ -10,10 +10,173 @@
  * own joint Groups so poses/actions never leak between characters.
  */
 
+import { getRunMotion, getRunStep, getShockStretch, isRunAction } from "../shared-motion.js";
 import { applyProceduralBump } from "./textures3d.js";
 
 const geoCache = new Map();
 const matCache = new Map();
+const glbHairCache = new Map();
+const glbHandPropCache = new Map();
+
+function resolveGlbUrl(url, baseDir = "") {
+  const raw = String(url || "").trim();
+  if (!raw) return "";
+  if (/^(https?:|data:|blob:|\/)/i.test(raw)) return raw;
+  const cleanBase = String(baseDir || "").replace(/\/+$/, "");
+  return cleanBase ? `${cleanBase}/${raw.replace(/^\.?\//, "")}` : raw;
+}
+
+/**
+ * Normalize a loaded GLB hair mesh to fit the R15 head (diameter ~0.41, crown top ~0.22).
+ * Centers X/Z on the skull and anchors the crown just above the scalp dome so short and long hair both fit cleanly.
+ */
+export function normalizeHairGlb(THREE, rawScene, opts = {}) {
+  const wrapper = new THREE.Group();
+  wrapper.name = "hair-glb";
+  const model = rawScene.clone(true);
+  model.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    }
+  });
+  model.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(model);
+  if (!box.isEmpty()) {
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const horizSpan = Math.max(size.x, size.z);
+    const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
+    const targetSpan = Number(opts.targetWidth ?? 0.48);
+    let scale = targetSpan / (horizSpan > 1e-4 ? horizSpan : maxDim);
+    // Keep very tall hair/hats within sensible R15 proportions
+    if (size.y * scale > 1.25) {
+      scale = 1.25 / Math.max(size.y, 1e-4);
+    }
+    const userScale = Number(opts.scale ?? 1);
+    if (Number.isFinite(userScale) && userScale > 0) scale *= userScale;
+
+    const targetCrownY = Number(opts.crownY ?? 0.255);
+    model.scale.setScalar(scale);
+    model.position.set(
+      -center.x * scale + Number(opts.offset?.[0] ?? 0),
+      targetCrownY - box.max.y * scale + Number(opts.offset?.[1] ?? 0),
+      -center.z * scale + Number(opts.offset?.[2] ?? 0)
+    );
+  }
+  wrapper.add(model);
+  return wrapper;
+}
+
+/**
+ * Load & cache a hair .glb via GLTFLoader.loadAsync(); returns a normalized template Group or null on failure.
+ */
+export async function preloadHairGlb(THREE, GLTFLoader, url, opts = {}) {
+  const key = String(url || "").trim();
+  if (!key || !THREE || !GLTFLoader) return null;
+  if (glbHairCache.has(key)) return glbHairCache.get(key);
+
+  const resolvedUrl = resolveGlbUrl(key, opts.baseDir);
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(resolvedUrl);
+    const rootScene = gltf?.scene || gltf?.scenes?.[0] || null;
+    if (!rootScene) {
+      glbHairCache.set(key, null);
+      return null;
+    }
+    const normalized = normalizeHairGlb(THREE, rootScene, opts);
+    glbHairCache.set(key, normalized);
+    return normalized;
+  } catch {
+    glbHairCache.set(key, null);
+    return null;
+  }
+}
+
+export function getCachedHairGlb(url) {
+  const key = String(url || "").trim();
+  return key ? (glbHairCache.get(key) || null) : null;
+}
+
+function disposeCachedGlbGroup(grp) {
+  if (!grp || typeof grp.traverse !== "function") return;
+  grp.traverse((node) => {
+    if (node.geometry?.dispose) node.geometry.dispose();
+    const mats = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+    for (const m of mats) {
+      for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"]) {
+        if (m?.[k]?.dispose) m[k].dispose();
+      }
+      m?.dispose?.();
+    }
+  });
+}
+
+export function clearHairGlbCache() {
+  for (const grp of glbHairCache.values()) disposeCachedGlbGroup(grp);
+  for (const grp of glbHandPropCache.values()) disposeCachedGlbGroup(grp);
+  glbHairCache.clear();
+  glbHandPropCache.clear();
+}
+
+/**
+ * Normalize an optional weapon/hand-prop .glb so its grip fits the R15 hand socket.
+ */
+export function normalizeHandPropGlb(THREE, rawScene, opts = {}) {
+  const wrapper = new THREE.Group();
+  wrapper.name = "hand-prop-glb";
+  const model = rawScene.clone(true);
+  model.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    }
+  });
+  model.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(model);
+  if (!box.isEmpty()) {
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
+    const targetLen = Number(opts.targetLength ?? 0.65);
+    const scale = (targetLen / maxDim) * (Number(opts.scale) > 0 ? Number(opts.scale) : 1);
+    model.scale.setScalar(scale);
+    model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+  }
+  wrapper.add(model);
+  return wrapper;
+}
+
+export async function preloadHandPropGlb(THREE, GLTFLoader, url, opts = {}) {
+  const key = String(url || "").trim();
+  if (!key || !THREE || !GLTFLoader) return null;
+  if (glbHandPropCache.has(key)) return glbHandPropCache.get(key);
+
+  const resolvedUrl = resolveGlbUrl(key, opts.baseDir);
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(resolvedUrl);
+    const rootScene = gltf?.scene || gltf?.scenes?.[0] || null;
+    if (!rootScene) {
+      glbHandPropCache.set(key, null);
+      return null;
+    }
+    const normalized = normalizeHandPropGlb(THREE, rootScene, opts);
+    glbHandPropCache.set(key, normalized);
+    return normalized;
+  } catch {
+    glbHandPropCache.set(key, null);
+    return null;
+  }
+}
+
+export function getCachedHandPropGlb(url) {
+  const key = String(url || "").trim();
+  return key ? (glbHandPropCache.get(key) || null) : null;
+}
 
 function cachedGeo(key, make) {
   if (!geoCache.has(key)) geoCache.set(key, make());
@@ -439,7 +602,23 @@ function buildHead(THREE, look, skinMat, opts = {}) {
     }
   }
 
-  buildHair(THREE, head, hair);
+  const hairGlbTemplate = hair.glb
+    ? (opts.hairGlbAsset || opts.hairGlbMap?.get(hair.glb) || getCachedHairGlb(hair.glb))
+    : null;
+  if (hairGlbTemplate) {
+    const hairMesh = hairGlbTemplate.clone(true);
+    if (typeof hair.scale === "number" && Number.isFinite(hair.scale) && hair.scale > 0) {
+      hairMesh.scale.multiplyScalar(hair.scale);
+    }
+    if (Array.isArray(hair.offset) && hair.offset.length === 3) {
+      hairMesh.position.x += Number(hair.offset[0]) || 0;
+      hairMesh.position.y += Number(hair.offset[1]) || 0;
+      hairMesh.position.z += Number(hair.offset[2]) || 0;
+    }
+    head.add(hairMesh);
+  } else {
+    buildHair(THREE, head, hair);
+  }
   return { head, eyes, brows, mouth, faceDecalMat };
 }
 
@@ -951,8 +1130,8 @@ function buildHair(THREE, head, hair) {
       addBlade(m, { w, len, cx, depth: 0.014, wrapZ: -0.024 }, ang, y, rOff, tilt, sweep);
     }
     for (const sx of [-1, 1]) {
-      addLock(sheen, { w: 0.04, d: 0.022, len: 0.23, dir: -1, cx: -sx * 0.032, cz: 0.014, wx: sx * 0.012, ridge: 0.44 }, sx * 64, 0.14, 0.004, -0.14, -sx * 0.06);
-      addLock(hairMat, { w: 0.046, d: 0.024, len: 0.35, dir: -1, cx: -sx * 0.018, cz: 0.032, wx: sx * 0.02, ridge: 0.42 }, sx * 82, 0.135, 0.004, -0.15, -sx * 0.04);
+      addLock(sheen, { w: 0.046, d: 0.024, len: 0.24, dir: -1, cx: -sx * 0.042, cz: 0.024, wx: sx * 0.018, ridge: 0.44 }, sx * 66, 0.142, 0.012, -0.14, -sx * 0.14);
+      addLock(hairMat, { w: 0.052, d: 0.026, len: 0.36, dir: -1, cx: -sx * 0.032, cz: 0.048, wx: sx * 0.028, ridge: 0.42 }, sx * 84, 0.138, 0.014, -0.15, -sx * 0.12);
     }
     for (const [ang, m] of [[-114, hairMat], [-146, sheen], [180, hairMat], [146, sheen], [114, hairMat]]) {
       addLock(m, { w: 0.082, d: 0.024, len: 0.285, dir: -1, cz: 0.042, wz: 0.014, ridge: 0.36, rootTaper: 0.96, rootDepth: 0.38, taperPow: 1.9 }, ang, 0.158, 0.004, -0.19, 0);
@@ -1183,31 +1362,37 @@ function buildTorso(THREE, look, prof) {
 }
 
 /* ===========================
- *  ROBLOX R15 ARMS & LEGS
+ *  SCULPTED 3D ARMS & LEGS
  * =========================== */
 function buildArm(THREE, side, look, skinMat, prof) {
   const sx = side === "left" ? -1 : 1;
   const top = look.outfit?.top || DEFAULT_LOOK.outfit.top;
   const sleeveColor = top.style === "apron" ? shade(top.color || "#fef3c7", 0.86) : (top.color || "#3b82f6");
   const sleeveMat = mat(THREE, sleeveColor, { roughness: 0.62, tex: "fabric" });
+  const sleeveHemMat = mat(THREE, shade(sleeveColor, -0.18), { roughness: 0.7, tex: "fabric" });
   const longSleeve = LONG_SLEEVE_TOPS.has(top.style);
   const lw = prof.limbW;
+  const rShoulder = lw * 0.45;
+  const rElbow = lw * 0.37;
+  const rWrist = lw * 0.31;
 
   const shoulder = new THREE.Group();
-  shoulder.position.set(sx * (prof.torsoW / 2 + lw / 2 + 0.015), 0.42, 0);
+  shoulder.name = `${side}-shoulder`;
+  // Tuck shoulder cleanly against torso edge so raising arms never leaves a floating air gap
+  shoulder.position.set(sx * (prof.torsoW / 2 + rShoulder * 0.86), 0.415, 0);
 
   // Stylized ghost/horror severed arm showing cartoon white bone! (แขนขาดเห็นกระดูก)
   if (look.body?.missingArm === side) {
-    shoulder.add(part(THREE, boxGeo(THREE, lw, 0.12, lw), sleeveMat, 0, -0.05, 0));
+    shoulder.add(part(THREE, sphGeo(THREE, rShoulder * 1.02, 14, 10), sleeveMat, 0, 0, 0, 1.0, 0.95, 0.98));
+    shoulder.add(part(THREE, cylGeo(THREE, rShoulder * 1.02, rShoulder * 0.96, 0.12, 14), sleeveMat, 0, -0.06, 0));
     const cuffMat = mat(THREE, "#991b1b", { roughness: 0.7 });
     const boneMat = mat(THREE, "#f8fafc", { roughness: 0.4 });
-    shoulder.add(part(THREE, boxGeo(THREE, lw * 0.92, 0.045, lw * 0.92), cuffMat, 0, -0.12, 0));
-    // Exposed cartoon bone shaft + twin condyle knobs
-    shoulder.add(part(THREE, cylGeo(THREE, 0.026, 0.024, 0.15, 8), boneMat, 0, -0.2, 0));
-    shoulder.add(part(THREE, sphGeo(THREE, 0.032, 8, 8), boneMat, -0.022, -0.275, 0));
-    shoulder.add(part(THREE, sphGeo(THREE, 0.032, 8, 8), boneMat, 0.022, -0.275, 0));
+    shoulder.add(part(THREE, cylGeo(THREE, rShoulder * 0.94, rShoulder * 0.9, 0.04, 14), cuffMat, 0, -0.125, 0));
+    shoulder.add(part(THREE, cylGeo(THREE, 0.025, 0.023, 0.145, 10), boneMat, 0, -0.2, 0));
+    shoulder.add(part(THREE, sphGeo(THREE, 0.03, 10, 8), boneMat, -0.02, -0.27, 0));
+    shoulder.add(part(THREE, sphGeo(THREE, 0.03, 10, 8), boneMat, 0.02, -0.27, 0));
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.2, 0);
+    elbow.position.set(0, -0.21, 0);
     shoulder.add(elbow);
     const handSocket = new THREE.Group();
     handSocket.name = `${side}-hand-socket`;
@@ -1215,38 +1400,58 @@ function buildArm(THREE, side, look, skinMat, prof) {
     return { shoulder, elbow, handSocket };
   }
 
-  shoulder.add(part(THREE, bevelGeo(THREE, lw, 0.22, lw), sleeveMat, 0, -0.09, 0));
-  if (top.style === "apron" && top.accent) {
-    const cuffMat = mat(THREE, top.accent, { roughness: 0.55 });
-    shoulder.add(part(THREE, boxGeo(THREE, lw * 1.04, 0.032, lw * 1.04), cuffMat, 0, -0.185, 0));
+  // Rounded deltoid shoulder cap bridges torso <-> upper arm smoothly at every angle
+  shoulder.add(part(THREE, sphGeo(THREE, rShoulder * 1.04, 16, 12), sleeveMat, 0, 0.002, 0, 1.0, 0.96, 0.98));
+
+  if (longSleeve) {
+    // Full tapered long-sleeve upper arm
+    shoulder.add(part(THREE, cylGeo(THREE, rShoulder * 1.02, rElbow * 1.05, 0.21, 16), sleeveMat, 0, -0.105, 0));
+  } else {
+    // Crisp short-sleeve cap + hem ring + bare tapered upper arm
+    shoulder.add(part(THREE, cylGeo(THREE, rShoulder * 1.06, rShoulder * 1.01, 0.12, 16), sleeveMat, 0, -0.058, 0));
+    const trimMat = top.style === "apron" && top.accent ? mat(THREE, top.accent, { roughness: 0.55 }) : sleeveHemMat;
+    shoulder.add(part(THREE, cylGeo(THREE, rShoulder * 1.03, rShoulder * 1.03, 0.022, 16), trimMat, 0, -0.118, 0));
+    shoulder.add(part(THREE, cylGeo(THREE, rShoulder * 0.92, rElbow * 0.98, 0.105, 16), skinMat, 0, -0.158, 0));
   }
 
   const elbow = new THREE.Group();
-  elbow.position.set(0, -0.2, 0);
+  elbow.name = `${side}-elbow`;
+  elbow.position.set(0, -0.21, 0);
   shoulder.add(elbow);
+
   const forearmMat = longSleeve ? sleeveMat : skinMat;
-  elbow.add(part(THREE, bevelGeo(THREE, lw * 0.94, 0.2, lw * 0.94), forearmMat, 0, -0.1, 0));
+  const elbowR = rElbow * (longSleeve ? 1.04 : 0.98);
+  const wristR = rWrist * (longSleeve ? 1.06 : 0.96);
+
+  // Seamless rounded elbow ball joint prevents any gap or corner tear during deep bends
+  elbow.add(part(THREE, sphGeo(THREE, elbowR, 14, 10), forearmMat, 0, 0, 0));
+  // Tapered forearm from elbow to wrist
+  elbow.add(part(THREE, cylGeo(THREE, elbowR, wristR, 0.195, 16), forearmMat, 0, -0.098, 0));
 
   if (longSleeve) {
-    const cuff = mat(THREE, shade(sleeveColor, -0.19), { roughness: 0.7, tex: "fabric" });
-    elbow.add(part(THREE, bevelGeo(THREE, lw * 0.96, 0.04, lw * 0.96), cuff, 0, -0.179, 0));
+    elbow.add(part(THREE, cylGeo(THREE, wristR * 1.09, wristR * 1.06, 0.034, 16), sleeveHemMat, 0, -0.184, 0));
   }
 
   // Tribal / Sak Yant sleeve tattoos on bare forearms (ลายสักแขน)
   const tattoo = look.body?.tattoo || look.outfit?.tattoo || null;
   if (!longSleeve && (tattoo === "tribal_sleeve" || tattoo === "sak_yant")) {
     const inkMat = mat(THREE, "#1e293b", { roughness: 0.85 });
-    for (const ty of [-0.04, -0.1, -0.16]) {
-      elbow.add(part(THREE, boxGeo(THREE, lw * 0.97, 0.022, lw * 0.97), inkMat, 0, ty, 0));
+    for (const ty of [-0.045, -0.1, -0.155]) {
+      const bandR = elbowR + (wristR - elbowR) * (Math.abs(ty) / 0.195) + 0.002;
+      elbow.add(part(THREE, cylGeo(THREE, bandR, bandR, 0.02, 14), inkMat, 0, ty, 0));
     }
   }
 
-  // Blocky Roblox hand + prop attachment socket
-  elbow.add(part(THREE, bevelGeo(THREE, lw * 0.88, 0.09, lw * 0.88), skinMat, 0, -0.23, 0));
+  // Sculpted rounded cartoon wrist + palm + soft inner thumb
+  elbow.add(part(THREE, sphGeo(THREE, rWrist * 0.94, 12, 10), skinMat, 0, -0.196, 0));
+  elbow.add(part(THREE, sphGeo(THREE, rWrist * 1.24, 14, 12), skinMat, 0, -0.232, 0.005, 0.9, 1.15, 0.84));
+  const thumb = part(THREE, sphGeo(THREE, rWrist * 0.56, 10, 8), skinMat, -sx * rWrist * 0.68, -0.218, rWrist * 0.54, 0.78, 1.18, 0.82);
+  thumb.rotation.set(0.32, 0, sx * 0.35);
+  elbow.add(thumb);
+
   const handSocket = new THREE.Group();
   handSocket.name = `${side}-hand-socket`;
-  elbow.add(part(THREE, bevelGeo(THREE, lw * 0.32, 0.064, lw * 0.43), skinMat, -sx * lw * 0.32, -0.219, lw * 0.46));
-  handSocket.position.set(0, -0.24, lw * 0.49);
+  handSocket.position.set(0, -0.238, rWrist * 1.18);
   elbow.add(handSocket);
 
   return { shoulder, elbow, handSocket };
@@ -1432,8 +1637,62 @@ export function buildHandProp(THREE, propName) {
     g.add(part(THREE, cylGeo(THREE, 0.026, 0.023, 0.018, 14), brass, 0, 0.12, 0));
     g.add(part(THREE, cylGeo(THREE, 0.049, 0.049, 0.009, 16), steel, 0, 0.16, 0));
     g.add(part(THREE, sphGeo(THREE, 0.048, 10, 10), mat(THREE, "#cbd5e1", { metalness: 0.8, roughness: 0.25 }), 0, 0.16, 0));
+  } else if (propName === "thai_sword") {
+    const wrapMat = mat(THREE, "#451a03", { roughness: 0.8 });
+    const cordMat = mat(THREE, "#7f1d1d", { roughness: 0.72 });
+    const bladeMat = mat(THREE, "#dbe4ee", { metalness: 0.88, roughness: 0.2 });
+    const spineMat = mat(THREE, "#94a3b8", { metalness: 0.76, roughness: 0.3 });
+    // Wrapped hilt + cord rings + brass pommel
+    g.add(part(THREE, cylGeo(THREE, 0.021, 0.022, 0.14, 12), wrapMat, 0, 0.02, 0));
+    for (const ry of [-0.025, 0.015, 0.055]) {
+      g.add(part(THREE, torGeo(THREE, 0.023, 0.0045, 6, 14), cordMat, 0, ry, 0).rotateX(Math.PI / 2));
+    }
+    g.add(part(THREE, sphGeo(THREE, 0.028, 10, 8), brass, 0, -0.058, 0));
+    // Flared brass guard + blade collar
+    g.add(part(THREE, cylGeo(THREE, 0.052, 0.036, 0.024, 14), brass, 0, 0.095, 0));
+    g.add(part(THREE, bevelGeo(THREE, 0.036, 0.018, 0.11), brass, 0, 0.098, 0));
+    g.add(part(THREE, cylGeo(THREE, 0.022, 0.026, 0.032, 12), brass, 0, 0.12, 0));
+    // Curved Thai steel blade (5 tapered segments curving gently back toward -Z, edge facing +Z)
+    const segs = [
+      [0.19, -0.002, -0.03, 0.014, 0.14, 0.044],
+      [0.31, -0.01, -0.09, 0.013, 0.14, 0.042],
+      [0.43, -0.026, -0.16, 0.012, 0.14, 0.038],
+      [0.55, -0.051, -0.24, 0.01, 0.13, 0.032],
+    ];
+    for (const [sy, sz, rx, bw, bh, bd] of segs) {
+      const seg = part(THREE, bevelGeo(THREE, bw, bh, bd), bladeMat, 0, sy, sz);
+      seg.rotation.x = rx;
+      g.add(seg);
+      const spine = part(THREE, boxGeo(THREE, bw * 1.12, bh * 0.92, bd * 0.28), spineMat, 0, sy, sz - bd * 0.34);
+      spine.rotation.x = rx;
+      g.add(spine);
+    }
+    const tip = part(THREE, cylGeo(THREE, 0.001, 0.016, 0.115, 4), bladeMat, 0, 0.652, -0.084, 0.55, 1, 1.35);
+    tip.rotation.x = -0.34;
+    g.add(tip);
+  } else if (propName === "wooden_staff") {
+    const woodMat = mat(THREE, "#78350f", { roughness: 0.68, tex: "wood" });
+    const carvedMat = mat(THREE, "#451a03", { roughness: 0.72, tex: "wood" });
+    // Long wooden shaft + carved wood grip rings & collar + brass tip/ferrule
+    g.add(part(THREE, cylGeo(THREE, 0.021, 0.023, 1.16, 12), woodMat, 0, 0.08, 0));
+    g.add(part(THREE, cylGeo(THREE, 0.028, 0.028, 0.045, 12), carvedMat, 0, 0.41, 0));
+    for (const ry of [-0.06, 0.06, 0.38, 0.44]) {
+      g.add(part(THREE, torGeo(THREE, 0.025, 0.0055, 6, 14), carvedMat, 0, ry, 0).rotateX(Math.PI / 2));
+    }
+    g.add(part(THREE, cylGeo(THREE, 0.026, 0.024, 0.06, 14), brass, 0, 0.635, 0));
+    g.add(part(THREE, sphGeo(THREE, 0.032, 12, 10), brass, 0, 0.68, 0));
+    g.add(part(THREE, cylGeo(THREE, 0.004, 0.018, 0.055, 10), brass, 0, 0.72, 0));
+    g.add(part(THREE, cylGeo(THREE, 0.024, 0.02, 0.045, 12), brass, 0, -0.51, 0));
   }
   return g;
+}
+
+export const buildHandItem = buildHandProp;
+
+/** Mirrors interactions.getSwordLungeWeight for rigs animated without an evaluated state. */
+function swordLungeEnvelope(u) {
+  const sm = (v) => { const c = Math.max(0, Math.min(1, v)); return c * c * (3 - 2 * c); };
+  return sm((u - 0.26) / 0.08) * (1 - sm((u - 0.72) / 0.14));
 }
 
 /**
@@ -1508,10 +1767,18 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     for (const eye of eyes) eye.getObjectByName("iris").material = eerieEyeMat;
   }
 
-  if (opts.hold) {
-    const held = buildHandProp(THREE, opts.hold);
+  let heldProp = null;
+  const holdGlbTemplate = opts.holdGlb
+    ? (opts.holdGlbAsset || getCachedHandPropGlb(opts.holdGlb))
+    : null;
+  if (holdGlbTemplate) {
+    heldProp = holdGlbTemplate.clone(true);
     const targetSocket = opts.holdHand === "left" ? leftArm.handSocket : rightArm.handSocket;
-    if (held) targetSocket.add(held);
+    targetSocket.add(heldProp);
+  } else if (opts.hold) {
+    heldProp = buildHandProp(THREE, opts.hold);
+    const targetSocket = opts.holdHand === "left" ? leftArm.handSocket : rightArm.handSocket;
+    if (heldProp) targetSocket.add(heldProp);
   }
 
   // Visual storytelling indicator on head (glow_nose, question, exclamation, sweat, heart)
@@ -1571,6 +1838,8 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     leftKnee: leftLeg.knee,
     rightHip: rightLeg.hip,
     rightKnee: rightLeg.knee,
+    heldProp,
+    heldPropName: heldProp ? opts.hold : null,
   };
   buildAccessories(THREE, rig, L, prof);
 
@@ -1622,6 +1891,48 @@ function applySilhouette(group, enabled) {
   });
 }
 
+const footDustTextures = new WeakMap();
+
+function createFootDust(THREE) {
+  if (typeof document === "undefined") return null;
+  let texture = footDustTextures.get(THREE);
+  if (!texture) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    for (const [x, y, radius] of [[15, 39, 12], [34, 35, 19], [49, 41, 11]]) {
+      const puff = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      puff.addColorStop(0, "rgba(255,255,255,0.85)");
+      puff.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = puff;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    texture = new THREE.CanvasTexture(canvas);
+    footDustTextures.set(THREE, texture);
+  }
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: texture, color: 0xb5a18b, transparent: true, depthWrite: false,
+  }));
+  sprite.name = "foot-dust";
+  return sprite;
+}
+
+function updateFootDust(rig, step, effort) {
+  if (!step || step.dustAge >= 1 || effort <= 0 || !rig.leftHip.visible) {
+    rig.footDust?.removeFromParent();
+    return;
+  }
+  const dust = rig.footDust ??= createFootDust(rig.THREE);
+  if (!dust) return;
+  if (!dust.parent) rig.scaleRoot.add(dust);
+
+  const { side, dustAge } = step;
+  const hip = side < 0 ? rig.leftHip : rig.rightHip;
+  dust.position.set(hip.position.x + side * dustAge * 0.03, 0.048 + dustAge * 0.056, -0.035 - dustAge * 0.135);
+  dust.scale.set(0.17 + dustAge * 0.2, 0.13 + dustAge * 0.12, 1);
+  dust.material.opacity = 0.42 * (1 - dustAge) ** 2 * effort;
+}
+
 /**
  * Deterministic pose + action + interaction animator (pure function of t & progress).
  */
@@ -1655,6 +1966,13 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   const action = opts.action || (evalState ? evalState.activeAction : group.userData.action) || null;
   const bodyHeight = Number(group.userData.bodyHeight || 1.0);
   const holdingSomething = Boolean(opts.hasOwnedItem || group.userData.hold);
+  const runningAction = isRunAction(action);
+  const runMotion = runningAction ? getRunMotion(p) : { effort: 1, stretch: 0 };
+  const running = (runningAction && (!evalState || evalState.isWalking)) || action === "running" || (!action && pose === "running");
+  const runStep = running ? getRunStep(t) : null;
+  const shocked = action === "shocked" || pose === "shocked";
+  const reactionProgress = action === "shocked" ? p : Number(opts.shotProgress ?? p);
+  const stretch = runMotion.stretch + (shocked ? getShockStretch(reactionProgress) : 0);
 
   // Reset rig transforms
   scaleRoot.position.set(0, 0, 0);
@@ -1662,12 +1980,22 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   hips.position.y = 0.62;
   hips.rotation.set(0, 0, 0);
   torso.rotation.set(0, 0, 0);
+  torso.scale.set(1 - stretch * 0.48, 1 + stretch, 1 - stretch * 0.48);
   head.rotation.set(0, 0, 0);
-  leftShoulder.rotation.set(0, 0, -0.08);
-  rightShoulder.rotation.set(0, 0, 0.08);
-  leftElbow.rotation.set(-0.08, 0, 0);
-  rightElbow.rotation.set(-0.08, 0, 0);
+  leftShoulder.rotation.set(0, 0, -0.09);
+  rightShoulder.rotation.set(0, 0, 0.09);
+  leftElbow.rotation.set(-0.14, 0, 0);
+  rightElbow.rotation.set(-0.14, 0, 0);
   for (const j of [leftHip, leftKnee, rightHip, rightKnee]) j.rotation.set(0, 0, 0);
+  if (rig.castGlow) rig.castGlow.visible = false;
+  if (rig.heldProp) {
+    const released =
+      Boolean(opts.heldPropReleased) ||
+      (action === "drop_spill" && p >= 0.15) ||
+      (action === "throw_at" && p >= 0.35);
+    rig.heldProp.visible = !released;
+  }
+  let swordBladeAngle = null;
 
   const breath = Math.sin(t * 2.1 + ph) * 0.02;
 
@@ -1836,10 +2164,10 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     torso.rotation.x = 0.22;
     torso.rotation.z = tremble;
     head.rotation.set(0.08, Math.sin(t * 4.5 + ph) * 0.42 + tremble, tremble * 1.2);
-    leftShoulder.rotation.set(-1.15, 0.35, -0.35 + tremble);
-    rightShoulder.rotation.set(-1.15, -0.35, 0.35 - tremble);
-    leftElbow.rotation.set(-1.45, 0, 0);
-    rightElbow.rotation.set(-1.45, 0, 0);
+    leftShoulder.rotation.set(-1.02, 0.36, -0.24 + tremble);
+    rightShoulder.rotation.set(-1.02, -0.36, 0.24 - tremble);
+    leftElbow.rotation.set(-1.18, 0, 0);
+    rightElbow.rotation.set(-1.18, 0, 0);
   } else if (action === "shocked") {
     const shiver = Math.sin(t * 28 + ph) * 0.03;
     hips.position.y = 0.6;
@@ -1849,22 +2177,241 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     rightShoulder.rotation.set(-0.85, -0.15, 1.95);
     leftElbow.rotation.set(-1.25, 0, 0);
     rightElbow.rotation.set(-1.25, 0, 0);
-  } else if (action === "running" || action === "approach_run" || (!action && pose === "running")) {
-    const s = Math.sin(t * 11 + ph);
-    const c = Math.cos(t * 11 + ph);
-    const pump = s * 0.95;
-    hips.position.y = 0.6 + Math.abs(c) * 0.055;
-    torso.rotation.x = 0.22;
+  } else if (action === "knockback" || action === "fall_down" || (!action && (pose === "knockback" || pose === "fall_down"))) {
+    const isActive = action === "knockback" || action === "fall_down";
+    const isLaunch = action === "knockback" || pose === "knockback";
+    const fallRaw = isActive ? Math.min(1, p / 0.56) : 1;
+    const fallT = fallRaw * fallRaw * (3 - 2 * fallRaw);
+    const arcU = isActive ? Math.min(1, p / 0.44) : 1;
+    const arcY = isActive && arcU < 1 ? Math.sin(arcU * Math.PI) * (isLaunch ? 0.26 : 0.08) : 0;
+    const bounceU = isActive && p >= 0.56 && p < 0.78 ? (p - 0.56) / 0.22 : 1;
+    const bounceY = bounceU < 1 ? Math.sin(bounceU * Math.PI) * (isLaunch ? 0.07 : 0.03) : 0;
+    const impactShake = isActive && p >= 0.52 && p < 0.76 ? Math.sin(t * 58 + ph) * 0.055 * (1 - (p - 0.52) / 0.24) : 0;
+
+    scaleRoot.position.y = arcY + bounceY;
+    scaleRoot.rotation.x = -1.44 * fallT;
+    scaleRoot.rotation.z = impactShake + (isLaunch ? 0.06 * fallT : -0.05 * fallT);
+    hips.position.y = 0.62 - 0.42 * fallT;
+    torso.rotation.x = -0.18 * (1 - 0.5 * fallT);
+    head.rotation.set(-0.28 * (1 - 0.45 * fallT), isActive ? impactShake * 2 : Math.sin(t * 2.2 + ph) * 0.1, impactShake);
+    leftShoulder.rotation.set(-1.35 * fallT, 0.15 * fallT, -0.82 * fallT);
+    rightShoulder.rotation.set(-1.28 * fallT, -0.15 * fallT, 0.88 * fallT);
+    leftElbow.rotation.set(-0.55 * fallT, 0, 0);
+    rightElbow.rotation.set(-0.62 * fallT, 0, 0);
+    leftHip.rotation.set(-0.34 * fallT, 0, -0.14 * fallT);
+    rightHip.rotation.set(-0.22 * fallT, 0, 0.16 * fallT);
+    leftKnee.rotation.x = 0.46 * fallT;
+    rightKnee.rotation.x = 0.34 * fallT;
+  } else if (action === "ride_moto" || (!action && pose === "ride_moto")) {
+    const vib = Math.sin(t * 28 + ph) * 0.012;
+    const steer = Math.sin(t * 2.6 + ph) * 0.06;
+    hips.position.y = 0.72 + vib;
+    torso.rotation.set(0.32 + vib * 0.5, steer * 0.4, -steer * 0.6);
+    head.rotation.set(-0.24, steer * 0.6, steer * 0.3);
+    leftHip.rotation.set(-1.05, 0, -0.24);
+    rightHip.rotation.set(-1.05, 0, 0.24);
+    leftKnee.rotation.x = 1.28;
+    rightKnee.rotation.x = 1.28;
+    leftShoulder.rotation.set(-1.26, 0.12 + steer * 0.4, -0.18);
+    rightShoulder.rotation.set(-1.26, -0.12 + steer * 0.4, 0.18);
+    leftElbow.rotation.set(-0.42, 0, 0);
+    rightElbow.rotation.set(-0.42, 0, 0);
+  } else if (action === "drive_car" || (!action && pose === "drive_car")) {
+    const vib = Math.sin(t * 22 + ph) * 0.008;
+    const steer = Math.sin(t * 2.2 + ph) * 0.14;
+    hips.position.y = 0.42 + vib;
+    torso.rotation.set(0.06, steer * 0.2, 0);
+    head.rotation.set(-0.04, steer * 0.35, 0);
+    leftHip.rotation.set(-1.42, 0, -0.06);
+    rightHip.rotation.set(-1.42, 0, 0.06);
+    leftKnee.rotation.x = 1.38;
+    rightKnee.rotation.x = 1.38;
+    leftShoulder.rotation.set(-1.12 - steer * 0.16, 0.18, -0.1);
+    rightShoulder.rotation.set(-1.12 + steer * 0.16, -0.18, 0.1);
+    leftElbow.rotation.set(-0.58, 0, 0);
+    rightElbow.rotation.set(-0.58, 0, 0);
+  } else if (action === "zombie_walk" || (!action && pose === "zombie_walk")) {
+    const moving = evalState ? evalState.isWalking : true;
+    const phase = (evalState && moving)
+      ? (evalState.strideDist / (0.32 * bodyHeight)) * Math.PI
+      : t * 3.4 + ph;
+    const lurch = Math.sin(phase);
+    const step = Math.max(0, lurch);
+    hips.position.y = 0.56 + Math.abs(lurch) * 0.03;
+    hips.rotation.z = lurch * 0.09;
+    torso.rotation.set(0.28 + Math.abs(lurch) * 0.06, lurch * 0.13, lurch * 0.15);
+    head.rotation.set(0.16, -lurch * 0.18, 0.22 + lurch * 0.1);
+    leftShoulder.rotation.set(-1.38 + lurch * 0.08, 0.06, -0.18);
+    rightShoulder.rotation.set(-1.44 - lurch * 0.08, -0.06, 0.18);
+    leftElbow.rotation.set(-0.28 + lurch * 0.06, 0, 0);
+    rightElbow.rotation.set(-0.24 - lurch * 0.06, 0, 0);
+    // Dragging uneven zombie gait: left leg steps forward while right leg drags stiffly behind
+    leftHip.rotation.x = step * 0.48 - 0.08;
+    leftKnee.rotation.x = step * 0.38;
+    rightHip.rotation.x = -0.22 - lurch * 0.2;
+    rightKnee.rotation.x = 0.14 + Math.max(0, -lurch) * 0.2;
+  } else if (action === "sneak" || (!action && pose === "sneak")) {
+    const moving = evalState ? evalState.isWalking : true;
+    const phase = (evalState && moving)
+      ? (evalState.strideDist / (0.28 * bodyHeight)) * Math.PI
+      : t * 4.2 + ph;
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    hips.position.y = 0.48 + Math.abs(s) * 0.025;
+    torso.rotation.set(0.36, s * 0.1, 0);
+    head.rotation.set(-0.2, Math.sin(t * 2.6 + ph) * 0.28, 0);
+    leftHip.rotation.x = -0.45 + s * 0.42;
+    rightHip.rotation.x = -0.45 - s * 0.42;
+    leftKnee.rotation.x = 0.78 + Math.max(0, -c) * 0.36;
+    rightKnee.rotation.x = 0.78 + Math.max(0, c) * 0.36;
+    leftShoulder.rotation.set(-0.55 - s * 0.12, 0.26, -0.24);
+    rightShoulder.rotation.set(holdingSomething ? -0.88 : -0.55 + s * 0.12, -0.26, 0.24);
+    leftElbow.rotation.set(-1.35, 0, 0.2);
+    rightElbow.rotation.set(holdingSomething ? -0.92 : -1.35, 0, -0.2);
+  } else if (action === "drop_spill") {
+    if (p < 0.15) {
+      const slip = p / 0.15;
+      torso.rotation.x = 0.08 * slip;
+      rightShoulder.rotation.set(-0.88 + slip * 0.2, -0.1, 0.16);
+      rightElbow.rotation.set(-0.62 + slip * 0.36, 0, 0);
+    } else {
+      const rp = Math.min(1, (p - 0.15) / 0.85);
+      const jerk = Math.sin(Math.min(1, rp / 0.35) * Math.PI * 0.5) * (1 - Math.max(0, rp - 0.65) * 0.45);
+      const shiver = Math.sin(t * 24 + ph) * 0.04 * jerk;
+      hips.position.y = 0.62 - Math.sin(rp * Math.PI) * 0.045;
+      torso.rotation.set(-0.22 * jerk, 0, shiver);
+      head.rotation.set(-0.18 * jerk, shiver * 1.4, 0.06 * jerk);
+      rightShoulder.rotation.set(-0.92 - 0.36 * jerk, -0.16 * jerk, 0.56 * jerk);
+      rightElbow.rotation.set(-0.42 - 0.56 * jerk, 0, 0);
+      leftShoulder.rotation.set(-0.84 * jerk, 0.16 * jerk, -0.54 * jerk);
+      leftElbow.rotation.set(-0.88 * jerk, 0, 0);
+    }
+  } else if (action === "throw_at") {
+    if (p < 0.35) {
+      const wind = Math.sin((p / 0.35) * Math.PI * 0.5);
+      torso.rotation.set(-0.14 * wind, -0.52 * wind, 0);
+      head.rotation.set(0.04 * wind, 0.42 * wind, 0);
+      rightShoulder.rotation.set(-2.35 * wind - 0.25, 0.35 * wind, 0.45 * wind);
+      rightElbow.rotation.set(-1.25 * wind - 0.1, 0, 0);
+      leftShoulder.rotation.set(-0.95 * wind, 0.2 * wind, -0.22);
+      leftElbow.rotation.set(-0.35 * wind, 0, 0);
+      leftHip.rotation.x = -0.18 * wind;
+      leftKnee.rotation.x = 0.28 * wind;
+      rightHip.rotation.x = 0.24 * wind;
+    } else {
+      const snapU = Math.min(1, (p - 0.35) / 0.24);
+      const snap = snapU * snapU * (3 - 2 * snapU);
+      const recover = Math.max(0, (p - 0.68) / 0.32);
+      const follow = 1 - recover * 0.45;
+      torso.rotation.set((-0.14 + 0.42 * snap) * follow, (-0.52 + 1.02 * snap) * follow, 0);
+      head.rotation.set(0.04, (0.42 - 0.65 * snap) * follow, 0);
+      rightShoulder.rotation.set(-2.6 + 2.15 * snap + recover * 0.15, (0.35 - 0.65 * snap) * follow, (0.45 - 0.3 * snap) * follow);
+      rightElbow.rotation.set(-1.35 + 1.2 * snap - recover * 0.25, 0, 0);
+      leftShoulder.rotation.set(-0.95 + 0.85 * snap, 0.2 * (1 - snap), -0.22);
+      leftHip.rotation.x = -0.18 - 0.14 * snap * follow;
+      leftKnee.rotation.x = 0.28 + 0.2 * snap * follow;
+      rightHip.rotation.x = 0.24 * (1 - snap);
+    }
+  } else if (action === "sword_clash") {
+    // Lunge weight comes from interactions.js (actors physically drive toward each other);
+    // fall back to the same envelope when animated without an evaluated state.
+    const lunge = evalState && evalState.lunge !== undefined
+      ? Math.max(0, Math.min(1, Number(evalState.lunge) || 0))
+      : swordLungeEnvelope(p);
+    // Fencing lunge stance: front knee drives forward, rear leg extends behind
+    hips.position.y = 0.56 - 0.06 * lunge;
+    leftHip.rotation.x = -0.28 - 0.62 * lunge;
+    leftKnee.rotation.x = 0.44 + 0.3 * lunge;
+    rightHip.rotation.x = 0.22 + 0.42 * lunge;
+    rightKnee.rotation.x = 0.28 - 0.16 * lunge;
+    leftShoulder.rotation.set(-0.52 + 0.18 * lunge, 0.24, -0.36 - 0.26 * lunge);
+    leftElbow.rotation.set(-0.86 + 0.32 * lunge, 0, 0);
+    const sm = (v) => { const c = Math.max(0, Math.min(1, v)); return c * c * (3 - 2 * c); };
+    // Blade direction in the arm's sagittal plane: (up, forward) = (cos a, sin a)
+    const GUARD = 0.9;
+    const RAISED = -0.55;
+    const THRUST = 1.3;
+    if (p < 0.26) {
+      const wind = Math.sin((p / 0.26) * Math.PI * 0.5);
+      torso.rotation.set(-0.12 * wind, -0.36 * wind, 0);
+      rightShoulder.rotation.set(-0.95 - 1.48 * wind, -0.25 * wind, 0.48 * wind);
+      rightElbow.rotation.set(-0.65 + 0.2 * wind, 0, 0);
+      swordBladeAngle = GUARD + (RAISED - GUARD) * wind;
+    } else if (p < 0.38) {
+      // Descending diagonal strike that ends with the arm fully extended toward the opponent
+      const slash = sm((p - 0.26) / 0.12);
+      torso.rotation.set(-0.12 + 0.36 * slash, -0.36 + 0.5 * slash, 0);
+      rightShoulder.rotation.set(-2.43 + 0.81 * slash, -0.25 + 0.25 * slash, 0.48 - 0.7 * slash);
+      rightElbow.rotation.set(-0.45 + 0.33 * slash, 0, 0);
+      swordBladeAngle = RAISED + (THRUST - RAISED) * slash;
+    } else if (p < 0.72) {
+      // Bind: arms locked straight, blades pressed tip-to-tip with a grinding tremor
+      const bindU = (p - 0.38) / 0.34;
+      const vib = Math.sin(t * 46 + ph) * 0.035 * (1 - bindU * 0.5) + Math.sin(bindU * 30) * Math.exp(-bindU * 6) * 0.06;
+      torso.rotation.set(0.24 + vib * 0.4, 0.14 + vib * 0.5, vib * 0.3);
+      head.rotation.set(-0.08, 0, 0);
+      rightShoulder.rotation.set(-1.62 + vib, 0, -0.22);
+      rightElbow.rotation.set(-0.12, 0, 0);
+      swordBladeAngle = THRUST + vib * 0.5;
+    } else {
+      const recU = sm((p - 0.72) / 0.28);
+      torso.rotation.set(0.24 * (1 - recU) + 0.08 * recU, 0.14 * (1 - recU), 0);
+      rightShoulder.rotation.set(-1.62 + 0.67 * recU, 0, -0.22 + 0.3 * recU);
+      rightElbow.rotation.set(-0.12 - 0.53 * recU, 0, 0);
+      swordBladeAngle = THRUST + (GUARD - THRUST) * recU;
+    }
+  } else if (action === "cast_spell") {
+    const ramp = Math.sin(Math.min(1, p / 0.24) * Math.PI * 0.5);
+    const fade = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1;
+    const ch = ramp * (0.4 + 0.6 * fade);
+    const tremor = Math.sin(t * 26 + ph) * 0.05 * ch;
+    const hover = (0.5 + 0.5 * Math.sin(t * 7.5 + ph)) * ch;
+    hips.position.y = 0.62 + hover * 0.04;
+    torso.rotation.set(-0.1 * ch, tremor * 0.5, tremor * 0.4);
+    head.rotation.set(-0.14 * ch, tremor * 0.8, 0);
+    leftShoulder.rotation.set(-1.38 * ch + tremor, 0.26 * ch, -0.22 * ch);
+    rightShoulder.rotation.set(-1.56 * ch - tremor, -0.18 * ch, 0.26 * ch);
+    leftElbow.rotation.set(-0.46 + tremor * 1.1, 0, 0);
+    rightElbow.rotation.set(-0.34 - tremor * 0.9, 0, 0);
+    if (rig.THREE) {
+      if (!rig.castGlow) {
+        const gMat = new rig.THREE.MeshBasicMaterial({
+          color: 0xfde047, transparent: true, opacity: 0.65, depthWrite: false,
+        });
+        const lOrb = new rig.THREE.Mesh(sphGeo(rig.THREE, 0.065, 10, 8), gMat);
+        const rOrb = new rig.THREE.Mesh(sphGeo(rig.THREE, 0.065, 10, 8), gMat);
+        lOrb.name = "cast-aura-l";
+        rOrb.name = "cast-aura-r";
+        rig.leftHandSocket.add(lOrb);
+        rig.rightHandSocket.add(rOrb);
+        rig.castGlow = {
+          lOrb, rOrb, mat: gMat,
+          set visible(v) { lOrb.visible = v; rOrb.visible = v; },
+        };
+      }
+      const s = 0.65 + 0.45 * ch + Math.sin(t * 14 + ph) * 0.15;
+      rig.castGlow.lOrb.scale.setScalar(s);
+      rig.castGlow.rOrb.scale.setScalar(s);
+      rig.castGlow.mat.opacity = 0.55 * ch;
+      rig.castGlow.visible = ch > 0.05;
+    }
+  } else if (runStep) {
+    const { effort } = runMotion;
+    const s = Math.sin(runStep.angle) * effort;
+    const c = Math.cos(runStep.angle);
+    const pump = s * 0.88;
+    hips.position.y = 0.62 + 0.028 * effort + Math.abs(s) * 0.025;
+    torso.rotation.x = 0.22 * effort;
     torso.rotation.y = s * 0.14;
-    head.rotation.x = -0.14;
+    head.rotation.x = -0.14 * effort;
     leftHip.rotation.x = pump;
     rightHip.rotation.x = -pump;
-    leftKnee.rotation.x = 0.22 + Math.max(0, -c) * 0.95;
-    rightKnee.rotation.x = 0.22 + Math.max(0, c) * 0.95;
-    leftShoulder.rotation.set(-pump, 0, -0.14);
-    rightShoulder.rotation.set(holdingSomething ? -1.05 + s * 0.25 : pump, 0, 0.14);
-    leftElbow.rotation.set(-1.15 - Math.max(0, -s) * 0.25, 0, 0);
-    rightElbow.rotation.set(holdingSomething ? -0.85 : -1.15 - Math.max(0, s) * 0.25, 0, 0);
+    leftKnee.rotation.x = (0.22 + Math.max(0, -c) * 0.95) * effort;
+    rightKnee.rotation.x = (0.22 + Math.max(0, c) * 0.95) * effort;
+    leftShoulder.rotation.set(-pump, 0, -0.08 - 0.06 * effort);
+    rightShoulder.rotation.set(holdingSomething ? -1.05 + s * 0.25 : pump, 0, 0.08 + 0.06 * effort);
+    leftElbow.rotation.set(-0.08 - (1.07 + Math.max(0, -s) * 0.25) * effort, 0, 0);
+    rightElbow.rotation.set(holdingSomething ? -0.85 : -0.08 - (1.07 + Math.max(0, s) * 0.25) * effort, 0, 0);
   } else {
     // 2. Standard poses
     switch (pose) {
@@ -1983,11 +2530,13 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     }
   }
 
+  updateFootDust(rig, runningAction ? runStep : null, runMotion.effort);
+
   // Item actions were authored for the right arm; reflect their joint rotations
   // across the sagittal plane when the selected socket is on the left.
-  const itemAction = ["pick_up", "put_down", "hold", "hand_over", "receive"].includes(action);
+  const itemAction = ["pick_up", "put_down", "hold", "hand_over", "receive", "drop_spill", "throw_at", "sword_clash"].includes(action);
   const carryPose = holdingSomething && ((!action && pose === "idle") ||
-    ["walk", "walk_in", "turn_to", "look_at", "sit_talk", "stand_up"].includes(action));
+    ["walk", "walk_in", "turn_to", "look_at", "sit_talk", "stand_up", "zombie_walk", "sneak"].includes(action));
   if (group.userData.holdHand === "left" && (itemAction || carryPose)) {
     for (const [left, right] of [[leftShoulder, rightShoulder], [leftElbow, rightElbow]]) {
       const { x, y, z } = left.rotation;
@@ -1995,20 +2544,55 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
       right.rotation.set(x, -y, -z);
     }
   }
-  // Let the wrist counter the elbow bend to keep cups and other upright items readable.
+  // Let the wrist counter the elbow bend to keep cups and other upright items readable,
+  // while letting dynamic slash/throw actions swing naturally with the forearm.
   for (const [socket, shoulder, elbow] of [[rig.leftHandSocket, leftShoulder, leftElbow], [rig.rightHandSocket, rightShoulder, rightElbow]]) {
-    socket.rotation.x = Math.min(1.55, Math.max(-0.45, -(shoulder.rotation.x + elbow.rotation.x) * 0.85));
+    if (action === "sword_clash" && swordBladeAngle !== null) {
+      // Solve the wrist so the blade points along the authored direction regardless of arm pose
+      socket.rotation.x = swordBladeAngle - (shoulder.rotation.x + elbow.rotation.x);
+    } else if (action === "throw_at") {
+      socket.rotation.x = 0.05;
+    } else {
+      socket.rotation.x = Math.min(1.55, Math.max(-0.45, -(shoulder.rotation.x + elbow.rotation.x) * 0.85));
+    }
   }
 
-  // Continuous sit/stand lower-body blend driven by evalState.sitBlend (persists after sit_talk ends!)
+  // Hit reaction overlay (thrown object / spell impact): flinch back, head snap, arms jerk up, body shudder
+  const hit = evalState?.hitReact && evalState.sitBlend < 0.5 ? Math.max(0, Math.min(1, Number(evalState.hitReact.amount) || 0)) : 0;
+  if (hit > 0.001) {
+    const shudder = Math.sin(t * 62 + ph) * 0.075 * hit;
+    scaleRoot.position.x += Math.sin(t * 71 + ph) * 0.045 * hit;
+    scaleRoot.rotation.x -= 0.24 * hit;
+    hips.position.y -= 0.05 * hit;
+    leftKnee.rotation.x += 0.28 * hit;
+    rightKnee.rotation.x += 0.28 * hit;
+    torso.rotation.x -= 0.42 * hit;
+    torso.rotation.z += shudder;
+    head.rotation.x -= 0.38 * hit;
+    head.rotation.z += shudder * 1.6;
+    leftShoulder.rotation.x = Math.max(-2.15, leftShoulder.rotation.x - 0.65 * hit);
+    leftShoulder.rotation.z = Math.max(-1.05, leftShoulder.rotation.z - 0.45 * hit);
+    rightShoulder.rotation.x = Math.max(-2.15, rightShoulder.rotation.x - 0.65 * hit);
+    rightShoulder.rotation.z = Math.min(1.05, rightShoulder.rotation.z + 0.45 * hit);
+    leftElbow.rotation.x = Math.max(-1.42, leftElbow.rotation.x - 0.38 * hit);
+    rightElbow.rotation.x = Math.max(-1.42, rightElbow.rotation.x - 0.38 * hit);
+  }
+
+  // Continuous sit/stand lower-body blend driven by evalState.sitBlend (persists after sit_talk / vehicle mount!)
+  const isVehiclePose = action === "ride_moto" || action === "drive_car" || (!action && (pose === "ride_moto" || pose === "drive_car"));
   if (evalState && evalState.sitBlend > 0.001) {
     const sb = Math.max(0, Math.min(1, evalState.sitBlend));
     const targetHipY = evalState.seatHeight != null ? evalState.seatHeight / bodyHeight + 0.06 : 0.44;
-    hips.position.y = 0.62 + (targetHipY - 0.62) * sb;
-    leftHip.rotation.x = -1.48 * sb;
-    rightHip.rotation.x = -1.48 * sb;
-    leftKnee.rotation.x = 1.48 * sb;
-    rightKnee.rotation.x = 1.48 * sb;
+    if (isVehiclePose) {
+      const vib = Math.sin(t * 26 + ph) * 0.008;
+      hips.position.y = targetHipY + vib;
+    } else {
+      hips.position.y = 0.62 + (targetHipY - 0.62) * sb;
+      leftHip.rotation.x = -1.48 * sb;
+      rightHip.rotation.x = -1.48 * sb;
+      leftKnee.rotation.x = 1.48 * sb;
+      rightKnee.rotation.x = 1.48 * sb;
+    }
   }
 
   // World-space lookAt yaw from interactions.js (or legacy lookAt left/right)
@@ -2022,10 +2606,18 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   // Deterministic blink + expressive emotion eyes, brows & mouth
   const blinkCycle = (t + seed * 0.77) % 3.4;
   const talking = Boolean(opts.talking);
+  const hasSpeechAmp = typeof opts.speechAmp === "number" && Number.isFinite(opts.speechAmp);
+  const speechAmp = hasSpeechAmp ? Math.max(0, Math.min(1, opts.speechAmp)) : null;
   const explicitExpr = opts.expression || rig.expression || group.userData.expression || null;
   const expr = explicitExpr || (
-    (pose === "shocked" || action === "shocked") ? "surprised"
+    hit > 0.2 ? "surprised"
+    : (pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down") ? (p > 0.55 ? "scared" : "surprised")
+    : (pose === "ride_moto" || action === "ride_moto" || pose === "drive_car" || action === "drive_car") ? "cool"
+    : (pose === "shocked" || action === "shocked" || (action === "drop_spill" && p > 0.15)) ? "surprised"
     : (pose === "scared" || action === "scared" || pose === "hide_behind") ? "scared"
+    : (action === "sword_clash" || action === "throw_at") ? "angry"
+    : (action === "cast_spell" || action === "sneak" || pose === "sneak") ? "serious"
+    : (action === "zombie_walk" || pose === "zombie_walk") ? "tired"
     : pose === "sad" ? "sad"
     : (pose === "thinking" || pose === "pointing") ? "curious"
     : (pose === "cheering" || pose === "waving") ? "happy"
@@ -2034,7 +2626,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
 
   if (rig.faceDecalMat && rig.THREE) {
     const isBlink = blinkCycle < 0.12;
-    const isTalk = talking && Math.sin(t * 16 + ph) > 0.15;
+    const isTalk = talking && (hasSpeechAmp ? speechAmp > 0.12 : Math.sin(t * 16 + ph) > 0.15);
     const tex = getFaceDecalTexture(rig.THREE, expr, isTalk, isBlink);
     if (tex && rig.faceDecalMat.map !== tex) {
       rig.faceDecalMat.map = tex;
@@ -2104,7 +2696,9 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   }
 
   const open = talking
-    ? 0.35 + 0.95 * Math.abs(Math.sin(t * 13 + ph)) * (0.6 + 0.4 * Math.sin(t * 3.1))
+    ? (hasSpeechAmp
+        ? 0.22 + 1.15 * speechAmp
+        : 0.35 + 0.95 * Math.abs(Math.sin(t * 13 + ph)) * (0.6 + 0.4 * Math.sin(t * 3.1)))
     : isShocked
       ? 1.55
       : isScared
@@ -2115,7 +2709,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
             ? 0.22
             : 0.36;
   const oval = isShocked || isScared || group.userData.openMouth ||
-    (talking && !isHappy && !isSad && Math.sin(t * 13 + ph) > 0.56);
+    (talking && !isHappy && !isSad && (hasSpeechAmp ? speechAmp > 0.28 : Math.sin(t * 13 + ph) > 0.56));
   rig.mouth.children[0].visible = !oval;
   rig.mouth.children[1].visible = oval;
   rig.mouth.rotation.z = (isSad || isAngry) && !oval ? Math.PI : isSmug && !oval ? 0.18 : 0;

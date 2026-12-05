@@ -12,6 +12,7 @@
 import { EXTRA_STAGE_CONFIGS, buildExtraStageGeometry } from "./stages-extra.js";
 import { THEMED_STAGE_CONFIGS, buildThemedStageGeometry } from "./stages-themed.js";
 import { decorateStage3D } from "./stage-details.js";
+import { handheldShake, evaluateCameraImpactPunch } from "../camera-effects.js";
 
 export const MOOD_PRESETS = Object.freeze({
   dread: {
@@ -22,7 +23,7 @@ export const MOOD_PRESETS = Object.freeze({
     fog: 0x0d1222,
     fogDensity: 0.042,
     ambient: 0x3b496b,
-    ambientIntensity: 0.85,
+    ambientIntensity: 0.22,
     hemiSky: 0x4b5d8a,
     hemiGround: 0x111522,
     keyColor: 0xc8dcff,
@@ -46,7 +47,7 @@ export const MOOD_PRESETS = Object.freeze({
     fog: 0x162033,
     fogDensity: 0.032,
     ambient: 0x64748b,
-    ambientIntensity: 0.95,
+    ambientIntensity: 0.28,
     hemiSky: 0x7dd3fc,
     hemiGround: 0x1e293b,
     keyColor: 0xe2e8f0,
@@ -68,22 +69,22 @@ export const MOOD_PRESETS = Object.freeze({
     skyMid: "#2c5380",
     skyHorizon: "#89b4d8",
     fog: 0x273f5e,
-    fogDensity: 0.018,
-    ambient: 0xa8c5e5,
-    ambientIntensity: 1.05,
+    fogDensity: 0.02,
+    ambient: 0x6f8fb8,
+    ambientIntensity: 0.3,
     hemiSky: 0xbae6fd,
-    hemiGround: 0x334155,
-    keyColor: 0xfff5e4,
-    keyIntensity: 2.3,
+    hemiGround: 0x243044,
+    keyColor: 0xfff0d6,
+    keyIntensity: 2.65,
     rimColor: 0x7dd3fc,
-    rimIntensity: 1.2,
+    rimIntensity: 1.6,
     accentColor: 0xfbbf24,
-    accentIntensity: 0.85,
+    accentIntensity: 2.2,
     floorColor: 0x33475e,
     wallColor: 0x25354a,
-    exposure: 1.08,
-    gradeTint: "rgba(255, 245, 228, 0.04)",
-    vignetteStrength: 0.18,
+    exposure: 1.03,
+    gradeTint: "rgba(255, 240, 218, 0.05)",
+    vignetteStrength: 0.24,
     vignetteColor: "#0f172a",
   },
   playful: {
@@ -92,22 +93,22 @@ export const MOOD_PRESETS = Object.freeze({
     skyMid: "#5b42a8",
     skyHorizon: "#f9a8d4",
     fog: 0x3a2e72,
-    fogDensity: 0.016,
-    ambient: 0xc4b5fd,
-    ambientIntensity: 1.15,
+    fogDensity: 0.018,
+    ambient: 0x8b7bd4,
+    ambientIntensity: 0.34,
     hemiSky: 0xfde68a,
-    hemiGround: 0x4c1d95,
-    keyColor: 0xfffbeb,
-    keyIntensity: 2.45,
+    hemiGround: 0x3b1775,
+    keyColor: 0xfff6dd,
+    keyIntensity: 2.75,
     rimColor: 0xf472b6,
-    rimIntensity: 1.4,
+    rimIntensity: 1.75,
     accentColor: 0x34d399,
-    accentIntensity: 1.15,
+    accentIntensity: 2.4,
     floorColor: 0x3d326b,
     wallColor: 0x2e2554,
-    exposure: 1.12,
-    gradeTint: "rgba(244, 114, 182, 0.06)",
-    vignetteStrength: 0.16,
+    exposure: 1.05,
+    gradeTint: "rgba(244, 114, 182, 0.07)",
+    vignetteStrength: 0.22,
     vignetteColor: "#1e1b4b",
   },
   warm: {
@@ -116,22 +117,22 @@ export const MOOD_PRESETS = Object.freeze({
     skyMid: "#7c3f58",
     skyHorizon: "#f59e56",
     fog: 0x4a2d36,
-    fogDensity: 0.016,
-    ambient: 0xf4c29f,
-    ambientIntensity: 1.05,
-    hemiSky: 0xffd6a5,
-    hemiGround: 0x3f2720,
-    keyColor: 0xffe4b8,
-    keyIntensity: 2.45,
+    fogDensity: 0.02,
+    ambient: 0xb87e5a,
+    ambientIntensity: 0.28,
+    hemiSky: 0xffcfa0,
+    hemiGround: 0x2c1914,
+    keyColor: 0xffd599,
+    keyIntensity: 2.8,
     rimColor: 0xfb923c,
-    rimIntensity: 1.4,
+    rimIntensity: 1.85,
     accentColor: 0xfbbf24,
-    accentIntensity: 1.15,
+    accentIntensity: 2.8,
     floorColor: 0x4a352a,
     wallColor: 0x3a2820,
-    exposure: 1.1,
-    gradeTint: "rgba(251, 146, 60, 0.08)",
-    vignetteStrength: 0.22,
+    exposure: 1.02,
+    gradeTint: "rgba(245, 130, 48, 0.10)",
+    vignetteStrength: 0.3,
     vignetteColor: "#24130c",
   },
   clinical: {
@@ -140,23 +141,23 @@ export const MOOD_PRESETS = Object.freeze({
     skyMid: "#bfdbfe",
     skyHorizon: "#f0f9ff",
     fog: 0xdbeafe,
-    fogDensity: 0.012,
-    ambient: 0xe2e8f0,
-    ambientIntensity: 1.25,
-    hemiSky: 0xffffff,
-    hemiGround: 0x94a3b8,
-    keyColor: 0xffffff,
-    keyIntensity: 2.35,
+    fogDensity: 0.015,
+    ambient: 0xa7bed6,
+    ambientIntensity: 0.38,
+    hemiSky: 0xf0f9ff,
+    hemiGround: 0x51647d,
+    keyColor: 0xf8fcff,
+    keyIntensity: 2.55,
     rimColor: 0x38bdf8,
-    rimIntensity: 0.95,
+    rimIntensity: 1.35,
     accentColor: 0x0ea5e9,
-    accentIntensity: 0.75,
+    accentIntensity: 1.8,
     floorColor: 0xd1dce8,
     wallColor: 0xe2e8f0,
-    exposure: 1.06,
-    gradeTint: "rgba(219, 234, 254, 0.06)",
-    vignetteStrength: 0.12,
-    vignetteColor: "#334155",
+    exposure: 1.0,
+    gradeTint: "rgba(186, 224, 255, 0.07)",
+    vignetteStrength: 0.18,
+    vignetteColor: "#1e293b",
   },
   tense: {
     bg: 0x161424,
@@ -164,22 +165,22 @@ export const MOOD_PRESETS = Object.freeze({
     skyMid: "#221e38",
     skyHorizon: "#4a334d",
     fog: 0x1a172b,
-    fogDensity: 0.028,
-    ambient: 0x52527a,
-    ambientIntensity: 0.9,
-    hemiSky: 0x6b7280,
-    hemiGround: 0x14121f,
-    keyColor: 0xe2e8f0,
-    keyIntensity: 2.25,
+    fogDensity: 0.03,
+    ambient: 0x3a3b63,
+    ambientIntensity: 0.26,
+    hemiSky: 0x5c688c,
+    hemiGround: 0x120f1e,
+    keyColor: 0xe8eef8,
+    keyIntensity: 2.55,
     rimColor: 0xf59e0b,
-    rimIntensity: 1.55,
-    accentColor: 0xef4444,
-    accentIntensity: 1.05,
+    rimIntensity: 1.9,
+    accentColor: 0xf97316,
+    accentIntensity: 2.4,
     floorColor: 0x221f33,
     wallColor: 0x181626,
-    exposure: 0.98,
-    gradeTint: "rgba(45, 30, 58, 0.11)",
-    vignetteStrength: 0.42,
+    exposure: 0.96,
+    gradeTint: "rgba(32, 22, 52, 0.13)",
+    vignetteStrength: 0.44,
     vignetteColor: "#0b0914",
   },
   horror: {
@@ -189,21 +190,21 @@ export const MOOD_PRESETS = Object.freeze({
     skyHorizon: "#2a1219",
     fog: 0x0c0e17,
     fogDensity: 0.046,
-    ambient: 0x4b5b7a,
-    ambientIntensity: 0.96,
-    hemiSky: 0x64748b,
-    hemiGround: 0x111522,
-    keyColor: 0xe2e8f0,
-    keyIntensity: 2.55,
+    ambient: 0x2f3c56,
+    ambientIntensity: 0.24,
+    hemiSky: 0x4b5c78,
+    hemiGround: 0x0b0e18,
+    keyColor: 0xdbe8f8,
+    keyIntensity: 2.65,
     rimColor: 0xef4444,
-    rimIntensity: 1.9,
+    rimIntensity: 2.15,
     accentColor: 0x22c55e,
-    accentIntensity: 1.0,
+    accentIntensity: 2.0,
     floorColor: 0x1a202c,
     wallColor: 0x151a24,
-    exposure: 1.0,
-    gradeTint: "rgba(30, 14, 26, 0.14)",
-    vignetteStrength: 0.48,
+    exposure: 0.96,
+    gradeTint: "rgba(24, 12, 24, 0.16)",
+    vignetteStrength: 0.5,
     vignetteColor: "#030408",
   },
   urgent: {
@@ -212,22 +213,22 @@ export const MOOD_PRESETS = Object.freeze({
     skyMid: "#3d1c2a",
     skyHorizon: "#991b1b",
     fog: 0x2b1720,
-    fogDensity: 0.024,
-    ambient: 0x8f6b7a,
-    ambientIntensity: 0.98,
-    hemiSky: 0xfca5a5,
-    hemiGround: 0x241319,
-    keyColor: 0xfff1f2,
-    keyIntensity: 2.4,
+    fogDensity: 0.026,
+    ambient: 0x6b4554,
+    ambientIntensity: 0.26,
+    hemiSky: 0xfba78b,
+    hemiGround: 0x1f0f18,
+    keyColor: 0xffe4cc,
+    keyIntensity: 2.75,
     rimColor: 0xf97316,
-    rimIntensity: 1.75,
-    accentColor: 0xef4444,
-    accentIntensity: 1.3,
+    rimIntensity: 2.05,
+    accentColor: 0xf59e0b,
+    accentIntensity: 2.6,
     floorColor: 0x311e26,
     wallColor: 0x26171d,
-    exposure: 1.04,
-    gradeTint: "rgba(185, 28, 28, 0.09)",
-    vignetteStrength: 0.38,
+    exposure: 0.98,
+    gradeTint: "rgba(145, 36, 24, 0.11)",
+    vignetteStrength: 0.4,
     vignetteColor: "#1a080c",
   },
 });
@@ -346,102 +347,128 @@ export const STAGE_CONFIGS = Object.freeze({
 
 export const LIGHTING_PRESETS = Object.freeze({
   "studio-key": {
-    ambientMul: 1.1,
-    keyColor: 0xfff8ed,
-    keyIntensity: 2.45,
-    keyPos: [3.6, 6.6, 5.2],
-    rimColor: 0x93c5fd,
-    rimIntensity: 1.25,
+    ambientMul: 0.95,
+    hemiSky: 0xdbeafe,
+    hemiGround: 0x2b3648,
+    hemiIntensity: 0.42,
+    keyColor: 0xfff3de,
+    keyIntensity: 2.75,
+    keyPos: [4.2, 6.2, 4.4],
+    rimColor: 0x7dd3fc,
+    rimIntensity: 1.65,
     accentColor: 0xfde68a,
-    accentIntensity: 0.85,
+    accentIntensity: 2.2,
   },
   moonlight: {
     skyOverride: { skyTop: "#071024", skyMid: "#142952", skyHorizon: "#2e4d80", fog: 0x132445 },
-    ambientColor: 0x5c78a6,
-    ambientMul: 1.05,
-    keyColor: 0xc8e2ff,
-    keyIntensity: 2.15,
-    keyPos: [-3.2, 6.5, 5.2],
+    ambientColor: 0x3b5682,
+    ambientMul: 0.85,
+    hemiSky: 0x6ba6e8,
+    hemiGround: 0x0c1324,
+    hemiIntensity: 0.4,
+    keyColor: 0xbcdbff,
+    keyIntensity: 2.4,
+    keyPos: [-3.8, 6.2, 4.2],
     rimColor: 0x38bdf8,
-    rimIntensity: 1.55,
-    accentColor: 0x93c5fd,
-    accentIntensity: 1.25,
+    rimIntensity: 1.95,
+    accentColor: 0x60a5fa,
+    accentIntensity: 2.4,
   },
   flicker: {
     skyOverride: { skyTop: "#060811", skyMid: "#141824", skyHorizon: "#26222c", fog: 0x10131e },
-    ambientColor: 0x2c3447,
+    ambientColor: 0x242c3d,
     ambientMul: 0.65,
+    hemiSky: 0x4b5c7a,
+    hemiGround: 0x0a0d14,
+    hemiIntensity: 0.32,
     keyColor: 0xdbeafe,
-    keyIntensity: 2.0,
-    keyPos: [0.8, 5.5, 3.2],
+    keyIntensity: 2.25,
+    keyPos: [1.4, 5.5, 3.0],
     rimColor: 0xef4444,
-    rimIntensity: 1.45,
+    rimIntensity: 1.85,
     accentColor: 0x93c5fd,
-    accentIntensity: 1.2,
+    accentIntensity: 2.2,
     animate: "flicker",
   },
   candle: {
     skyOverride: { skyTop: "#140d0c", skyMid: "#2d1a14", skyHorizon: "#5c2e1c", fog: 0x261510 },
-    ambientColor: 0x4f3020,
+    ambientColor: 0x5c3624,
     ambientMul: 0.8,
-    keyColor: 0xffbe6b,
-    keyIntensity: 2.1,
-    keyPos: [2.0, 3.6, 3.4],
-    rimColor: 0xf97316,
+    hemiSky: 0xffc785,
+    hemiGround: 0x221210,
+    hemiIntensity: 0.42,
+    keyColor: 0xffba6b,
+    keyIntensity: 2.85,
+    keyPos: [3.2, 4.4, 3.2],
+    rimColor: 0x60a5fa,
     rimIntensity: 1.35,
-    accentColor: 0xff9f1c,
-    accentIntensity: 1.45,
+    accentColor: 0xffa43b,
+    accentIntensity: 4.2,
+    accentPos: [0, 2.9, 1.4],
     animate: "candle",
   },
   "neon-rim": {
     skyOverride: { skyTop: "#09071a", skyMid: "#1e1142", skyHorizon: "#4b164c", fog: 0x1a0f33 },
-    ambientColor: 0x3b2d66,
-    ambientMul: 0.85,
-    keyColor: 0x67e8f9,
-    keyIntensity: 2.1,
-    keyPos: [4.0, 5.2, 4.2],
+    ambientColor: 0x302454,
+    ambientMul: 0.8,
+    hemiSky: 0x67e8f9,
+    hemiGround: 0x150c28,
+    hemiIntensity: 0.38,
+    keyColor: 0x8be9fd,
+    keyIntensity: 2.35,
+    keyPos: [4.2, 5.0, 3.8],
     rimColor: 0xf43f5e,
-    rimIntensity: 2.2,
+    rimIntensity: 2.45,
     accentColor: 0xc084fc,
-    accentIntensity: 1.45,
+    accentIntensity: 3.0,
   },
   sunset: {
-    skyOverride: { skyTop: "#1f1d47", skyMid: "#8a4263", skyHorizon: "#fba15b", fog: 0x5c3642 },
-    ambientColor: 0x7c4f4d,
-    ambientMul: 1.05,
-    keyColor: 0xffb36b,
-    keyIntensity: 2.6,
-    keyPos: [-4.8, 3.6, 5.0],
+    skyOverride: { skyTop: "#1c1840", skyMid: "#7d3857", skyHorizon: "#f5934c", fog: 0x562c3e },
+    ambientColor: 0x6e3d42,
+    ambientMul: 0.85,
+    hemiSky: 0xffb878,
+    hemiGround: 0x281426,
+    hemiIntensity: 0.44,
+    keyColor: 0xffa454,
+    keyIntensity: 3.1,
+    keyPos: [-5.2, 3.1, 4.0],
     rimColor: 0xfde047,
-    rimIntensity: 1.5,
-    accentColor: 0xf472b6,
-    accentIntensity: 0.95,
+    rimIntensity: 2.1,
+    rimPos: [3.8, 3.6, -3.4],
+    accentColor: 0xff8a3d,
+    accentIntensity: 3.2,
   },
   overcast: {
-    skyOverride: { skyTop: "#64748b", skyMid: "#94a3b8", skyHorizon: "#e2e8f0", fog: 0x94a3b8 },
-    ambientColor: 0xcbd5e1,
-    ambientMul: 1.35,
+    skyOverride: { skyTop: "#526278", skyMid: "#8294ab", skyHorizon: "#cbd5e1", fog: 0x8294ab },
+    ambientColor: 0x9aaec4,
+    ambientMul: 1.05,
+    hemiSky: 0xe2e8f0,
+    hemiGround: 0x475569,
+    hemiIntensity: 0.52,
     keyColor: 0xf1f5f9,
-    keyIntensity: 1.65,
-    keyPos: [1.5, 8.0, 4.2],
-    rimColor: 0xe2e8f0,
-    rimIntensity: 0.8,
+    keyIntensity: 2.0,
+    keyPos: [2.2, 7.6, 3.8],
+    rimColor: 0xcbd5e1,
+    rimIntensity: 1.05,
     accentColor: 0xe2e8f0,
-    accentIntensity: 0.55,
+    accentIntensity: 1.4,
   },
   "dim-backlit": {
     skyOverride: { skyTop: "#090d14", skyMid: "#131b26", skyHorizon: "#1e293b", fog: 0x111824 },
     fogDensity: 0.034,
     ambientColor: 0x1e293b,
-    ambientMul: 0.35,
+    ambientMul: 0.45,
+    hemiSky: 0x334155,
+    hemiGround: 0x090d14,
+    hemiIntensity: 0.25,
     keyColor: 0x94a3b8,
-    keyIntensity: 0.22,
+    keyIntensity: 0.32,
     keyPos: [2.2, 5.8, 5.0],
     rimColor: 0xfbbf24,
-    rimIntensity: 3.1,
+    rimIntensity: 3.2,
     rimPos: [0, 3.8, -4.5],
     accentColor: 0x7dd3fc,
-    accentIntensity: 1.8,
+    accentIntensity: 2.6,
     accentPos: [0, 2.4, -3.2],
   },
   studio_soft: null,
@@ -475,19 +502,31 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   let vignetteStrength = Number(mood.vignetteStrength ?? 0.2);
   const vignetteColor = mood.vignetteColor || "#0b0f1c";
 
-  if (lightingName === "moonlight" || lightingName === "cold_corridor") {
+  let atmosphereWash = null;
+  if (lightingName === "candle" || lightingName === "warm_desk") {
+    exposure -= 0.01;
+    vignetteStrength += 0.08;
+    atmosphereWash = "linear-gradient(180deg, rgba(255, 178, 84, 0.14) 0%, rgba(255, 148, 56, 0.04) 46%, rgba(28, 12, 8, 0.22) 100%)";
+  } else if (lightingName === "sunset") {
+    exposure -= 0.02;
+    vignetteStrength += 0.08;
+    atmosphereWash = "linear-gradient(180deg, rgba(255, 134, 62, 0.16) 0%, rgba(188, 64, 96, 0.07) 48%, rgba(24, 10, 26, 0.24) 100%)";
+  } else if (lightingName === "moonlight" || lightingName === "cold_corridor") {
     exposure -= 0.03;
     vignetteStrength += 0.06;
-  } else if (lightingName === "candle" || lightingName === "warm_desk") {
-    exposure += 0.02;
-    vignetteStrength += 0.04;
+    atmosphereWash = "linear-gradient(180deg, rgba(56, 128, 224, 0.14) 0%, rgba(16, 36, 74, 0.06) 55%, rgba(6, 10, 22, 0.24) 100%)";
   } else if (lightingName === "flicker") {
     vignetteStrength += 0.06;
+    atmosphereWash = "linear-gradient(180deg, rgba(24, 34, 58, 0.14) 0%, rgba(0, 0, 0, 0) 50%, rgba(6, 8, 16, 0.26) 100%)";
   } else if (lightingName === "neon-rim" || lightingName === "noir_rim") {
     vignetteStrength += 0.08;
+    atmosphereWash = "linear-gradient(180deg, rgba(46, 20, 88, 0.14) 0%, rgba(14, 18, 42, 0.06) 52%, rgba(8, 6, 18, 0.24) 100%)";
   } else if (lightingName === "dim-backlit") {
     exposure -= 0.05;
     vignetteStrength += 0.1;
+    atmosphereWash = "linear-gradient(180deg, rgba(12, 18, 30, 0.18) 0%, rgba(0, 0, 0, 0) 50%, rgba(4, 6, 12, 0.3) 100%)";
+  } else {
+    atmosphereWash = "linear-gradient(180deg, rgba(255, 244, 228, 0.06) 0%, rgba(0, 0, 0, 0) 52%, rgba(12, 16, 28, 0.16) 100%)";
   }
 
   if (fx.includes("vignette-pulse") || fx.includes("vignette")) {
@@ -497,7 +536,7 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   exposure = Math.max(0.9, Math.min(1.16, +exposure.toFixed(3)));
   vignetteStrength = Math.max(0.08, Math.min(0.68, +vignetteStrength.toFixed(3)));
 
-  return { exposure, gradeTint, vignetteStrength, vignetteColor };
+  return { exposure, gradeTint, vignetteStrength, vignetteColor, atmosphereWash };
 }
 
 const skyTexCache = new Map();
@@ -712,10 +751,10 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     rightWall.position.set(4.8, 3.8, 0);
     stageGroup.add(floor, backWall, dado, boardFrame, board, clockFace, teacherDesk, leftWall, rightWall);
   } else if (name === "cafe_shop") {
-    const floorMatCafe = new THREE.MeshStandardMaterial({ color: 0x8d6748, roughness: 0.65 });
-    const wallMatCafe = new THREE.MeshStandardMaterial({ color: 0xf5ebe0, roughness: 0.82 });
+    const floorMatCafe = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.58 });
+    const wallMatCafe = new THREE.MeshStandardMaterial({ color: 0xe3cfb8, roughness: 0.86 });
     const accentStripe = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.68 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.6 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c391e, roughness: 0.62 });
     const darkTopMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.2 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.75 });
     const cupMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
@@ -892,6 +931,27 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
 
   decorateStage3D(THREE, stageGroup, name);
 
+  // Practical scene-specific point lights so key stages have rich local pools of light
+  const addPractical = (color, intensity, distance, x, y, z, decay = 1.5) => {
+    const pl = new THREE.PointLight(color, intensity, distance, decay);
+    pl.position.set(x, y, z);
+    pl.name = `practical-light-${name}`;
+    stageGroup.add(pl);
+  };
+  if (name === "cafe_shop") {
+    addPractical(0xffb85c, 4.0, 7.5, 0, 2.52, -1.4);
+  } else if (name === "detective_office" || name === "office") {
+    addPractical(0xffc272, 3.6, 6.5, 0.45, 1.58, -1.45);
+  } else if (name === "alley") {
+    addPractical(0xc084fc, 3.2, 6.5, 2.1, 2.45, -1.8);
+    addPractical(0x38bdf8, 2.2, 6.0, -2.0, 2.6, -2.4);
+  } else if (name === "mor_lam_stage") {
+    addPractical(0xf43f5e, 4.2, 9.0, -2.2, 3.2, -1.2);
+    addPractical(0x38bdf8, 4.2, 9.0, 2.2, 3.2, -1.2);
+  } else if (name === "haunted_corridor") {
+    addPractical(0x38bdf8, 1.8, 6.0, 0, 2.9, -2.6);
+  }
+
   stageGroup.traverse((obj) => {
     if (obj.isMesh) obj.receiveShadow = true;
   });
@@ -919,25 +979,26 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   rigGroup.add(skyDome);
 
   const ambient = new THREE.AmbientLight(mood.ambient, mood.ambientIntensity);
-  const hemi = new THREE.HemisphereLight(mood.hemiSky, mood.hemiGround, 0.65);
+  const hemi = new THREE.HemisphereLight(mood.hemiSky, mood.hemiGround, 0.44);
 
   const keyLight = new THREE.DirectionalLight(mood.keyColor, mood.keyIntensity);
-  keyLight.position.set(3.5, 6.5, 5.0);
+  keyLight.position.set(3.8, 6.2, 4.4);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.camera.near = 0.5;
-  keyLight.shadow.camera.far = 26;
-  keyLight.shadow.camera.left = -6.5;
-  keyLight.shadow.camera.right = 6.5;
-  keyLight.shadow.camera.top = 6.5;
-  keyLight.shadow.camera.bottom = -6.5;
+  keyLight.shadow.camera.far = 24;
+  keyLight.shadow.camera.left = -5.0;
+  keyLight.shadow.camera.right = 5.0;
+  keyLight.shadow.camera.top = 5.0;
+  keyLight.shadow.camera.bottom = -5.0;
 
   const rimLight = new THREE.DirectionalLight(mood.rimColor, mood.rimIntensity);
-  rimLight.position.set(-4.0, 4.4, -3.5);
+  rimLight.position.set(-3.8, 4.0, -3.4);
 
-  const accentLight = new THREE.PointLight(mood.accentColor, mood.accentIntensity, 16);
-  accentLight.position.set(0, 3.0, 2.8);
+  const accentLight = new THREE.PointLight(mood.accentColor, mood.accentIntensity, 14, 1.3);
+  accentLight.position.set(0, 2.9, 2.2);
 
   // Deterministic multi-layer particle pools for simultaneous decoupled effects (up to 3 layers)
   const particleCount = 60;
@@ -1164,8 +1225,9 @@ export function updateAtmosphere(rig, opts = {}) {
     scene.fog.density = baseFogDensity * fogScale;
   }
 
-  hemi.color.setHex(mood.hemiSky);
-  hemi.groundColor.setHex(mood.hemiGround);
+  hemi.color.setHex(preset?.hemiSky ?? mood.hemiSky);
+  hemi.groundColor.setHex(preset?.hemiGround ?? mood.hemiGround);
+  hemi.intensity = preset?.hemiIntensity ?? 0.44;
 
   if (!preset) {
     ambient.color.setHex(mood.ambient);
@@ -1306,10 +1368,20 @@ export function updateStageLighting(stageInfo, lightingName, t = 0) {
   }
 }
 
+const HANDHELD_RAIL_AMPLITUDES = new Map([
+  ["close-up", 0.004],
+  ["close-left", 0.004],
+  ["close-right", 0.004],
+  ["over-shoulder-left", 0.005],
+  ["over-shoulder-right", 0.005],
+  ["slow-push", 0.002],
+]);
+
 /**
- * Compute deterministic camera position & target along safe 9:16 rails.
+ * Compute deterministic camera position & target along safe 9:16 rails,
+ * with optional dynamic impact punch/shake for `sword_clash` & `cast_spell` (0.40..0.72).
  */
-export function evaluateCameraRail(cameraType = "slow-push", railConfig, progress = 0, t = 0) {
+export function evaluateCameraRail(cameraType = "slow-push", railConfig, progress = 0, t = 0, opts = {}) {
   const p = Math.max(0, Math.min(1, progress));
   const ease = p * p * (3 - 2 * p);
   const [bx, by, bz] = railConfig.basePos;
@@ -1321,6 +1393,19 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
   const targetX = tx;
   const targetY = ty;
   const targetZ = tz;
+  const [shakeX, shakeY] = handheldShake(t, HANDHELD_RAIL_AMPLITUDES.get(cameraType) ?? 0);
+  const punch = evaluateCameraImpactPunch(opts?.impactActions, t);
+
+  const finalize = (position, target) => {
+    if (!punch.active) return { position, target };
+    const px = punch.x * 0.068;
+    const py = punch.y * 0.05;
+    const pz = -punch.zoom * 0.14;
+    return {
+      position: [position[0] + px, position[1] + py, position[2] + pz],
+      target: [target[0] + px * 0.35, target[1] + py * 0.35, target[2]],
+    };
+  };
 
   switch (cameraType) {
     case "pull-back":
@@ -1346,80 +1431,80 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
       x = bx - 4.2 + ease * 8.4;
       y = by + 3.1 - ease * 1.15 + Math.sin(t * 2.2) * 0.08;
       z = bz + 2.8 - ease * 5.2;
-      return {
-        position: [x, y, z],
-        target: [tx + (ease - 0.5) * 1.6, ty + 0.75, tz - 2.6],
-      };
+      return finalize(
+        [x, y, z],
+        [tx + (ease - 0.5) * 1.6, ty + 0.75, tz - 2.6]
+      );
     }
     case "city-pan-in": {
       // Elevated establishing glide descending smoothly into city/welcome sign
       x = bx - 1.6 + ease * 1.6;
       y = by + 2.6 - ease * 2.15;
       z = bz + 4.4 - ease * 4.8;
-      return {
-        position: [x, y, z],
-        target: [tx, ty + 0.55 * (1 - ease), tz - 1.2 * (1 - ease)],
-      };
+      return finalize(
+        [x, y, z],
+        [tx, ty + 0.55 * (1 - ease), tz - 1.2 * (1 - ease)]
+      );
     }
     case "wide-establish": {
       // Wide establishing shot showing lived-in place + furniture + full cast
       x = bx + (ease - 0.5) * 0.45;
       y = by + 0.42;
       z = bz + (railConfig.widePullback ?? 1.95) - ease * 0.35;
-      return {
-        position: [x, y, z],
-        target: [tx, ty + 0.25, tz - 0.8],
-      };
+      return finalize(
+        [x, y, z],
+        [tx, ty + 0.25, tz - 0.8]
+      );
     }
     case "close-up": {
-      // Centered close-up on single actor's face & upper-body acting
+      // Centered close-up framing upper-body/face above the bottom subtitle lane
       x = bx + (ease - 0.5) * 0.08;
-      y = by + 0.08;
-      z = bz - 2.05 - ease * 0.22;
-      return {
-        position: [x, y, z],
-        target: [tx, 1.24, 0.52],
-      };
+      y = by + 0.04;
+      z = bz - 2.28 - ease * 0.22;
+      return finalize(
+        [x + shakeX, y + shakeY, z],
+        [tx, 1.06, 0.52]
+      );
     }
     case "close-left": {
-      // Tight close-up on left actor's face & emotional reaction / reveal
+      // Tight close-up on left actor's face & upper body above subtitle lane
       x = -0.58 + ease * 0.06;
-      y = by + 0.08;
-      z = bz - 2.25 - ease * 0.28;
-      return {
-        position: [x, y, z],
-        target: [-0.56, 1.28, 0.48],
-      };
+      y = by + 0.04;
+      z = bz - 2.42 - ease * 0.25;
+      return finalize(
+        [x + shakeX, y + shakeY, z],
+        [-0.56, 1.08, 0.48]
+      );
     }
     case "close-right": {
-      // Tight close-up on right actor's face & emotional reaction / reveal
+      // Tight close-up on right actor's face & upper body above subtitle lane
       x = 0.56 - ease * 0.06;
-      y = by + 0.08;
-      z = bz - 2.15 - ease * 0.28;
-      return {
-        position: [x, y, z],
-        target: [0.54, 1.28, 0.72],
-      };
+      y = by + 0.04;
+      z = bz - 2.35 - ease * 0.25;
+      return finalize(
+        [x + shakeX, y + shakeY, z],
+        [0.54, 1.08, 0.72]
+      );
     }
     case "over-shoulder-left": {
       // Angled 3/4 depth shot from left looking across toward right actor
       x = -1.55 + ease * 0.22;
       y = by + 0.16;
       z = bz - 0.55 - ease * 0.3;
-      return {
-        position: [x, y, z],
-        target: [0.32, 1.18, 0.52],
-      };
+      return finalize(
+        [x + shakeX, y + shakeY, z],
+        [0.32, 1.18, 0.52]
+      );
     }
     case "over-shoulder-right": {
       // Angled 3/4 depth shot from right looking across toward left actor
       x = 1.55 - ease * 0.22;
       y = by + 0.16;
       z = bz - 0.55 - ease * 0.3;
-      return {
-        position: [x, y, z],
-        target: [-0.32, 1.18, 0.52],
-      };
+      return finalize(
+        [x + shakeX, y + shakeY, z],
+        [-0.32, 1.18, 0.52]
+      );
     }
     case "static":
       break;
@@ -1430,8 +1515,8 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
       break;
   }
 
-  return {
-    position: [x, y, z],
-    target: [targetX, targetY, targetZ],
-  };
+  return finalize(
+    [x + shakeX, y + shakeY, z],
+    [targetX, targetY, targetZ]
+  );
 }

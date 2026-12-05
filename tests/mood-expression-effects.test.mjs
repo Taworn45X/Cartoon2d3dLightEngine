@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateStoryboard } from "../core/qa/validate.mjs";
-import { MOOD_PRESETS, getMoodPostGrade } from "../styles/3d-diorama/stages.js";
+import { getForegroundEdge } from "../styles/camera-effects.js";
+import { MOOD_PRESETS, evaluateCameraRail, getMoodPostGrade } from "../styles/3d-diorama/stages.js";
 
 function makeMinimalStoryboard(style, overrides = {}) {
   return {
@@ -52,6 +53,65 @@ for (const style of ["3d-diorama", "2d-sketch", "2d-atmos"]) {
     assert.equal(res.ok, false);
     assert.ok(res.errors.some((e) => e.includes(".expression:") && e.includes("smug")));
   });
+
+  test(`${style}: validator accepts new poses, handItems, and actions (with and without target)`, () => {
+    const newPoses = ["zombie_walk", "sneak"];
+    const newHandItems = ["thai_sword", "wooden_staff"];
+    const newActions = ["drop_spill", "throw_at", "sword_clash", "cast_spell", "zombie_walk", "sneak"];
+
+    for (const pose of newPoses) {
+      const sb = makeMinimalStoryboard(style, {
+        shot: {
+          actors: [{ cast: "hero", pose, action: pose, at: "center" }],
+        },
+      });
+      const res = validateStoryboard(sb);
+      assert.equal(res.ok, true, `Expected valid pose "${pose}" for ${style}, got: ${res.errors.join("; ")}`);
+    }
+
+    for (const hold of newHandItems) {
+      const sb = makeMinimalStoryboard(style, {
+        shot: {
+          actors: [{ cast: "hero", pose: "idle", hold, at: "center" }],
+        },
+      });
+      const res = validateStoryboard(sb);
+      assert.equal(res.ok, true, `Expected valid handItem "${hold}" for ${style}, got: ${res.errors.join("; ")}`);
+    }
+
+    for (const action of newActions) {
+      const sbWithoutTarget = makeMinimalStoryboard(style, {
+        shot: {
+          actors: [{ cast: "hero", pose: "idle", action, at: "center" }],
+        },
+      });
+      const resNoTarget = validateStoryboard(sbWithoutTarget);
+      assert.equal(resNoTarget.ok, true, `Expected valid action "${action}" without target for ${style}, got: ${resNoTarget.errors.join("; ")}`);
+
+      const sbWithTarget = makeMinimalStoryboard(style, {
+        root: {
+          cast: {
+            hero: { character: "char_ton" },
+            rival: { character: "char_ton" },
+          },
+        },
+        shot: {
+          actors: [
+            {
+              cast: "hero",
+              pose: "idle",
+              hold: "thai_sword",
+              at: "left",
+              sequence: [{ action, target: "rival", start: 0, end: 1 }],
+            },
+            { cast: "rival", pose: "idle", at: "right" },
+          ],
+        },
+      });
+      const resTarget = validateStoryboard(sbWithTarget);
+      assert.equal(resTarget.ok, true, `Expected valid action "${action}" with actor target for ${style}, got: ${resTarget.errors.join("; ")}`);
+    }
+  });
 }
 
 test("3d-diorama MOOD_PRESETS and getMoodPostGrade cover all moods with luma-safe bounds", () => {
@@ -63,4 +123,31 @@ test("3d-diorama MOOD_PRESETS and getMoodPostGrade cover all moods with luma-saf
     assert.ok(grade.vignetteStrength >= 0.08 && grade.vignetteStrength <= 0.68, `Unsafe vignette ${grade.vignetteStrength} for ${mood}`);
     assert.ok(typeof grade.gradeTint === "string" && grade.gradeTint.startsWith("rgba("));
   }
+});
+
+test("storytelling rails add repeatable micro shake while static stays locked", () => {
+  const rail = { basePos: [0, 1.55, 7], baseTarget: [0, 1, 0] };
+  for (const name of ["slow-push", "close-up", "close-left", "close-right", "over-shoulder-left", "over-shoulder-right"]) {
+    const first = evaluateCameraRail(name, rail, 0.4, 0);
+    const second = evaluateCameraRail(name, rail, 0.4, 0.6);
+    const delta = Math.hypot(...first.position.map((value, i) => value - second.position[i]));
+    assert.ok(delta > 0 && delta < 0.01, name);
+    assert.deepEqual(first.target, second.target);
+    assert.deepEqual(second, evaluateCameraRail(name, rail, 0.4, 0.6));
+  }
+  assert.deepEqual(evaluateCameraRail("static", rail, 0.2, 0), evaluateCameraRail("static", rail, 0.7, 1.2));
+});
+
+test("close-up foreground edge clears the caption lane and fades near actors", () => {
+  const center = { x: 350, y: 720, w: 270, h: 470 };
+  const edge = getForegroundEdge("left", [center], 1080, 1920);
+  assert.equal(edge.x, 0);
+  assert.ok(edge.y + edge.h < 1210);
+  assert.equal(edge.opacity, 1);
+
+  const near = getForegroundEdge("left", [{ ...center, x: 178 }], 1080, 1920);
+  assert.ok(near.opacity > 0 && near.opacity < 1);
+  assert.equal(getForegroundEdge("left", [{ ...center, x: 120 }], 1080, 1920), null);
+  const right = getForegroundEdge("right", [center], 1080, 1920);
+  assert.equal(right.x + right.w, 1080);
 });

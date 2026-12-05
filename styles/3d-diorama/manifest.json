@@ -149,7 +149,13 @@
     "hide_behind",
     "punch_flurry",
     "mor_lam_dance",
-    "fon_dance"
+    "fon_dance",
+    "zombie_walk",
+    "sneak",
+    "knockback",
+    "fall_down",
+    "ride_moto",
+    "drive_car"
   ],
   "expressions": [
     "neutral",
@@ -172,6 +178,7 @@
   ],
   "actions": [
     "walk",
+    "run",
     "walk_in",
     "approach_walk",
     "approach_run",
@@ -188,7 +195,17 @@
     "mor_lam_dance",
     "fon_dance",
     "shocked",
-    "scared"
+    "scared",
+    "drop_spill",
+    "throw_at",
+    "sword_clash",
+    "cast_spell",
+    "zombie_walk",
+    "sneak",
+    "knockback",
+    "fall_down",
+    "ride_moto",
+    "drive_car"
   ],
   "handItems": [
     "magnifier",
@@ -203,7 +220,9 @@
     "key",
     "bottle_beer",
     "bottle_liquor",
-    "microphone"
+    "microphone",
+    "thai_sword",
+    "wooden_staff"
   ],
   "effects": [
     "warm-dust",

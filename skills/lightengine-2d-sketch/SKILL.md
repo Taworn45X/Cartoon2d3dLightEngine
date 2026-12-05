@@ -8,7 +8,8 @@ description: Use when building 2D cel-shaded cartoon or hand-drawn explainer sho
 Unified 9:16 HTML5 Canvas 2D Cel-Shaded Cartoon & Explainer Engine sharing the full Asset Catalog (`cast`/`actors[]`, 14+ career outfits, 37+ scenes, actions, hand items) with 6fps hand-drawn wobble, paper grain, comic title `chips[]`, and big green count-up `counter` numbers (`atWord` word-sync). Follow `lightengine-core` for `init -> validate -> make`.
 
 ## Key Features (`styles/2d-sketch/manifest.json`)
-- **Shared Catalog (`cast` + `shots[].actors[]`)**: Reuse the exact same characters (`char_mint@1.0.0`, `char_ton@1.0.0`, etc.), outfits (`outfit_barista@1.0.0`, `outfit_detective_coat@1.0.0`, etc.), `pose`, `action`, and `hold` items as `3d-diorama`.
+- **Shared Catalog (`cast` + `shots[].actors[]`)**: Reuse the exact same characters (`char_mint@1.0.0`, `char_ton@1.0.0`, `char_ploy@1.0.0`), outfits, `expression` (`neutral`, `happy`, `sad`, `angry`, `surprised`, `scared`, `curious`, `serious`, `smug`, `tired`), `pose`, `action`, and `hold` items (`thai_sword`, `wooden_staff`, `coffee_cup`, `frying_pan`, etc.) as `3d-diorama`.
+- **Combat, VFX & Vehicles**: Supports `drop_spill`, `throw_at`, `sword_clash` (with camera impact punch), `cast_spell` (Thai Yant circle + beam + camera punch), `knockback` / `fall_down`, `zombie_walk`, `sneak`, and `ride_moto` / `drive_car` synced with `dek_waen_moto`, `civic_car`, `racing_pickup`, plus real voice lip-sync (`timing.speechEnvelope`) and multi-effects (`embers`, `speed-lines`, `spotlight`, `vignette-pulse`, `rain`, `confetti`, etc.).
 - **Explainer Overlays**:
   - `shots[].chips`: Array of `{ "text": "กาแฟวันละ [65 บาท]", "atWord": "กาแฟ", "small": false }` — comic shadow card with red left accent ribbon in the safe top lane.
   - `shots[].counter`: `{ "from": 0, "to": 23725, "prefix": "฿", "suffix": " / ปี", "atProgress": 0.2, "dur": 1.4, "y": 530 }` — animated green count-up number.

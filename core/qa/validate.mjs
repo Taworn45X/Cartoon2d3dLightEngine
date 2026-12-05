@@ -23,7 +23,7 @@ const VALID_MUSIC_MOODS = ["dread", "hollow", "calm", "playful", "none"];
 const VALID_PROP_AT = ["center", "left", "right", "top", "bottom"];
 const VALID_LAYERS = ["background", "midground", "foreground"];
 const VALID_FACING = Object.keys(FACING_RADIANS);
-const VALID_HAIR_STYLES = ["short", "bob", "long", "ponytail", "bun", "spiky", "bald"];
+const VALID_HAIR_STYLES = ["short", "bob", "long", "ponytail", "bun", "spiky", "bald", "wolf_cut", "curtain", "messy_curl", "twin_tails"];
 const VALID_ACCESSORY_TYPES = [
   "glasses",
   "cap",
@@ -42,6 +42,7 @@ const VALID_LOOK_AT = ["left", "right", "camera"];
 const VALID_ENTER_FROM = ["left", "right"];
 const VALID_SEAT_SLOTS = ["left", "center", "right"];
 const SEATABLE_TYPES = new Set(["chair", "sofa", "bench", "bed", "hospital_bed"]);
+const VEHICLE_TYPES = new Set(["dek_waen_moto", "civic_car", "racing_pickup", "car"]);
 const DOOR_TYPES = new Set(["interactive_door", "doorframe"]);
 // A roughly six-second shot at the default Thai narration rate has room for ~85 characters.
 const LONG_NARRATION_CHARS = 85;
@@ -52,12 +53,49 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const isVec2 = (v) => Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]);
 const isVec3 = (v) => Array.isArray(v) && v.length === 3 && isNum(v[0]) && isNum(v[1]) && isNum(v[2]);
 
+function editDistance(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+export function findClosestEnum(val, allowed) {
+  if (!val || !Array.isArray(allowed) || allowed.length === 0) return null;
+  const v = String(val).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!v) return null;
+  const exact = allowed.find((a) => a.toLowerCase() === v || a.toLowerCase().replace(/[\s-]+/g, "_") === v);
+  if (exact) return exact;
+  const sub = allowed.find((a) => {
+    const al = a.toLowerCase().replace(/[\s-]+/g, "_");
+    return al.includes(v) || v.includes(al);
+  });
+  if (sub) return sub;
+  let best = null;
+  let bestDist = Infinity;
+  for (const a of allowed) {
+    const al = a.toLowerCase().replace(/[\s-]+/g, "_");
+    const d = editDistance(v, al);
+    if (d < bestDist) {
+      bestDist = d;
+      best = a;
+    }
+  }
+  const threshold = Math.max(2, Math.floor(Math.max(v.length, (best || "").length) * 0.4));
+  return bestDist <= threshold ? best : null;
+}
+
 function closestMatch(val, allowed) {
-  if (!val || !Array.isArray(allowed) || allowed.length === 0) return "";
-  const v = String(val).toLowerCase();
-  const sub = allowed.find((a) => a.toLowerCase().includes(v) || v.includes(a.toLowerCase()));
-  if (sub) return ` Did you mean "${sub}"?`;
-  return "";
+  const hit = findClosestEnum(val, allowed);
+  return hit ? ` Did you mean "${hit}"?` : "";
 }
 
 /**
@@ -215,8 +253,12 @@ export function validateStoryboard(input, options = {}) {
           errors.push(`${cp}: must be an object with non-empty "character" id.`);
           continue;
         }
-        if (def.hair !== undefined && (!isObj(def.hair) || (def.hair.style && !VALID_HAIR_STYLES.includes(def.hair.style)))) {
-          errors.push(`${cp}.hair: invalid hair style. Allowed: ${VALID_HAIR_STYLES.join(", ")}`);
+        if (def.hair !== undefined) {
+          if (!isObj(def.hair) || (def.hair.style && !VALID_HAIR_STYLES.includes(def.hair.style))) {
+            errors.push(`${cp}.hair: invalid hair style. Allowed: ${VALID_HAIR_STYLES.join(", ")}`);
+          } else if (def.hair.glb !== undefined && !isStr(def.hair.glb)) {
+            errors.push(`${cp}.hair.glb: must be a non-empty path or URL string.`);
+          }
         }
         if (def.accessories !== undefined) {
           if (!Array.isArray(def.accessories)) {
@@ -381,6 +423,18 @@ export function validateStoryboard(input, options = {}) {
             if (actor.pose !== undefined && manifest && Array.isArray(manifest.poses) && !manifest.poses.includes(actor.pose)) {
               errors.push(`${ap}.pose: "${actor.pose}" is not valid.${closestMatch(actor.pose, manifest.poses)} Allowed: ${manifest.poses.join(", ")}`);
             }
+            if ((actor.pose === "running" || actor.pose === "walking") &&
+                !["walk", "run", "walk_in", "approach_walk", "approach_run", "zombie_walk", "sneak"].includes(actor.action) &&
+                !["pan-left", "pan-right"].includes(shot.camera)) {
+              warnings.push(`${ap}.pose: "${actor.pose}" without locomotion action (walk/run/walk_in/approach_*) or pan camera animates in place.`);
+            }
+            if (actor.pose === "sitting" && actor.action !== "sit_talk" && !actor.seatOn) {
+              const hasSeatProp = Array.isArray(shot.props) && shot.props.some((pr) =>
+                ["chair", "sofa", "bench", "bed", "hospital_bed", "school_desk"].includes(pr?.type));
+              if (!hasSeatProp) {
+                warnings.push(`${ap}.pose: "sitting" without seatOn or seat prop may float in mid-air.`);
+              }
+            }
             if (actor.expression !== undefined) {
               const VALID_EXPRESSIONS = manifest?.expressions || ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"];
               if (!VALID_EXPRESSIONS.includes(actor.expression)) {
@@ -389,6 +443,13 @@ export function validateStoryboard(input, options = {}) {
             }
             if (actor.action !== undefined && manifest && Array.isArray(manifest.actions) && !manifest.actions.includes(actor.action)) {
               errors.push(`${ap}.action: "${actor.action}" is not valid.${closestMatch(actor.action, manifest.actions)} Allowed: ${manifest.actions.join(", ")}`);
+            }
+            if (actor.hair !== undefined) {
+              if (!isObj(actor.hair) || (actor.hair.style && !VALID_HAIR_STYLES.includes(actor.hair.style))) {
+                errors.push(`${ap}.hair: invalid hair style. Allowed: ${VALID_HAIR_STYLES.join(", ")}`);
+              } else if (actor.hair.glb !== undefined && !isStr(actor.hair.glb)) {
+                errors.push(`${ap}.hair.glb: must be a non-empty path or URL string.`);
+              }
             }
             if (actor.hold !== undefined && manifest && Array.isArray(manifest.handItems) && !manifest.handItems.includes(actor.hold)) {
               errors.push(`${ap}.hold: "${actor.hold}" is not valid.${closestMatch(actor.hold, manifest.handItems)} Allowed: ${manifest.handItems.join(", ")}`);
@@ -671,11 +732,23 @@ export function validateStoryboard(input, options = {}) {
         const seatTarget = step.seatOn || (act === "sit_talk" ? step.target : undefined);
         if (act === "sit_talk" && !isStr(seatTarget)) {
           errors.push(`${ctxTag} [${sp}.seatOn]: sit_talk requires a seatable furniture prop via "seatOn" (or "target").`);
-        } else if (seatTarget !== undefined) {
+        } else if (seatTarget !== undefined && act !== "ride_moto" && act !== "drive_car") {
           if (!shotPropTypes.has(seatTarget)) {
             errors.push(`${ctxTag} [${sp}.seatOn]: furniture prop "${seatTarget}" does not exist in ${p}.props.`);
           } else if (!SEATABLE_TYPES.has(shotPropTypes.get(seatTarget))) {
             errors.push(`${ctxTag} [${sp}.seatOn]: prop "${seatTarget}" has type "${shotPropTypes.get(seatTarget)}", which is not seatable (${[...SEATABLE_TYPES].join(", ")}).`);
+          }
+        }
+        if (act === "ride_moto" || act === "drive_car") {
+          const vehTarget = step.target || step.seatOn;
+          if (vehTarget !== undefined) {
+            if (!isStr(vehTarget)) {
+              errors.push(`${ctxTag} [${sp}.target]: vehicle target must be a non-empty prop id.`);
+            } else if (!shotPropTypes.has(vehTarget)) {
+              errors.push(`${ctxTag} [${sp}.target]: vehicle prop "${vehTarget}" does not exist in ${p}.props.`);
+            } else if (!VEHICLE_TYPES.has(shotPropTypes.get(vehTarget))) {
+              errors.push(`${ctxTag} [${sp}.target]: prop "${vehTarget}" has type "${shotPropTypes.get(vehTarget)}", expected a vehicle (${[...VEHICLE_TYPES].join(", ")}).`);
+            }
           }
         }
         if (act === "walk") {
@@ -690,6 +763,13 @@ export function validateStoryboard(input, options = {}) {
             errors.push(`${ctxTag} [${sp}.target]: look_at in sequence requires a "target" (actor, prop, or item).`);
           } else if (step.target !== undefined && !shotActorIds.has(step.target) && !shotPropTypes.has(step.target) && !shotItemIds.has(step.target)) {
             errors.push(`${ctxTag} [${sp}.target]: look_at target "${step.target}" does not exist in ${p} (actors, props, or items).`);
+          }
+        }
+        if (["drop_spill", "throw_at", "sword_clash", "cast_spell", "knockback", "fall_down"].includes(act) && step.target !== undefined) {
+          if (!isStr(step.target)) {
+            errors.push(`${ctxTag} [${sp}.target]: target must be a non-empty string.`);
+          } else if (!shotActorIds.has(step.target) && !shotPropTypes.has(step.target) && !shotItemIds.has(step.target)) {
+            errors.push(`${ctxTag} [${sp}.target]: target "${step.target}" does not exist in ${p} (actors, props, or items).`);
           }
         }
       };
@@ -773,4 +853,225 @@ export function validateStoryboard(input, options = {}) {
     manifest,
     elapsedMs: +(performance.now() - t0).toFixed(2),
   };
+}
+
+/**
+ * Auto-sanitize common low/mid-tier model mistakes in a storyboard object:
+ * - fills missing meta / voice defaults
+ * - snaps typo'd enums (style, mood, scene, camera, lighting, pose, action, expression, hold, effects, hair.style, prop.type)
+ * - fills missing or duplicate shot ids & keys
+ * - spreads overlapping actors sharing the same `at` slot across left/center/right
+ * - normalizes out-of-range pauses and actionStart/actionEnd windows
+ *
+ * Returns a deep-cloned fixed storyboard + human-readable `fixes[]` log.
+ */
+export function sanitizeStoryboard(input, options = {}) {
+  const engineRoot = options.engineRoot || ENGINE_ROOT;
+  const raw = typeof input === "string" ? JSON.parse(fs.readFileSync(input, "utf8")) : input;
+  const sb = structuredClone(isObj(raw) ? raw : {});
+  const fixes = [];
+
+  const snapField = (obj, field, allowed, label, fallback = null) => {
+    if (!Array.isArray(allowed) || allowed.length === 0) return;
+    const cur = obj[field];
+    if (cur === undefined) return;
+    if (typeof cur === "string" && allowed.includes(cur)) return;
+    const hit = typeof cur === "string" ? findClosestEnum(cur, allowed) : null;
+    const next = hit || fallback;
+    if (next && next !== cur) {
+      fixes.push(`${label}: "${cur}" -> "${next}"`);
+      obj[field] = next;
+    }
+  };
+
+  if (!isObj(sb.meta)) {
+    sb.meta = { title: "Untitled Story", fps: 30, width: 1080, height: 1920 };
+    fixes.push("meta: created default 1080x1920 @ 30fps");
+  } else {
+    if (!isStr(sb.meta.title)) { sb.meta.title = "Untitled Story"; fixes.push('meta.title: set default "Untitled Story"'); }
+    if (!Number.isInteger(sb.meta.fps) || sb.meta.fps < 1 || sb.meta.fps > 120) { sb.meta.fps = 30; fixes.push("meta.fps: set 30"); }
+    if (!Number.isInteger(sb.meta.width) || sb.meta.width < 120) { sb.meta.width = 1080; fixes.push("meta.width: set 1080"); }
+    if (!Number.isInteger(sb.meta.height) || sb.meta.height < 120) { sb.meta.height = 1920; fixes.push("meta.height: set 1920"); }
+  }
+
+  if (!VALID_STYLES.includes(sb.style)) {
+    const rawStyle = String(sb.style || "").toLowerCase();
+    const mapped = rawStyle.includes("3d") || rawStyle.includes("diorama")
+      ? "3d-diorama"
+      : rawStyle.includes("atmos") || rawStyle.includes("horror")
+        ? "2d-atmos"
+        : findClosestEnum(sb.style, VALID_STYLES) || "3d-diorama";
+    fixes.push(`style: "${sb.style}" -> "${mapped}"`);
+    sb.style = mapped;
+  }
+
+  let manifest = null;
+  try {
+    manifest = loadStyleManifest(sb.style, engineRoot);
+  } catch {
+    manifest = null;
+  }
+
+  if (manifest) {
+    if (!isStr(sb.mood) || !manifest.moods.includes(sb.mood)) {
+      const nextMood = findClosestEnum(sb.mood, manifest.moods) || manifest.moods[0];
+      fixes.push(`mood: "${sb.mood}" -> "${nextMood}"`);
+      sb.mood = nextMood;
+    }
+  }
+
+  if (!isObj(sb.voice)) {
+    sb.voice = { provider: "edge", id: "th-TH-NiwatNeural" };
+    fixes.push("voice: created default Thai Edge TTS voice");
+  } else {
+    if (!VALID_PROVIDERS.includes(sb.voice.provider)) {
+      fixes.push(`voice.provider: "${sb.voice.provider}" -> "edge"`);
+      sb.voice.provider = "edge";
+    }
+    if (!isStr(sb.voice.id)) {
+      sb.voice.id = "th-TH-NiwatNeural";
+      fixes.push('voice.id: set "th-TH-NiwatNeural"');
+    }
+  }
+
+  if (isObj(sb.music) && sb.music.mood !== undefined && !VALID_MUSIC_MOODS.includes(sb.music.mood)) {
+    const nextM = findClosestEnum(sb.music.mood, VALID_MUSIC_MOODS) || "calm";
+    fixes.push(`music.mood: "${sb.music.mood}" -> "${nextM}"`);
+    sb.music.mood = nextM;
+  }
+
+  if (isObj(sb.cast)) {
+    for (const [alias, def] of Object.entries(sb.cast)) {
+      if (isObj(def) && isObj(def.hair) && def.hair.style !== undefined) {
+        snapField(def.hair, "style", VALID_HAIR_STYLES, `cast.${alias}.hair.style`, "short");
+      }
+    }
+  }
+
+  if (Array.isArray(sb.shots)) {
+    const usedIds = new Set();
+    const usedKeys = new Set();
+    const exprAllowed = manifest?.expressions || ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired"];
+
+    sb.shots.forEach((shot, idx) => {
+      if (!isObj(shot)) return;
+      const sp = `shots[${idx}]`;
+
+      if (!isStr(shot.id) || usedIds.has(shot.id)) {
+        let nextId = `s${idx + 1}`;
+        let k = 1;
+        while (usedIds.has(nextId)) nextId = `s${idx + 1}_${k++}`;
+        fixes.push(`${sp}.id: "${shot.id ?? ""}" -> "${nextId}"`);
+        shot.id = nextId;
+      }
+      usedIds.add(shot.id);
+
+      if (!isStr(shot.key) || usedKeys.has(shot.key)) {
+        let nextKey = `b${idx + 1}`;
+        let k = 1;
+        while (usedKeys.has(nextKey)) nextKey = `b${idx + 1}_${k++}`;
+        fixes.push(`${sp}.key: "${shot.key ?? ""}" -> "${nextKey}"`);
+        shot.key = nextKey;
+      }
+      usedKeys.add(shot.key);
+
+      if (shot.pause !== undefined && (!isNum(shot.pause) || shot.pause < 0 || shot.pause > 30)) {
+        const clamped = isNum(shot.pause) ? Math.max(0, Math.min(30, shot.pause)) : 0.3;
+        fixes.push(`${sp}.pause: ${shot.pause} -> ${clamped}`);
+        shot.pause = clamped;
+      }
+
+      if (manifest) {
+        snapField(shot, "scene", manifest.scenes, `${sp}.scene`, manifest.scenes[0]);
+        snapField(shot, "camera", manifest.cameras, `${sp}.camera`, "static");
+        snapField(shot, "lighting", manifest.lighting, `${sp}.lighting`);
+        snapField(shot, "mood", manifest.moods, `${sp}.mood`);
+        snapField(shot, "pose", manifest.poses, `${sp}.pose`);
+
+        if (Array.isArray(shot.effects)) {
+          const cleanFx = [];
+          for (let ei = 0; ei < shot.effects.length; ei++) {
+            const ef = shot.effects[ei];
+            if (manifest.effects.includes(ef)) {
+              if (!cleanFx.includes(ef)) cleanFx.push(ef);
+            } else {
+              const hit = findClosestEnum(ef, manifest.effects);
+              if (hit && !cleanFx.includes(hit)) {
+                fixes.push(`${sp}.effects[${ei}]: "${ef}" -> "${hit}"`);
+                cleanFx.push(hit);
+              } else {
+                fixes.push(`${sp}.effects[${ei}]: removed invalid "${ef}"`);
+              }
+            }
+          }
+          shot.effects = cleanFx;
+        }
+      }
+
+      if (Array.isArray(shot.props) && manifest) {
+        shot.props.forEach((pr, pi) => {
+          if (!isObj(pr)) return;
+          if (pr.type !== undefined) snapField(pr, "type", manifest.props, `${sp}.props[${pi}].type`);
+          if (pr.at !== undefined) snapField(pr, "at", VALID_PROP_AT, `${sp}.props[${pi}].at`, "center");
+          if (pr.layer !== undefined) snapField(pr, "layer", VALID_LAYERS, `${sp}.props[${pi}].layer`, "midground");
+          if (pr.facing !== undefined) snapField(pr, "facing", VALID_FACING, `${sp}.props[${pi}].facing`, "front");
+        });
+      }
+
+      if (Array.isArray(shot.actors)) {
+        shot.actors.forEach((actor, ai) => {
+          if (!isObj(actor)) return;
+          const ap = `${sp}.actors[${ai}]`;
+          if (manifest) {
+            snapField(actor, "pose", manifest.poses, `${ap}.pose`, "idle");
+            snapField(actor, "action", manifest.actions, `${ap}.action`);
+            snapField(actor, "hold", manifest.handItems, `${ap}.hold`);
+          }
+          snapField(actor, "expression", exprAllowed, `${ap}.expression`);
+          snapField(actor, "at", VALID_PROP_AT, `${ap}.at`, "center");
+          snapField(actor, "layer", VALID_LAYERS, `${ap}.layer`, "foreground");
+          snapField(actor, "facing", VALID_FACING, `${ap}.facing`, "front");
+          snapField(actor, "lookAt", VALID_LOOK_AT, `${ap}.lookAt`);
+          if (isObj(actor.hair) && actor.hair.style !== undefined) {
+            snapField(actor.hair, "style", VALID_HAIR_STYLES, `${ap}.hair.style`, "short");
+          }
+          if (isNum(actor.actionStart) && isNum(actor.actionEnd) && actor.actionStart >= actor.actionEnd) {
+            fixes.push(`${ap}.actionStart/End: [${actor.actionStart}, ${actor.actionEnd}] -> [0, 1]`);
+            actor.actionStart = 0;
+            actor.actionEnd = 1;
+          }
+          if (Array.isArray(actor.sequence) && manifest) {
+            actor.sequence.forEach((st, si) => {
+              if (!isObj(st)) return;
+              snapField(st, "action", manifest.actions, `${ap}.sequence[${si}].action`);
+              if (st.pose !== undefined) snapField(st, "pose", manifest.poses, `${ap}.sequence[${si}].pose`);
+            });
+          }
+        });
+
+        // Spread overlapping actors that share the exact same `at` slot without explicit coordinates
+        const slotActors = shot.actors.filter((a) => isObj(a) && a.x === undefined && !Array.isArray(a.pos));
+        if (slotActors.length >= 2 && slotActors.length <= 3) {
+          const seenAt = new Set();
+          let hasDup = false;
+          for (const a of slotActors) {
+            const slot = a.at || "center";
+            if (seenAt.has(slot)) { hasDup = true; break; }
+            seenAt.add(slot);
+          }
+          if (hasDup) {
+            const spread = slotActors.length === 2 ? ["left", "right"] : ["left", "center", "right"];
+            slotActors.forEach((a, i) => {
+              if (a.at !== spread[i]) {
+                fixes.push(`${sp}.actors[${i}].at: "${a.at ?? "center"}" -> "${spread[i]}" (de-overlapped)`);
+                a.at = spread[i];
+              }
+            });
+          }
+        }
+      }
+    });
+  }
+
+  return { storyboard: sb, fixes };
 }

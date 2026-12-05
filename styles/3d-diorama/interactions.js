@@ -21,6 +21,15 @@ export const FURNITURE_SEAT_ANCHORS = Object.freeze({
   hospital_bed: { y: 0.75, z: 0.22, slots: { left: 0, center: 0, right: 0 } },
 });
 
+export const VEHICLE_SEAT_ANCHORS = Object.freeze({
+  dek_waen_moto: { y: 0.74, z: -0.14, wheelRadius: 0.28, kind: "moto", slots: { left: 0, center: 0, right: 0 } },
+  civic_car: { y: 0.32, z: -0.02, wheelRadius: 0.32, kind: "car", slots: { left: 0.3, center: -0.28, right: -0.28 } },
+  racing_pickup: { y: 0.48, z: 0.16, wheelRadius: 0.36, kind: "car", slots: { left: 0.32, center: -0.3, right: -0.3 } },
+  car: { y: 0.36, z: -0.02, wheelRadius: 0.32, kind: "car", slots: { left: 0.3, center: -0.28, right: -0.28 } },
+});
+
+export const VEHICLE_PROP_TYPES = new Set(Object.keys(VEHICLE_SEAT_ANCHORS));
+
 export const PROP_SURFACE_HEIGHTS = Object.freeze({
   desk: 0.795,
   table: 0.775,
@@ -54,6 +63,36 @@ function smoothstep(v) {
   return c * c * (3 - 2 * c);
 }
 
+/** Normalized action progress where a thrown object strikes its target. */
+export const THROW_IMPACT_U = 0.82;
+/** Normalized action progress where a cast_spell beam reaches its target. */
+export const CAST_IMPACT_U = 0.55;
+/** Approximate forward reach (actor origin -> sword tip) of an extended thai_sword thrust, in body-height units. */
+export const SWORD_CLASH_REACH = 0.43;
+
+/**
+ * Lunge/contact weight for `sword_clash`: 0 during wind-up, ramps to 1 while both duelists
+ * drive forward into the bind (0.30..0.72), then eases back during recovery.
+ */
+export function getSwordLungeWeight(u) {
+  const v = Number(u) || 0;
+  return smoothstep((v - 0.26) / 0.08) * (1 - smoothstep((v - 0.72) / 0.14));
+}
+
+/** Deterministic hit-reaction envelope (0..1) for a target struck at normalized action progress `u`. */
+export function getHitReactAmount(action, u) {
+  const v = Number(u) || 0;
+  if (action === "throw_at" && v >= THROW_IMPACT_U) {
+    const k = clamp01((v - THROW_IMPACT_U) / (1 - THROW_IMPACT_U));
+    return Math.sin(Math.min(1, k * 4) * Math.PI * 0.5) * (1 - 0.6 * smoothstep(k));
+  }
+  if (action === "cast_spell" && v >= CAST_IMPACT_U) {
+    const k = clamp01((v - CAST_IMPACT_U) / 0.12);
+    return 0.75 * Math.sin(k * Math.PI * 0.5) * (1 - smoothstep((v - 0.88) / 0.12));
+  }
+  return 0;
+}
+
 function lerp(a, b, u) {
   return a + (b - a) * u;
 }
@@ -80,6 +119,37 @@ export function getFurnitureSeatPoint(propPlacement, rendererType, slot = "cente
     rotationY: rotY,
     seatHeight: spec.y * s,
   };
+}
+
+export function getVehicleSeatPoint(propPlacement, rendererType, slot = "center") {
+  const spec = VEHICLE_SEAT_ANCHORS[rendererType];
+  if (!spec) return null;
+  const s = Number(propPlacement.scale ?? 1);
+  const rotY = Number(propPlacement.rotationY ?? 0);
+  const localX = (spec.slots[slot] ?? 0) * s;
+  const localZ = spec.z * s;
+  const cos = Math.cos(rotY);
+  const sin = Math.sin(rotY);
+  return {
+    x: propPlacement.x + localX * cos + localZ * sin,
+    y: propPlacement.y,
+    z: propPlacement.z - localX * sin + localZ * cos,
+    rotationY: rotY,
+    seatHeight: spec.y * s,
+    wheelRadius: spec.wheelRadius * s,
+    kind: spec.kind,
+  };
+}
+
+function findMatchingVehicleProp(propPlacements, actionType) {
+  const wantMoto = actionType === "ride_moto";
+  for (const [id, pl] of propPlacements.entries()) {
+    if (wantMoto && pl.rendererType === "dek_waen_moto") return id;
+    if (!wantMoto && (pl.rendererType === "civic_car" || pl.rendererType === "racing_pickup" || pl.rendererType === "car")) {
+      return id;
+    }
+  }
+  return null;
 }
 
 export function getPropSurfacePoint(propPlacement, rendererType) {
@@ -251,7 +321,7 @@ export function resolveShotInputs(shot, prevResolved = null) {
 /**
  * Pure evaluation of a single actor's locomotion, facing, sit/stand blend, and door triggers at `evalP`.
  */
-function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePlacements, carryOver, evalP, doorAngles = null, preconditionErrors = null) {
+function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePlacements, carryOver, evalP, doorAngles = null, preconditionErrors = null, propStates = null) {
   const actor = base.actor;
   const init = resolveActorInit(actorId, base, carryOver);
 
@@ -270,11 +340,13 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
   let activePose = actor.pose || shot?.pose || init.pose || "idle";
   let activeTarget = null;
   let activeObject = null;
+  let activeTargetPos = null;
+  let ridingVehicle = null;
 
   // If first step is walk/walk_in with explicit `from` or approach_walk/approach_run and no carryOver position, start at `from` (or deep background z = -3.4)
   const firstWalk = steps.find(
     (s) =>
-      ((s.type === "walk" || s.type === "walk_in") && s.from) ||
+      ((s.type === "walk" || s.type === "run" || s.type === "walk_in" || s.type === "zombie_walk" || s.type === "sneak") && s.from) ||
       s.type === "approach_walk" ||
       s.type === "approach_run"
   );
@@ -306,6 +378,9 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         }
         activeAction = st.type;
         actionProgress = u;
+        if (isWalking && st.type === "run") {
+          activePose = "running";
+        }
         if (isWalking) {
           activePose = st.type === "approach_run" ? "running" : "walking";
         }
@@ -324,8 +399,8 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       continue;
     }
 
-    // Locomotion: walk / walk_in (supports multi-segment waypoints!)
-    if (st.type === "walk" || st.type === "walk_in") {
+    // Locomotion: walk / run / walk_in (supports multi-segment waypoints!)
+    if (st.type === "walk" || st.type === "run" || st.type === "walk_in") {
       const startPt = st.from || [x, z];
       let endPt = st.to || [base.x, base.z];
       if (!st.to && st.seatOn && propPlacements.has(st.seatOn)) {
@@ -354,6 +429,9 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         }
         activeAction = st.type;
         actionProgress = u;
+        if (isWalking && st.type === "run") {
+          activePose = "running";
+        }
       } else if (evalP > st.end) {
         const res = evaluatePolylinePath(polyline, 1, rotationY);
         x = res.x;
@@ -489,12 +567,265 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       continue;
     }
 
-    // pick_up / hand_over / put_down / hold / look_at
+    // Stylized stealth / horror locomotion: zombie_walk / sneak (supports optional polyline or in-place action)
+    if (st.type === "zombie_walk" || st.type === "sneak") {
+      const hasTargetActor = !st.to && !st.seatOn && st.target && actorBasePlacements.has(st.target);
+      const hasTargetProp = !st.to && !st.seatOn && st.target && propPlacements.has(st.target);
+      const hasMotion = Boolean(st.from || st.to || st.waypoints || st.seatOn || hasTargetProp || hasTargetActor);
+
+      if (hasMotion) {
+        const startPt = st.from || [x, z];
+        let endPt = st.to || [base.x, base.z];
+        if (!st.to && st.seatOn && propPlacements.has(st.seatOn)) {
+          const pl = propPlacements.get(st.seatOn);
+          const seat = getFurnitureSeatPoint(pl, pl.rendererType, st.seatSlot);
+          if (seat) endPt = [seat.x, seat.z + 0.3];
+        } else if (hasTargetProp) {
+          const pl = propPlacements.get(st.target);
+          endPt = [pl.x, pl.z + 0.55];
+        } else if (hasTargetActor) {
+          const ta = actorBasePlacements.get(st.target);
+          const dx = ta.x - startPt[0];
+          const dz = ta.z - startPt[1];
+          const d = Math.hypot(dx, dz) || 1;
+          endPt = [ta.x - (dx / d) * 0.65, ta.z - (dz / d) * 0.65];
+        }
+        const polyline = [startPt, ...(st.waypoints || []), endPt];
+
+        if (evalP >= st.start && evalP <= st.end) {
+          const u = clamp01((evalP - st.start) / (st.end - st.start));
+          const res = evaluatePolylinePath(polyline, u, rotationY);
+          x = res.x;
+          z = res.z;
+          rotationY = res.yaw;
+          strideDist += res.traveled;
+          isWalking = res.totalDist > 0.02 && u < 0.98;
+          if (sitBlend > 0) sitBlend = Math.max(0, sitBlend * (1 - clamp01(u / 0.2)));
+          if (sitBlend === 0) {
+            seatedOn = null;
+            seatHeight = null;
+          }
+          activeAction = st.type;
+          actionProgress = u;
+          activePose = st.pose || st.type;
+          activeTarget = st.target;
+        } else if (evalP > st.end) {
+          const res = evaluatePolylinePath(polyline, 1, rotationY);
+          if (res.totalDist > 0.001) {
+            x = res.x;
+            z = res.z;
+            strideDist += res.totalDist;
+            sitBlend = 0;
+            seatedOn = null;
+            seatHeight = null;
+            const turnU = clamp01((evalP - st.end) / 0.08);
+            const targetRot = typeof st.faceEnd === "number" ? st.faceEnd : res.endYaw;
+            rotationY = lerpAngle(res.endYaw, targetRot, smoothstep(turnU));
+          }
+        }
+      } else if (evalP >= st.start && evalP <= st.end) {
+        const u = clamp01((evalP - st.start) / (st.end - st.start));
+        if (sitBlend > 0) sitBlend = Math.max(0, sitBlend * (1 - clamp01(u / 0.2)));
+        if (sitBlend === 0) {
+          seatedOn = null;
+          seatHeight = null;
+        }
+        activeAction = st.type;
+        actionProgress = u;
+        activePose = st.pose || st.type;
+        activeTarget = st.target;
+      }
+      continue;
+    }
+
+    // Knockback / fall_down: launched or stumbled backward onto the ground and stays down
+    if (st.type === "knockback" || st.type === "fall_down") {
+      let pushX = -Math.sin(rotationY);
+      let pushZ = -Math.cos(rotationY);
+      let hitFacing = null;
+      if (st.target) {
+        if (actorBasePlacements.has(st.target)) {
+          const src = actorBasePlacements.get(st.target);
+          const dx = x - src.x;
+          const dz = z - src.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 1e-4) {
+            pushX = dx / d;
+            pushZ = dz / d;
+            hitFacing = Math.atan2(src.x - x, src.z - z);
+          }
+        } else if (propPlacements.has(st.target)) {
+          const src = propPlacements.get(st.target);
+          const dx = x - src.x;
+          const dz = z - src.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 1e-4) {
+            pushX = dx / d;
+            pushZ = dz / d;
+            hitFacing = Math.atan2(src.x - x, src.z - z);
+          }
+        }
+      }
+      const knockDist = st.type === "knockback" ? 0.85 : 0.42;
+      const startPt = st.from || [x, z];
+      const endPt = st.to || [startPt[0] + pushX * knockDist, startPt[1] + pushZ * knockDist];
+      if (evalP >= st.start && evalP <= st.end) {
+        if (hitFacing !== null) rotationY = hitFacing;
+        const u = clamp01((evalP - st.start) / (st.end - st.start));
+        const slideT = smoothstep(clamp01(u / 0.62));
+        x = lerp(startPt[0], endPt[0], slideT);
+        z = lerp(startPt[1], endPt[1], slideT);
+        sitBlend = 0;
+        seatedOn = null;
+        seatHeight = null;
+        activeAction = st.type;
+        actionProgress = u;
+        activePose = st.pose || st.type;
+        activeTarget = st.target;
+      } else if (evalP > st.end) {
+        if (hitFacing !== null) rotationY = hitFacing;
+        x = endPt[0];
+        z = endPt[1];
+        sitBlend = 0;
+        seatedOn = null;
+        seatHeight = null;
+        activePose = st.pose || st.type;
+      }
+      continue;
+    }
+
+    // Vehicle riding: ride_moto / drive_car (places actor on vehicle seat and moves vehicle + rider together)
+    if (st.type === "ride_moto" || st.type === "drive_car") {
+      const explicitVeh = st.target || st.seatOn || null;
+      const vehId = explicitVeh && propPlacements.has(explicitVeh)
+        ? explicitVeh
+        : findMatchingVehicleProp(propPlacements, st.type);
+      const vp = vehId ? propPlacements.get(vehId) : null;
+      const vehSpec = vp ? VEHICLE_SEAT_ANCHORS[vp.rendererType] : null;
+      const hasMotion = Boolean(st.from || st.to || (Array.isArray(st.waypoints) && st.waypoints.length > 0));
+
+      if (vp && vehSpec) {
+        const prevVeh = carryOver?.props?.get(vehId);
+        const baseVehX = prevVeh ? prevVeh.x : vp.x;
+        const baseVehZ = prevVeh ? prevVeh.z : vp.z;
+        const baseVehRot = prevVeh ? prevVeh.rotationY : vp.rotationY;
+        const startPt = st.from || [baseVehX, baseVehZ];
+        const endPt = st.to || [baseVehX, baseVehZ];
+        const polyline = [startPt, ...(st.waypoints || []), endPt];
+
+        let vx = baseVehX;
+        let vz = baseVehZ;
+        let vRot = baseVehRot;
+        let wheelSpin = 0;
+        let moving = false;
+
+        if (evalP >= st.start && evalP <= st.end) {
+          const u = clamp01((evalP - st.start) / (st.end - st.start));
+          if (hasMotion) {
+            const res = evaluatePolylinePath(polyline, u, baseVehRot);
+            vx = res.x;
+            vz = res.z;
+            vRot = res.totalDist > 0.01 ? res.yaw : baseVehRot;
+            moving = res.totalDist > 0.02 && u < 0.98;
+            wheelSpin = res.traveled / Math.max(0.1, vehSpec.wheelRadius * Number(vp.scale ?? 1));
+          } else if (propStates?.has(vehId)) {
+            const existing = propStates.get(vehId);
+            vx = existing.x;
+            vz = existing.z;
+            vRot = existing.rotationY;
+            moving = existing.moving;
+            wheelSpin = existing.wheelSpin;
+          }
+          const curVeh = { ...vp, x: vx, z: vz, rotationY: vRot };
+          const seat = getVehicleSeatPoint(curVeh, vp.rendererType, st.seatSlot);
+          x = seat.x;
+          y = seat.y;
+          z = seat.z;
+          rotationY = seat.rotationY;
+          sitBlend = 1;
+          seatHeight = seat.seatHeight;
+          seatedOn = vehId;
+          seatSlot = st.seatSlot;
+          ridingVehicle = vehId;
+          activeAction = st.type;
+          actionProgress = u;
+          activePose = st.pose || st.type;
+          activeTarget = vehId;
+          if (propStates && (hasMotion || !propStates.has(vehId))) {
+            propStates.set(vehId, { x: vx, y: vp.y, z: vz, rotationY: vRot, moving, wheelSpin });
+          }
+        } else if (evalP > st.end) {
+          if (hasMotion) {
+            const res = evaluatePolylinePath(polyline, 1, baseVehRot);
+            vx = res.x;
+            vz = res.z;
+            vRot = typeof st.faceEnd === "number" ? st.faceEnd : (res.totalDist > 0.01 ? res.endYaw : baseVehRot);
+            wheelSpin = res.traveled / Math.max(0.1, vehSpec.wheelRadius * Number(vp.scale ?? 1));
+          } else if (propStates?.has(vehId)) {
+            const existing = propStates.get(vehId);
+            vx = existing.x;
+            vz = existing.z;
+            vRot = existing.rotationY;
+            wheelSpin = existing.wheelSpin;
+          }
+          const curVeh = { ...vp, x: vx, z: vz, rotationY: vRot };
+          const seat = getVehicleSeatPoint(curVeh, vp.rendererType, st.seatSlot);
+          x = seat.x;
+          y = seat.y;
+          z = seat.z;
+          rotationY = seat.rotationY;
+          sitBlend = 1;
+          seatHeight = seat.seatHeight;
+          seatedOn = vehId;
+          seatSlot = st.seatSlot;
+          ridingVehicle = vehId;
+          activePose = st.pose || st.type;
+          if (propStates && (hasMotion || !propStates.has(vehId))) {
+            propStates.set(vehId, { x: vx, y: vp.y, z: vz, rotationY: vRot, moving: false, wheelSpin });
+          }
+        }
+      } else {
+        // Standalone ride_moto / drive_car pose/action without a vehicle prop in shot.props
+        if (hasMotion) {
+          const startPt = st.from || [x, z];
+          const endPt = st.to || [base.x, base.z];
+          const polyline = [startPt, ...(st.waypoints || []), endPt];
+          if (evalP >= st.start && evalP <= st.end) {
+            const u = clamp01((evalP - st.start) / (st.end - st.start));
+            const res = evaluatePolylinePath(polyline, u, rotationY);
+            x = res.x;
+            z = res.z;
+            if (res.totalDist > 0.01) rotationY = res.yaw;
+            activeAction = st.type;
+            actionProgress = u;
+            activePose = st.pose || st.type;
+          } else if (evalP > st.end) {
+            const res = evaluatePolylinePath(polyline, 1, rotationY);
+            x = res.x;
+            z = res.z;
+            if (res.totalDist > 0.01) rotationY = res.endYaw;
+            activePose = st.pose || st.type;
+          }
+        } else if (evalP >= st.start && evalP <= st.end) {
+          activeAction = st.type;
+          actionProgress = clamp01((evalP - st.start) / (st.end - st.start));
+          activePose = st.pose || st.type;
+        }
+      }
+      continue;
+    }
+
+    // pick_up / hand_over / put_down / hold / look_at / drop_spill / throw_at / sword_clash / cast_spell
     if (evalP >= st.start && evalP <= st.end) {
       activeAction = st.type;
       actionProgress = clamp01((evalP - st.start) / (st.end - st.start));
       activeTarget = st.target;
       activeObject = st.object;
+      activeTargetPos = st.placePos
+        ? [Number(st.placePos[0]), Number(st.placePos[1] ?? 0), Number(st.placePos[2])]
+        : st.to
+          ? [Number(st.to[0]), 0, Number(st.to[1])]
+          : null;
       if (st.pose) activePose = st.pose;
     }
   }
@@ -514,9 +845,13 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
     seatHeight,
     seatedOn,
     seatSlot,
+    ridingVehicle,
     activeTarget,
     activeObject,
+    activeTargetPos,
     lookAtYaw: 0,
+    lunge: 0,
+    hitReact: null,
   };
 }
 
@@ -529,8 +864,15 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
   const actorStates = new Map();
   const actorStepsMap = new Map();
   const doorAngles = new Map();
+  const propStates = new Map();
   const itemStates = new Map();
   const preconditionErrors = [];
+
+  if (carryOver?.props) {
+    for (const [pid, pst] of carryOver.props.entries()) {
+      if (propPlacements.has(pid)) propStates.set(pid, { ...pst });
+    }
+  }
 
   // 1. Initialize doors (carry over open angle if continuity === "continue")
   for (const [propId, pl] of propPlacements.entries()) {
@@ -550,6 +892,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         restPos: [...prevIt.restPos],
         worldPos: [...prevIt.restPos],
         scale: prevIt.scale,
+        ...(prevIt.spill ? { spill: { ...prevIt.spill, puddle: [...prevIt.spill.puddle] } } : {}),
       });
     }
   }
@@ -594,6 +937,8 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         events.push({ at: st.transferAt, kind: "hand_over", actorId, targetId: st.target, itemId: st.object, step: st });
       } else if (st.type === "put_down" && st.object) {
         events.push({ at: st.transferAt, kind: "put_down", actorId, itemId: st.object, step: st });
+      } else if ((st.type === "drop_spill" || st.type === "throw_at") && st.object) {
+        events.push({ at: st.start, kind: st.type, actorId, itemId: st.object, step: st });
       }
     }
 
@@ -607,7 +952,8 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       carryOver,
       p,
       doorAngles,
-      preconditionErrors
+      preconditionErrors,
+      propStates
     );
 
     // Check seat exclusivity (P2: no two actors sitting in the same furniture slot!)
@@ -759,6 +1105,163 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       it.owner = null;
       it.restPos = targetPos;
       it.worldPos = [...targetPos];
+    } else if (ev.kind === "drop_spill" || ev.kind === "throw_at") {
+      if (it.owner !== null && it.owner !== ev.actorId) continue;
+      const wasOwned = it.owner === ev.actorId;
+      const base = actorBasePlacements.get(ev.actorId);
+      const dur = Math.max(0.001, ev.step.end - ev.step.start);
+      const u = clamp01((p - ev.step.start) / dur);
+      const isThrow = ev.kind === "throw_at";
+      const releaseU = isThrow ? 0.35 : 0.08;
+      const landU = isThrow ? THROW_IMPACT_U : 0.65;
+      const releaseEvalP = ev.step.start + dur * releaseU;
+      const landEvalP = ev.step.start + dur * landU;
+      const actorAtRel = getActorPoseAt(ev.actorId, releaseEvalP);
+      const ax = actorAtRel ? actorAtRel.x : (base?.x ?? 0);
+      const ay = actorAtRel ? actorAtRel.y : (base?.y ?? 0);
+      const az = actorAtRel ? actorAtRel.z : (base?.z ?? 0);
+
+      // Resolve landing destination on floor
+      let endPos = null;
+      let hitFloorY = null;
+      if (ev.step.placePos) {
+        endPos = [Number(ev.step.placePos[0]), Number(ev.step.placePos[1] ?? 0), Number(ev.step.placePos[2])];
+      } else if (ev.step.to) {
+        endPos = [Number(ev.step.to[0]), ay, Number(ev.step.to[1])];
+      } else if (ev.step.target) {
+        if (actorBasePlacements.has(ev.step.target)) {
+          const targetAtLand = getActorPoseAt(ev.step.target, landEvalP);
+          if (targetAtLand) {
+            // Thrown objects strike the target's chest, not their feet
+            const tb = actorBasePlacements.get(ev.step.target);
+            const th = (tb?.height ?? 1) * (tb?.scale ?? 1);
+            endPos = isThrow
+              ? [targetAtLand.x, targetAtLand.y + 0.95 * th, targetAtLand.z]
+              : [targetAtLand.x, targetAtLand.y, targetAtLand.z];
+            if (isThrow) hitFloorY = targetAtLand.y;
+          }
+        } else if (propPlacements.has(ev.step.target)) {
+          const pr = propPlacements.get(ev.step.target);
+          endPos = [pr.x, pr.y, pr.z];
+        }
+      }
+
+      const baseYaw = actorAtRel ? actorAtRel.rotationY : (base?.rotationY ?? 0);
+      const aimYaw = endPos ? Math.atan2(endPos[0] - ax, endPos[2] - az) : baseYaw;
+      const handSide = getActorHoldHand(base?.actor, ax) === "left" ? -1 : 1;
+      const sc = base?.scale ?? 1;
+      const hScale = (base?.height ?? 1) * sc;
+      const handPos = [
+        +(ax + Math.cos(aimYaw) * (handSide * 0.24 * sc) + Math.sin(aimYaw) * 0.34).toFixed(4),
+        +(ay + 0.9 * hScale).toFixed(4),
+        +(az - Math.sin(aimYaw) * (handSide * 0.24 * sc) + Math.cos(aimYaw) * 0.34).toFixed(4),
+      ];
+      const startPos = (wasOwned || it.restPos[1] <= 0.05) ? handPos : [...it.restPos];
+      if (!endPos) {
+        // Dropped cups land beside the actor's feet (next to, not under, the spill)
+        const distOut = isThrow ? 1.45 : 0.4;
+        endPos = [
+          +(startPos[0] + Math.sin(aimYaw) * distOut).toFixed(4),
+          ay,
+          +(startPos[2] + Math.cos(aimYaw) * distOut).toFixed(4),
+        ];
+      }
+
+      if (wasOwned && u < releaseU) {
+        it.owner = ev.actorId;
+        it.worldPos = [...startPos];
+      } else {
+        it.owner = null;
+        const flyU = clamp01((u - releaseU) / Math.max(0.001, landU - releaseU));
+        const px = lerp(startPos[0], endPos[0], flyU);
+        const pz = lerp(startPos[2], endPos[2], flyU);
+        let py;
+        let fx = px;
+        let fz = pz;
+        if (isThrow) {
+          const dist = Math.hypot(endPos[0] - startPos[0], endPos[2] - startPos[2]);
+          const arcHeight = Math.max(0.42, Math.min(1.35, dist * 0.36));
+          py = lerp(startPos[1], endPos[1], flyU) + 4 * arcHeight * flyU * (1 - flyU);
+          if (hitFloorY !== null && u > landU) {
+            // Ricochet off the target's chest and clatter to the floor in front of them
+            const fallU = clamp01((u - landU) / 0.13);
+            const bx = startPos[0] - endPos[0];
+            const bz = startPos[2] - endPos[2];
+            const bl = Math.hypot(bx, bz) || 1;
+            fx = endPos[0] + (bx / bl) * 0.34 * fallU;
+            fz = endPos[2] + (bz / bl) * 0.34 * fallU;
+            const bounce = 0.09 * Math.sin(clamp01((u - landU - 0.13) / 0.05) * Math.PI);
+            py = lerp(endPos[1], hitFloorY + 0.04, fallU * fallU) + bounce;
+          }
+        } else {
+          py = lerp(startPos[1], endPos[1], flyU * flyU);
+          // Cup tips over sideways as it falls; spill pools out of its open mouth
+          const mouthYaw = aimYaw + handSide * Math.PI * 0.5;
+          it.spill = {
+            tip: +smoothstep(flyU).toFixed(4),
+            yaw: +mouthYaw.toFixed(4),
+            puddle: [
+              +(endPos[0] + Math.sin(mouthYaw) * 0.38).toFixed(4),
+              +(endPos[2] + Math.cos(mouthYaw) * 0.38).toFixed(4),
+            ],
+          };
+        }
+        const pos = [+fx.toFixed(4), +py.toFixed(4), +fz.toFixed(4)];
+        it.restPos = pos;
+        it.worldPos = [...pos];
+      }
+    }
+  }
+
+  // 4b. sword_clash lunge: duelists drive forward into each other so the blade tips can actually meet
+  const preLunge = new Map();
+  for (const [actorId, st] of actorStates.entries()) preLunge.set(actorId, [st.x, st.z]);
+  for (const [actorId, st] of actorStates.entries()) {
+    if (st.activeAction !== "sword_clash" || !st.activeTarget || st.sitBlend > 0.2) continue;
+    if (!actorStates.has(st.activeTarget) || st.activeTarget === actorId) continue;
+    const opp = actorStates.get(st.activeTarget);
+    const [ax, az] = preLunge.get(actorId);
+    const [bx, bz] = preLunge.get(st.activeTarget);
+    const dx = bx - ax;
+    const dz = bz - az;
+    const sep = Math.hypot(dx, dz);
+    if (sep < 1e-3) continue;
+    const w = getSwordLungeWeight(st.actionProgress);
+    st.lunge = w;
+    if (w <= 0) continue;
+    const baseA = actorBasePlacements.get(actorId);
+    const baseB = actorBasePlacements.get(st.activeTarget);
+    const reachOf = (b) => SWORD_CLASH_REACH * (b?.height ?? 1) * (b?.scale ?? 1);
+    const desired = reachOf(baseA) + reachOf(baseB);
+    const mutual = opp.activeAction === "sword_clash" && opp.activeTarget === actorId;
+    const close = Math.max(0, Math.min(0.65, sep - desired)) * (mutual ? 0.5 : 1);
+    st.x = +(st.x + (dx / sep) * close * w).toFixed(4);
+    st.z = +(st.z + (dz / sep) * close * w).toFixed(4);
+  }
+
+  // 4c. Hit reactions: targets of throw_at (u >= THROW_IMPACT_U) / cast_spell impacts flinch & get knocked back
+  for (const [actorId, st] of actorStates.entries()) {
+    if (!st.activeTarget || st.activeTarget === actorId || !actorStates.has(st.activeTarget)) continue;
+    const amount = getHitReactAmount(st.activeAction, st.actionProgress);
+    if (amount <= 0.001) continue;
+    const tgt = actorStates.get(st.activeTarget);
+    const dx = tgt.x - st.x;
+    const dz = tgt.z - st.z;
+    const d = Math.hypot(dx, dz) || 1;
+    if (st.activeAction === "knockback" || st.activeAction === "fall_down" || tgt.activeAction === "knockback" || tgt.activeAction === "fall_down") {
+      // Explicit knockback/fall_down already handles displacement and tumble cleanly
+    } else if ((tgt.hitReact?.amount ?? 0) >= amount) continue;
+    else {
+      const knock = (st.activeAction === "throw_at" ? 0.16 : 0.1) * amount;
+      tgt.x = +(tgt.x + (dx / d) * knock).toFixed(4);
+      tgt.z = +(tgt.z + (dz / d) * knock).toFixed(4);
+      tgt.hitReact = {
+        amount: +amount.toFixed(4),
+        dirX: +(dx / d).toFixed(4),
+        dirZ: +(dz / d).toFixed(4),
+        source: actorId,
+        kind: st.activeAction,
+      };
     }
   }
 
@@ -770,7 +1273,8 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       (st.activeAction === "look_at" ? st.activeTarget : null) ||
       (st.activeAction === "hand_over" ? st.activeTarget : null) ||
       (st.activeAction === "pick_up" ? st.activeObject : null) ||
-      (st.activeAction === "put_down" ? st.activeTarget : null);
+      (st.activeAction === "put_down" ? st.activeTarget : null) ||
+      (["throw_at", "sword_clash", "cast_spell"].includes(st.activeAction) ? st.activeTarget : null);
 
     let targetPos = null;
     if (targetId) {
@@ -784,6 +1288,8 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         const it = itemStates.get(targetId);
         targetPos = [it.restPos[0], it.restPos[2]];
       }
+    } else if (st.activeTargetPos && ["throw_at", "sword_clash", "cast_spell"].includes(st.activeAction)) {
+      targetPos = [st.activeTargetPos[0], st.activeTargetPos[2]];
     }
 
     if (targetPos) {
@@ -792,14 +1298,41 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       while (relYaw > Math.PI) relYaw -= Math.PI * 2;
       while (relYaw < -Math.PI) relYaw += Math.PI * 2;
       st.lookAtYaw = Math.max(-0.85, Math.min(0.85, relYaw));
-      if ((st.activeAction === "hand_over" || st.activeAction === "pick_up") && Math.abs(relYaw) > 0.35 && st.sitBlend < 0.2) {
-        st.rotationY = lerpAngle(st.rotationY, worldYaw, smoothstep(clamp01(st.actionProgress * 2)));
+      if (["hand_over", "pick_up", "throw_at", "sword_clash", "cast_spell"].includes(st.activeAction) && Math.abs(relYaw) > 0.2 && st.sitBlend < 0.2) {
+        st.rotationY = lerpAngle(st.rotationY, worldYaw, smoothstep(clamp01(st.actionProgress * 3)));
         st.lookAtYaw = Math.max(-0.6, Math.min(0.6, worldYaw - st.rotationY));
       }
     } else if (actor.lookAt === "left") {
       st.lookAtYaw = -0.45;
     } else if (actor.lookAt === "right") {
       st.lookAtYaw = 0.45;
+    } else if (
+      actor.lookAt !== "camera" &&
+      actorStates.size >= 2 &&
+      !st.isWalking &&
+      !st.ridingVehicle &&
+      !["knockback", "fall_down", "zombie_walk"].includes(st.activeAction || st.pose)
+    ) {
+      // Auto Look-At: glance naturally toward an active or nearest peer actor
+      let bestPeer = null;
+      let bestScore = Infinity;
+      for (const [peerId, peer] of actorStates.entries()) {
+        if (peerId === actorId) continue;
+        const d = Math.hypot(peer.x - st.x, peer.z - st.z);
+        const activeBonus = peer.activeAction ? -2.0 : 0;
+        const score = d + activeBonus;
+        if (score < bestScore) {
+          bestScore = score;
+          bestPeer = peer;
+        }
+      }
+      if (bestPeer && Math.hypot(bestPeer.x - st.x, bestPeer.z - st.z) > 0.2) {
+        const worldYaw = Math.atan2(bestPeer.x - st.x, bestPeer.z - st.z);
+        let relYaw = worldYaw - st.rotationY;
+        while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+        while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+        st.lookAtYaw = Math.max(-0.38, Math.min(0.38, relYaw * 0.48));
+      }
     }
   }
 
@@ -818,7 +1351,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
     const base = actorBasePlacements.get(item.owner);
     item.attachedHand = item.owner ? getActorHoldHand(base?.actor, base?.x) : null;
   }
-  return { actorStates, doorAngles, itemStates, preconditionErrors };
+  return { actorStates, doorAngles, propStates, itemStates, preconditionErrors };
 }
 
 /**
@@ -841,6 +1374,12 @@ export function buildShotEndSnapshot(solved) {
     });
   }
   const doors = new Map(solved.doorAngles.entries());
+  const props = new Map();
+  if (solved.propStates) {
+    for (const [pid, pst] of solved.propStates.entries()) {
+      props.set(pid, { ...pst });
+    }
+  }
   const items = new Map();
   for (const [id, it] of solved.itemStates.entries()) {
     items.set(id, {
@@ -851,5 +1390,5 @@ export function buildShotEndSnapshot(solved) {
       scale: it.scale,
     });
   }
-  return { actors, doors, items };
+  return { actors, doors, props, items };
 }

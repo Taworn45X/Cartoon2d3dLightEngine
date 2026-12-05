@@ -3,13 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { validateStoryboard } from "./qa/validate.mjs";
+import { validateStoryboard, sanitizeStoryboard } from "./qa/validate.mjs";
+import { buildTemplateStoryboard, VALID_TEMPLATES } from "./templates.mjs";
 import { loadAssetCatalog, buildAssetLock } from "./assets/catalog-node.mjs";
 import { writeAssSubtitles } from "./render/ass-subtitles.mjs";
 import { synthesizeShots, resolveFfmpeg, resolvePython } from "./tts/synth.mjs";
 import { alignVoiceover } from "./tts/align.mjs";
 import { writeSrt } from "./tts/srt.mjs";
 import { mixAudio } from "./audio/mixer.mjs";
+import { extractWavEnvelope } from "./audio/envelope.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "..");
@@ -45,8 +47,18 @@ function resolveStoryboardPath(target) {
 }
 
 async function cmdValidate(args) {
-  const { positional } = parseFlags(args);
+  const { positional, flags } = parseFlags(args);
   const sbPath = resolveStoryboardPath(positional[0]);
+  if (flags.fix) {
+    const { storyboard, fixes } = sanitizeStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
+    if (fixes.length > 0) {
+      fs.writeFileSync(sbPath, JSON.stringify(storyboard, null, 2) + "\n", "utf8");
+      console.log(`AUTO-FIX (${fixes.length} change(s)) in ${sbPath}:`);
+      for (const f of fixes) console.log(`  ~ ${f}`);
+    } else {
+      console.log(`AUTO-FIX: no changes needed for ${sbPath}`);
+    }
+  }
   const res = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
 
   for (const w of res.warnings) {
@@ -85,6 +97,13 @@ async function cmdVoice(args) {
   const alignRes = alignVoiceover(sb, synthRes.lines, projectDir, {
     tempo: flags.tempo ? Number(flags.tempo) : undefined,
   });
+  if (fs.existsSync(alignRes.voiceoverPath)) {
+    const speechEnvelope = extractWavEnvelope(alignRes.voiceoverPath, Number(sb.meta?.fps || 30));
+    if (speechEnvelope.length > 0) {
+      alignRes.timing.speechEnvelope = speechEnvelope;
+      fs.writeFileSync(alignRes.timingPath, JSON.stringify(alignRes.timing, null, 2) + "\n", "utf8");
+    }
+  }
   console.log(
     `Aligned: duration=${alignRes.timing.duration}s, tempo=${alignRes.tempo}, hushWindows=${alignRes.timing.hushWindows.length}`
   );
@@ -115,7 +134,11 @@ function ensureFfmpegInPath() {
 async function cmdInit(args) {
   const { positional, flags } = parseFlags(args);
   const slug = positional[0];
-  if (!slug) throw new Error("Usage: node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama]");
+  if (!slug) {
+    throw new Error(
+      `Usage: node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama] [--template ${VALID_TEMPLATES.join("|")}] [--force]`
+    );
+  }
   const style = flags.style || "2d-sketch";
   const manifestPath = path.join(ENGINE_ROOT, "styles", style, "manifest.json");
   if (!fs.existsSync(manifestPath)) {
@@ -129,30 +152,14 @@ async function cmdInit(args) {
   }
   fs.mkdirSync(projDir, { recursive: true });
 
-  const starter = {
-    meta: { title: slug, fps: 30, width: 1080, height: 1920 },
-    style,
-    mood: m.moods?.[0] || "curious",
-    voice: { provider: "edge", id: "th-TH-NiwatNeural", rateCharsPerSec: 14.4, pitch: "+0Hz" },
-    music: { mood: style === "2d-atmos" ? "dread" : "calm", level: 0.16, hushPauseSec: 1.5 },
-    shots: [
-      {
-        id: "s1",
-        key: "b1",
-        t: "ตัวอย่างประโยคเปิด [สำคัญ]",
-        pause: 0.4,
-        scene: m.scenes?.[0] || "blank",
-        camera: m.cameras?.[0] || "static",
-      },
-    ],
-  };
-  if (style === "3d-diorama") {
-    starter.shots[0].forma_parts = [
-      { id: "prop1", pipe: 'box(1.5, 1.5, 1.5) | mat("steel", color=(0.6, 0.7, 0.85), metallic=0.8, roughness=0.3)' },
-    ];
-  }
+  const template = typeof flags.template === "string" ? flags.template : null;
+  const seed = flags.seed !== undefined && Number.isInteger(Number(flags.seed)) ? Number(flags.seed) : 1;
+  const starter = buildTemplateStoryboard({ slug, style, manifest: m, template, seed });
   fs.writeFileSync(sbPath, JSON.stringify(starter, null, 2) + "\n", "utf8");
-  console.log(`Initialized: ${sbPath}`);
+  console.log(`Initialized: ${sbPath}${template ? ` (blueprint: ${template})` : ""}`);
+  if (template) {
+    console.log(`Tip: This is a structural beat blueprint — customize scenes, outfits, actions, and Thai dialogue for your story.`);
+  }
   console.log(`Allowed moods:   ${(m.moods || []).join(", ")}`);
   console.log(`Allowed scenes:  ${(m.scenes || []).join(", ")}`);
   console.log(`Allowed cameras: ${(m.cameras || []).join(", ")}`);
@@ -212,6 +219,21 @@ async function cmdRender(args) {
   const mixPath = path.join(projectDir, "mix.wav");
   const outPath = flags.out ? path.resolve(flags.out) : path.join(projectDir, "renders", `${slug}-final.mp4`);
   const style = flags.style || v.storyboard.style;
+  const isDraft = Boolean(flags.draft);
+  const draftWidth = isDraft ? 540 : undefined;
+  const draftHeight = isDraft ? 960 : undefined;
+  const effectiveFps = flags.fps ? Number(flags.fps) : (isDraft ? 15 : Number(v.storyboard.meta?.fps || 30));
+  const voiceoverPath = path.join(projectDir, "assets", "voice", "voiceover.wav");
+  const timing = fs.existsSync(timingPath) ? JSON.parse(fs.readFileSync(timingPath, "utf8")) : null;
+  const speechEnvelope = fs.existsSync(voiceoverPath) ? extractWavEnvelope(voiceoverPath, effectiveFps) : [];
+  if (timing && speechEnvelope.length > 0) {
+    timing.speechEnvelope = speechEnvelope;
+  }
+
+  // Reuse the recorded voice while bringing older mixes up to date with the current scene and action cues.
+  if (timing && fs.existsSync(voiceoverPath)) {
+    mixAudio(v.storyboard, timing, projectDir, voiceoverPath);
+  }
 
   let res;
   if ((style === "2d-sketch" || style === "2d-atmos") && flags.backend === "rust") {
@@ -226,7 +248,6 @@ async function cmdRender(args) {
     const binCmd = fs.existsSync(engine2dBin) ? engine2dBin : "engine-2d";
     execFileSync(binCmd, ["--storyboard", sbPath, "--timing", timingPath, "--out", silentPath], { stdio: "inherit" });
 
-    const timing = JSON.parse(fs.readFileSync(timingPath, "utf8"));
     const assPath = path.join(projectDir, `${slug}.th_TH.ass`);
     writeAssSubtitles(v.storyboard, timing, assPath);
 
@@ -247,7 +268,7 @@ async function cmdRender(args) {
     }
     ffArgs.push("-movflags", "+faststart", outPath);
     execFileSync(ffmpeg, ffArgs, { stdio: "inherit" });
-    const fps = Number(v.storyboard.meta?.fps || 30);
+    const fps = effectiveFps;
     const dur = Number(timing.duration || 1);
     res = { ok: true, outPath, frames: Math.ceil(dur * fps), fps, duration: dur, hasAudio, assPath };
   } else {
@@ -265,10 +286,13 @@ async function cmdRender(args) {
       timingPath: fs.existsSync(timingPath) ? timingPath : undefined,
       audioPath: fs.existsSync(mixPath) ? mixPath : undefined,
       outPath,
-      fps: flags.fps ? Number(flags.fps) : undefined,
+      width: draftWidth,
+      height: draftHeight,
+      fps: flags.fps ? Number(flags.fps) : (isDraft ? 15 : undefined),
       maxDuration: flags["max-duration"] ? Number(flags["max-duration"]) : undefined,
       style,
       gpu: Boolean(flags.gpu || process.env.LIGHTENGINE_GPU === "1"),
+      speechEnvelope: speechEnvelope.length > 0 ? speechEnvelope : undefined,
     });
   }
   console.log(`Rendered: ${res.outPath} (${res.frames} frames, ${res.duration}s)`);
@@ -329,12 +353,12 @@ function printHelp() {
   console.log(`LightEngine CLI
 
 Usage:
-  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama] [--force]
-  node core/cli.mjs validate <storyboard.json>
+  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama] [--template comedy|horror|action|explainer|street_race] [--force]
+  node core/cli.mjs validate <storyboard.json> [--fix]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>]
-  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>]
-  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>]
+  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft]
+  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft]
   node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
   node core/cli.mjs doctor`);
 }

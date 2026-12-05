@@ -47,6 +47,8 @@
     { "id": "prop_dek_waen_moto", "version": "1.0.0", "rendererType": "dek_waen_moto", "category": "vehicle", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "midground", "bounds": { "w": 0.65, "h": 1.0, "d": 1.85 }, "defaultScale": 1.0 },
     { "id": "prop_civic_car", "version": "1.0.0", "rendererType": "civic_car", "category": "vehicle", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "midground", "bounds": { "w": 1.7, "h": 1.15, "d": 3.45 }, "defaultScale": 1.0 },
     { "id": "prop_racing_pickup", "version": "1.0.0", "rendererType": "racing_pickup", "category": "vehicle", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "midground", "bounds": { "w": 1.8, "h": 1.45, "d": 3.75 }, "defaultScale": 1.0 },
-    { "id": "prop_character", "version": "1.0.0", "rendererType": "character", "category": "character", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.65, "h": 1.62, "d": 0.45 }, "defaultScale": 1.0 }
+    { "id": "prop_character", "version": "1.0.0", "rendererType": "character", "category": "character", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.65, "h": 1.62, "d": 0.45 }, "defaultScale": 1.0 },
+    { "id": "prop_thai_sword", "version": "1.0.0", "rendererType": "thai_sword", "category": "hand_item", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.16, "h": 1.05, "d": 0.16 }, "defaultScale": 1.0 },
+    { "id": "prop_wooden_staff", "version": "1.0.0", "rendererType": "wooden_staff", "category": "hand_item", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.14, "h": 1.45, "d": 0.14 }, "defaultScale": 1.0 }
   ]
 }

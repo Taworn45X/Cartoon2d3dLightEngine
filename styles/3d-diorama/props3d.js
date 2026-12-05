@@ -1049,15 +1049,19 @@ function buildDekWaenMoto(THREE, opts = {}) {
   const ledHead = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.6 });
 
   // Two thin racing wheels with gold rims
+  const wheels = [];
   for (const wz of [-0.62, 0.62]) {
+    const wheelGroup = new THREE.Group();
+    wheelGroup.position.set(0, 0.33, wz);
     const tire = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 8, 16), darkMat);
     tire.rotation.y = Math.PI / 2;
-    tire.position.set(0, 0.33, wz);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.06, 12), goldRim);
     rim.rotation.z = Math.PI / 2;
-    rim.position.set(0, 0.33, wz);
-    g.add(tire, rim);
+    wheelGroup.add(tire, rim);
+    g.add(wheelGroup);
+    wheels.push(wheelGroup);
   }
+  g.userData.wheels = wheels;
   // Lowered slim fairing + flat shaved racing seat (เบาะปาด)
   addBox(THREE, g, 0.26, 0.26, 0.96, bodyMat, 0, 0.56, -0.02);
   addBox(THREE, g, 0.24, 0.1, 0.72, darkMat, 0, 0.72, -0.15);
@@ -1081,7 +1085,14 @@ function buildCivicCar(THREE, opts = {}) {
   const g = new THREE.Group();
   const bodyMat = stdMat(THREE, { color: opts.color ?? 0xdc2626, roughness: 0.24, metalness: 0.48 });
   const carbonMat = stdMat(THREE, { color: 0x111827, roughness: 0.45, metalness: 0.35 });
-  const glassMat = stdMat(THREE, { color: 0x0f172a, roughness: 0.12, metalness: 0.75 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.12,
+    metalness: 0.65,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
   const rimRed = stdMat(THREE, { color: 0xef4444, roughness: 0.3, metalness: 0.65 });
   const ledHead = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 1.6 });
   const ledTail = new THREE.MeshStandardMaterial({ color: 0xff2e2e, emissive: 0xef4444, emissiveIntensity: 1.6 });
@@ -1089,9 +1100,16 @@ function buildCivicCar(THREE, opts = {}) {
   // Sleek lowered body + carbon front lip & side skirts
   addBox(THREE, g, 1.56, 0.46, 3.35, bodyMat, 0, 0.44, 0);
   addBox(THREE, g, 1.62, 0.12, 3.45, carbonMat, 0, 0.22, 0);
-  // Tinted sporty fastback cabin
-  addBox(THREE, g, 1.38, 0.46, 1.68, glassMat, 0, 0.86, -0.1);
-  addBox(THREE, g, 1.32, 0.08, 1.3, bodyMat, 0, 1.1, -0.14);
+  // Tinted translucent sporty fastback cabin + pillars + steering wheel (driver visible inside)
+  addBox(THREE, g, 1.38, 0.54, 1.68, glassMat, 0, 0.94, -0.1);
+  addBox(THREE, g, 1.32, 0.07, 1.32, bodyMat, 0, 1.24, -0.14);
+  for (const [px, pz] of [[-0.64, 0.56], [0.64, 0.56], [-0.64, -0.78], [0.64, -0.78]]) {
+    addBox(THREE, g, 0.07, 0.56, 0.08, carbonMat, px, 0.95, pz);
+  }
+  const wheelSteering = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 8, 16), carbonMat);
+  wheelSteering.position.set(-0.28, 0.78, 0.42);
+  wheelSteering.rotation.x = 0.45;
+  g.add(wheelSteering);
   // Iconic big Type-R GT Wing rear spoiler!
   addBox(THREE, g, 0.08, 0.36, 0.18, carbonMat, -0.58, 0.84, -1.48);
   addBox(THREE, g, 0.08, 0.36, 0.18, carbonMat, 0.58, 0.84, -1.48);
@@ -1101,15 +1119,19 @@ function buildCivicCar(THREE, opts = {}) {
   addBox(THREE, g, 0.36, 0.1, 0.06, ledHead, 0.52, 0.52, 1.69);
   addBox(THREE, g, 1.44, 0.11, 0.06, ledTail, 0, 0.55, -1.69);
   // 4 deep-dish black wheels with red racing calipers/rims
+  const wheels = [];
   for (const [wx, wz] of [[-0.8, 1.05], [0.8, 1.05], [-0.8, -1.05], [0.8, -1.05]]) {
+    const wheelGroup = new THREE.Group();
+    wheelGroup.position.set(wx, 0.32, wz);
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 14), carbonMat);
     tire.rotation.z = Math.PI / 2;
-    tire.position.set(wx, 0.32, wz);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.26, 12), rimRed);
     rim.rotation.z = Math.PI / 2;
-    rim.position.set(wx, 0.32, wz);
-    g.add(tire, rim);
+    wheelGroup.add(tire, rim);
+    g.add(wheelGroup);
+    wheels.push(wheelGroup);
   }
+  g.userData.wheels = wheels;
   return enableShadows(g);
 }
 
@@ -1118,7 +1140,14 @@ function buildRacingPickup(THREE, opts = {}) {
   const g = new THREE.Group();
   const bodyMat = stdMat(THREE, { color: opts.color ?? 0x0284c7, roughness: 0.28, metalness: 0.45 });
   const carbonMat = stdMat(THREE, { color: 0x111827, roughness: 0.4, metalness: 0.38 });
-  const glassMat = stdMat(THREE, { color: 0x0f172a, roughness: 0.12, metalness: 0.72 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.12,
+    metalness: 0.65,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
   const chromeMat = stdMat(THREE, { color: 0xe2e8f0, roughness: 0.2, metalness: 0.9 });
   const goldRim = stdMat(THREE, { color: 0xfacc15, roughness: 0.25, metalness: 0.82 });
   const ledHead = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 1.6 });
@@ -1127,9 +1156,16 @@ function buildRacingPickup(THREE, opts = {}) {
   // Lowered pickup chassis + carbon-fiber hood (ฝากระโปรงคาร์บอน)
   addBox(THREE, g, 1.68, 0.56, 3.7, bodyMat, 0, 0.54, 0);
   addBox(THREE, g, 1.58, 0.08, 1.15, carbonMat, 0, 0.84, 1.2);
-  // Cab + tinted windows
-  addBox(THREE, g, 1.54, 0.64, 1.35, bodyMat, 0, 1.12, 0.15);
-  addBox(THREE, g, 1.48, 0.42, 1.38, glassMat, 0, 1.16, 0.15);
+  // Open-interior cab with pillars, roof, steering wheel & translucent windows (driver clearly visible)
+  addBox(THREE, g, 1.54, 0.08, 1.35, bodyMat, 0, 1.42, 0.15);
+  addBox(THREE, g, 1.48, 0.56, 1.32, glassMat, 0, 1.11, 0.15);
+  for (const [px, pz] of [[-0.72, 0.78], [0.72, 0.78], [-0.72, -0.48], [0.72, -0.48]]) {
+    addBox(THREE, g, 0.08, 0.6, 0.09, bodyMat, px, 1.12, pz);
+  }
+  const wheelSteering = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.024, 8, 16), carbonMat);
+  wheelSteering.position.set(-0.3, 0.96, 0.58);
+  wheelSteering.rotation.x = 0.45;
+  g.add(wheelSteering);
   // Open rear pickup bed (กระบะท้าย) + stainless roll-bar / Thai cage (คอกซิ่ง/โรลบาร์)
   addBox(THREE, g, 1.44, 0.16, 1.3, carbonMat, 0, 0.78, -1.12);
   for (const rx of [-0.74, 0.74]) {
@@ -1149,15 +1185,19 @@ function buildRacingPickup(THREE, opts = {}) {
   addBox(THREE, g, 0.24, 0.3, 0.06, ledTail, -0.66, 0.62, -1.86);
   addBox(THREE, g, 0.24, 0.3, 0.06, ledTail, 0.66, 0.62, -1.86);
   // 4 racing wheels with gold rims
+  const wheels = [];
   for (const [wx, wz] of [[-0.86, 1.18], [0.86, 1.18], [-0.86, -1.15], [0.86, -1.15]]) {
+    const wheelGroup = new THREE.Group();
+    wheelGroup.position.set(wx, 0.36, wz);
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14), carbonMat);
     tire.rotation.z = Math.PI / 2;
-    tire.position.set(wx, 0.36, wz);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.28, 12), goldRim);
     rim.rotation.z = Math.PI / 2;
-    rim.position.set(wx, 0.36, wz);
-    g.add(tire, rim);
+    wheelGroup.add(tire, rim);
+    g.add(wheelGroup);
+    wheels.push(wheelGroup);
   }
+  g.userData.wheels = wheels;
   return enableShadows(g);
 }
 

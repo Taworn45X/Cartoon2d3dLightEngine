@@ -16,9 +16,23 @@ import {
   getMoodPostGrade,
 } from "./stages.js";
 import { buildPresetProp, animateCharacterPose } from "./props3d.js";
-import { buildCharacter3D, buildHandProp, characterCacheStats } from "./character3d.js";
+import {
+  buildCharacter3D,
+  buildHandProp,
+  characterCacheStats,
+  preloadHairGlb,
+  preloadHandPropGlb,
+  clearHairGlbCache,
+} from "./character3d.js";
 import { enhanceGroupMaterials } from "./textures3d.js";
-import { evaluateShotInteractions, buildShotEndSnapshot, getActorHoldHand, resolveShotInputs } from "./interactions.js";
+import { getForegroundEdge } from "../camera-effects.js";
+import {
+  evaluateShotInteractions,
+  buildShotEndSnapshot,
+  getActorHoldHand,
+  resolveShotInputs,
+  normalizeActorSteps,
+} from "./interactions.js";
 import {
   indexCatalog,
   resolveCharacterLook,
@@ -33,6 +47,37 @@ const DEFAULT_GLTF_LOADER_URL = "https://esm.sh/three@0.170.0/examples/jsm/loade
 let THREE = null;
 let renderer = null;
 let scene = null;
+let environmentTarget = null;
+let shadowGeometry = null;
+let shadowMaterial = null;
+
+function initContactShadows() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gradient.addColorStop(0, "rgba(0,0,0,.46)");
+  gradient.addColorStop(0.48, "rgba(0,0,0,.23)");
+  gradient.addColorStop(1, "transparent");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 64, 64);
+  shadowGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  shadowMaterial = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false,
+  });
+}
+
+function addContactShadow(object, isCharacter) {
+  const bounds = new THREE.Box3().setFromObject(object);
+  if (bounds.isEmpty() || (!isCharacter && bounds.min.y > 0.12)) return;
+  const size = bounds.getSize(new THREE.Vector3());
+  const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
+  shadow.name = "contact-shadow";
+  shadow.scale.set(isCharacter ? 0.80 : size.x * 1.25, 1, isCharacter ? 0.54 : size.z * 1.25);
+  shadow.position.set(isCharacter ? 0 : (bounds.min.x + bounds.max.x) / 2, 0.012,
+    isCharacter ? 0.03 : (bounds.min.z + bounds.max.z) / 2);
+  object.add(shadow);
+}
 let camera = null;
 let atmosphereRig = null;
 let stagesRoot = null;
@@ -49,8 +94,736 @@ let viewportHeight = 1920;
 let defaultMoodName = "calm";
 let defaultLightingName = null;
 let storyboardSeed = 1;
+let speechEnvelope = null;
+let speechEnvelopeFps = 30;
 let gradeOverlay = null;
 let speedLinesOverlay = null;
+let foregroundOverlay = null;
+
+/* ===========================
+ *  DETERMINISTIC 3D SHOT VFX
+ * =========================== */
+const vfxGeometries = new Set();
+const vfxMaterials = new Set();
+const vfxTextures = new Set();
+let sharedVfxResources = null;
+
+function trackVfxGeo(geo) {
+  vfxGeometries.add(geo);
+  return geo;
+}
+
+function trackVfxMat(mat) {
+  vfxMaterials.add(mat);
+  return mat;
+}
+
+function trackVfxTex(tex) {
+  if (tex) vfxTextures.add(tex);
+  return tex;
+}
+
+function buildYantRuneTexture() {
+  if (typeof document === "undefined") return null;
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const cx = size / 2;
+  const cy = size / 2;
+  ctx.clearRect(0, 0, size, size);
+
+  // Warm golden outer aura
+  const glow = ctx.createRadialGradient(cx, cy, 18, cx, cy, 246);
+  glow.addColorStop(0, "rgba(254, 240, 138, 0.55)");
+  glow.addColorStop(0.42, "rgba(251, 191, 36, 0.24)");
+  glow.addColorStop(0.82, "rgba(251, 146, 60, 0.12)");
+  glow.addColorStop(1, "rgba(251, 146, 60, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, size, size);
+
+  const ring = (r, color, width) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+
+  ring(236, "rgba(253, 224, 71, 0.9)", 3);
+  ring(222, "rgba(250, 204, 21, 0.95)", 5);
+  ring(190, "rgba(56, 189, 248, 0.85)", 3);
+  ring(144, "rgba(253, 224, 71, 0.85)", 3);
+  ring(90, "rgba(254, 240, 138, 0.95)", 3.5);
+
+  // Thai Yant Paet Thit (8-pointed sacred star squares)
+  for (const rot of [0, Math.PI / 4]) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    const side = 190 * Math.SQRT2;
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(-side / 2, -side / 2, side, side);
+    ctx.strokeStyle = "rgba(251, 146, 60, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-side / 2 + 8, -side / 2 + 8, side - 16, side - 16);
+    ctx.restore();
+  }
+
+  // 8-petal sacred lotus ring
+  ctx.strokeStyle = "rgba(254, 240, 138, 0.92)";
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(0, -90);
+    ctx.quadraticCurveTo(28, -118, 0, -144);
+    ctx.quadraticCurveTo(-28, -118, 0, -90);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 16 outer sacred ticks + triple-dot Yant marks
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    ctx.fillStyle = i % 2 === 0 ? "rgba(254, 240, 138, 0.98)" : "rgba(56, 189, 248, 0.9)";
+    if (i % 2 === 0) {
+      ctx.beginPath();
+      ctx.arc(0, -206, 4.5, 0, Math.PI * 2);
+      ctx.arc(-9, -203, 2.5, 0, Math.PI * 2);
+      ctx.arc(9, -203, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(-2, -214, 4, 16);
+    }
+    ctx.restore();
+  }
+
+  // Central Unalom spiral + sacred upward finial
+  ctx.strokeStyle = "rgba(254, 249, 195, 0.98)";
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let t = 0; t <= Math.PI * 3.5; t += 0.15) {
+    const r = 4 + t * 2.5;
+    const x = cx + Math.cos(t) * r;
+    const y = cy + 16 + Math.sin(t) * r;
+    if (t === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.lineTo(cx - 10, cy - 18);
+  ctx.lineTo(cx + 10, cy - 32);
+  ctx.lineTo(cx - 8, cy - 46);
+  ctx.lineTo(cx, cy - 66);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function getSharedVfxResources() {
+  if (sharedVfxResources || !THREE) return sharedVfxResources;
+  sharedVfxResources = {
+    puddleGeo: trackVfxGeo(new THREE.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2)),
+    puddleRingGeo: trackVfxGeo(new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2)),
+    dropletGeo: trackVfxGeo(new THREE.SphereGeometry(0.032, 8, 8)),
+    projectileGeo: trackVfxGeo(new THREE.DodecahedronGeometry(0.09, 0)),
+    trailRingGeo: trackVfxGeo(new THREE.TorusGeometry(0.095, 0.015, 6, 14)),
+    trailNodeGeo: trackVfxGeo(new THREE.SphereGeometry(0.055, 8, 8)),
+    impactFlashGeo: trackVfxGeo(new THREE.SphereGeometry(0.14, 12, 10)),
+    impactRingGeo: trackVfxGeo(new THREE.RingGeometry(0.14, 0.24, 20)),
+    sparkCoreGeo: trackVfxGeo(new THREE.OctahedronGeometry(0.11, 0)),
+    sparkRayGeo: trackVfxGeo(new THREE.BoxGeometry(0.018, 0.018, 0.24)),
+    sparkFlareGeo: trackVfxGeo(new THREE.PlaneGeometry(0.48, 0.075)),
+    slashArcGeo: trackVfxGeo(new THREE.RingGeometry(0.32, 0.54, 24, 1, -Math.PI * 0.42, Math.PI * 0.84)),
+    yantPlaneGeo: trackVfxGeo(new THREE.PlaneGeometry(1.38, 1.38)),
+    yantRingGeo: trackVfxGeo(new THREE.RingGeometry(0.62, 0.68, 32)),
+    orbCoreGeo: trackVfxGeo(new THREE.SphereGeometry(0.105, 14, 12)),
+    orbAuraGeo: trackVfxGeo(new THREE.SphereGeometry(0.17, 14, 12)),
+    beamGeo: trackVfxGeo(new THREE.CylinderGeometry(0.022, 0.032, 1, 10).rotateX(Math.PI / 2)),
+    beamAuraGeo: trackVfxGeo(new THREE.CylinderGeometry(0.068, 0.095, 1, 12).rotateX(Math.PI / 2)),
+    yantTexture: trackVfxTex(buildYantRuneTexture()),
+  };
+  return sharedVfxResources;
+}
+
+function disposeVfxResources() {
+  for (const g of vfxGeometries) g.dispose?.();
+  for (const m of vfxMaterials) m.dispose?.();
+  for (const tex of vfxTextures) tex.dispose?.();
+  vfxGeometries.clear();
+  vfxMaterials.clear();
+  vfxTextures.clear();
+  sharedVfxResources = null;
+}
+
+function getOrCreateVfxEntry(vfxGroup, vfxPool, key, buildFn) {
+  if (vfxPool.has(key)) return vfxPool.get(key);
+  const entry = buildFn(getSharedVfxResources());
+  entry.group.visible = false;
+  vfxGroup.add(entry.group);
+  vfxPool.set(key, entry);
+  return entry;
+}
+
+function getSpillColorHex(itemType) {
+  if (itemType === "coffee_cup") return 0x3b2114;
+  if (itemType === "bottle_beer") return 0xd97706;
+  if (itemType === "bottle_liquor") return 0x92400e;
+  return 0x38bdf8;
+}
+
+function resolveVfxTargetPos(targetId, targetPos, actorState, item, solved, fallbackDist) {
+  if (targetId) {
+    if (solved.actorStates.has(targetId)) {
+      const ta = solved.actorStates.get(targetId);
+      return [ta.x, ta.y + 0.95, ta.z];
+    }
+    if (item.propPlacements.has(targetId)) {
+      const pr = item.propPlacements.get(targetId);
+      return [pr.x, pr.y + 0.7, pr.z];
+    }
+    if (solved.itemStates.has(targetId)) {
+      const it = solved.itemStates.get(targetId);
+      return [it.restPos[0], it.restPos[1] + 0.1, it.restPos[2]];
+    }
+  }
+  if (Array.isArray(targetPos)) {
+    return [Number(targetPos[0]), Math.max(0.12, Number(targetPos[1] ?? 0)), Number(targetPos[2])];
+  }
+  const yaw = actorState.rotationY || 0;
+  return [
+    actorState.x + Math.sin(yaw) * fallbackDist,
+    actorState.y + 0.95,
+    actorState.z + Math.cos(yaw) * fallbackDist,
+  ];
+}
+
+function updateShotVfx(item, solved, progress, t) {
+  if (!item?.vfxGroup || !item?.vfxPool || !THREE) return;
+  for (const entry of item.vfxPool.values()) {
+    entry.group.visible = false;
+  }
+
+  // 1. drop_spill: cup falls & tumbles from hand (0.15..0.44), lands/tips on floor, puddle & splash burst (0.42..0.92)
+  for (const [actorId, base] of item.actorBasePlacements.entries()) {
+    const steps = normalizeActorSteps(base.actor, base);
+    steps.forEach((st, si) => {
+      if (st.type !== "drop_spill" || progress < st.start) return;
+      const dur = Math.max(0.001, st.end - st.start);
+      const stepU = progress > st.end ? 1 : Math.min(1, Math.max(0, (progress - st.start) / dur));
+      if (stepU < 0.15) return;
+
+      const actorSt = solved.actorStates.get(actorId);
+      const itState = st.object ? solved.itemStates.get(st.object) : null;
+      const yaw = actorSt ? actorSt.rotationY : (base.rotationY || 0);
+      const handSide = getActorHoldHand(base?.actor, actorSt ? actorSt.x : base.x) === "left" ? -1 : 1;
+      const sc = base?.scale ?? 1;
+      const hScale = (base?.height ?? 1) * sc;
+      const ax = actorSt ? actorSt.x : base.x;
+      const ay = actorSt ? actorSt.y : (base.y || 0);
+      const az = actorSt ? actorSt.z : base.z;
+      const startX = ax + Math.cos(yaw) * (handSide * 0.24 * sc) + Math.sin(yaw) * 0.3;
+      const startY = ay + 0.92 * hScale;
+      const startZ = az - Math.sin(yaw) * (handSide * 0.24 * sc) + Math.cos(yaw) * 0.3;
+      const px = itState ? itState.restPos[0] : ax + Math.sin(yaw) * 0.36;
+      const pz = itState ? itState.restPos[2] : az + Math.cos(yaw) * 0.36;
+      const itemType = itState?.type || base.actor?.hold || st.object;
+      const colorHex = getSpillColorHex(itemType);
+
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `drop:${actorId}:${si}`, (res) => {
+        const g = new THREE.Group();
+        const puddleMat = trackVfxMat(new THREE.MeshStandardMaterial({
+          color: colorHex,
+          roughness: 0.14,
+          metalness: 0.08,
+          emissive: colorHex,
+          emissiveIntensity: 0.04,
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        }));
+        const puddleGroup = new THREE.Group();
+        const lobes = [
+          { x: 0, z: 0, sx: 1.0, sz: 0.84, ry: 0.2 },
+          { x: 0.22, z: 0.1, sx: 0.66, sz: 0.54, ry: 0.7 },
+          { x: -0.2, z: 0.14, sx: 0.58, sz: 0.68, ry: -0.5 },
+          { x: 0.06, z: -0.2, sx: 0.52, sz: 0.44, ry: 1.1 },
+        ];
+        for (const l of lobes) {
+          const disc = new THREE.Mesh(res.puddleGeo, puddleMat);
+          disc.position.set(l.x, 0, l.z);
+          disc.scale.set(l.sx, 1, l.sz);
+          disc.rotation.y = l.ry;
+          puddleGroup.add(disc);
+        }
+        puddleGroup.position.set(0, 0.015, 0);
+
+        const ringMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+        }));
+        const ring = new THREE.Mesh(res.puddleRingGeo, ringMat);
+        ring.position.set(0, 0.017, 0);
+
+        const dropMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        }));
+        const droplets = [];
+        for (let i = 0; i < 12; i++) {
+          const d = new THREE.Mesh(res.dropletGeo, dropMat);
+          droplets.push(d);
+          g.add(d);
+        }
+        const cupProp = buildHandProp(THREE, itemType === "coffee_cup" || !itemType ? "coffee_cup" : itemType);
+        const tippedCup = cupProp || new THREE.Group();
+        tippedCup.visible = false;
+        g.add(puddleGroup, ring, tippedCup);
+        return { group: g, puddleGroup, puddleMat, ring, ringMat, droplets, dropMat, tippedCup };
+      });
+
+      entry.group.visible = true;
+      entry.puddleMat.color.setHex(colorHex);
+      entry.puddleMat.emissive.setHex(colorHex);
+      entry.dropMat.color.setHex(colorHex);
+
+      const landX = px + Math.cos(yaw) * 0.24 + Math.sin(yaw) * 0.14;
+      const landZ = pz - Math.sin(yaw) * 0.24 + Math.cos(yaw) * 0.14;
+      const impactU = 0.42;
+
+      entry.tippedCup.visible = !itState;
+      if (entry.tippedCup.visible) {
+        if (stepU < impactU) {
+          const fallU = Math.min(1, Math.max(0, (stepU - 0.15) / (impactU - 0.15)));
+          const fx = startX + (landX - startX) * fallU;
+          const fz = startZ + (landZ - startZ) * fallU;
+          const fy = startY + (0.068 - startY) * (fallU * fallU);
+          entry.tippedCup.position.set(fx, fy, fz);
+          entry.tippedCup.rotation.set(fallU * (Math.PI / 2), 0, yaw + 0.55 * fallU);
+        } else {
+          const rollU = Math.min(1, (stepU - impactU) / 0.25);
+          const bounce = rollU < 0.5 ? Math.sin((rollU / 0.5) * Math.PI) * 0.045 : 0;
+          entry.tippedCup.position.set(landX + Math.cos(yaw) * 0.05 * rollU, 0.068 + bounce, landZ - Math.sin(yaw) * 0.05 * rollU);
+          entry.tippedCup.rotation.set(Math.PI / 2, 0, yaw + 0.55 + 0.25 * rollU);
+        }
+      }
+
+      const showPuddle = stepU >= impactU - 0.02;
+      entry.puddleGroup.visible = showPuddle;
+      if (showPuddle) {
+        const expandU = Math.min(1, Math.max(0, (stepU - (impactU - 0.02)) / 0.5));
+        const ease = 1 - (1 - expandU) * (1 - expandU);
+        entry.puddleGroup.position.set(px, 0.015, pz);
+        entry.puddleGroup.scale.set(0.14 + 0.98 * ease, 1, 0.12 + 0.84 * ease);
+        entry.puddleMat.opacity = 0.88;
+      }
+
+      const showSplash = progress <= st.end && stepU >= impactU && stepU <= 0.92;
+      entry.ring.visible = showSplash;
+      if (showSplash) {
+        const splashU = Math.min(1, Math.max(0, (stepU - impactU) / (0.92 - impactU)));
+        entry.ring.position.set(px, 0.017, pz);
+        entry.ring.scale.setScalar(0.2 + 1.05 * splashU);
+        entry.ringMat.opacity = 0.45 * (1 - splashU);
+        for (let i = 0; i < entry.droplets.length; i++) {
+          const d = entry.droplets[i];
+          d.visible = true;
+          const ang = (i / entry.droplets.length) * Math.PI * 2 + (i % 2) * 0.25;
+          const rad = 0.22 + ((i * 37) % 10) * 0.032;
+          const peak = 0.2 + ((i * 53) % 10) * 0.024;
+          d.position.set(
+            px + Math.cos(ang) * rad * splashU,
+            0.03 + 4 * peak * splashU * (1 - splashU),
+            pz + Math.sin(ang) * rad * splashU
+          );
+          d.scale.setScalar(Math.max(0.25, 1 - splashU * 0.62));
+        }
+        entry.dropMat.opacity = 0.86 * (1 - splashU * splashU);
+      } else {
+        for (let i = 0; i < entry.droplets.length; i++) {
+          entry.droplets[i].visible = false;
+        }
+      }
+    });
+  }
+
+  // 2. throw_at / sword_clash / cast_spell active per-actor VFX
+  const startVec = new THREE.Vector3();
+  const endVec = new THREE.Vector3();
+  const midVec = new THREE.Vector3();
+  const dirVec = new THREE.Vector3();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+
+  for (const [actorId, st] of solved.actorStates.entries()) {
+    const stepU = st.actionProgress;
+
+    if (st.activeAction === "throw_at" && stepU >= 0.35 && stepU <= 1.0) {
+      const inFlight = stepU <= 0.9;
+      const flyU = Math.min(1, (stepU - 0.35) / 0.55);
+      const base = item.actorBasePlacements.get(actorId);
+      const itState = st.activeObject ? solved.itemStates.get(st.activeObject) : null;
+      const itemObj = st.activeObject ? item.itemObjects.get(st.activeObject) : null;
+      if (itemObj && itState && itState.owner === null) {
+        itemObj.rotation.set(flyU * 14, flyU * 10, flyU * 16);
+      }
+
+      const target = resolveVfxTargetPos(st.activeTarget, st.activeTargetPos, st, item, solved, 1.45);
+      const aimYaw = Math.atan2(target[0] - st.x, target[2] - st.z);
+      const handSide = getActorHoldHand(base?.actor, st.x) === "left" ? -1 : 1;
+      const sc = base?.scale ?? 1;
+      const hScale = (base?.height ?? 1) * sc;
+      const hx = st.x + Math.cos(aimYaw) * (handSide * 0.24 * sc) + Math.sin(aimYaw) * 0.34;
+      const hy = st.y + 0.9 * hScale;
+      const hz = st.z - Math.sin(aimYaw) * (handSide * 0.24 * sc) + Math.cos(aimYaw) * 0.34;
+      const endY = Math.max(0.25, target[1]);
+      const dist = Math.hypot(target[0] - hx, target[2] - hz);
+      const arcHeight = Math.max(0.42, Math.min(1.35, dist * 0.36));
+
+      let px;
+      let py;
+      let pz;
+      if (itState && itState.owner === null) {
+        [px, py, pz] = itState.restPos;
+      } else {
+        px = hx + (target[0] - hx) * flyU;
+        pz = hz + (target[2] - hz) * flyU;
+        py = hy + (endY - hy) * flyU + 4 * arcHeight * flyU * (1 - flyU);
+      }
+
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `throw:${actorId}`, (res) => {
+        const g = new THREE.Group();
+        const projGroup = new THREE.Group();
+        const projMat = trackVfxMat(new THREE.MeshStandardMaterial({
+          color: 0x94a3b8, roughness: 0.45, metalness: 0.25, emissive: 0x334155, emissiveIntensity: 0.3,
+        }));
+        const proj = new THREE.Mesh(res.projectileGeo, projMat);
+        const ringMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xe2e8f0, transparent: true, opacity: 0.55, depthWrite: false,
+        }));
+        const ring = new THREE.Mesh(res.trailRingGeo, ringMat);
+        projGroup.add(proj, ring);
+
+        const trailNodes = [];
+        for (let i = 0; i < 4; i++) {
+          const tMat = trackVfxMat(new THREE.MeshBasicMaterial({
+            color: 0xf1f5f9, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending,
+          }));
+          const tMesh = new THREE.Mesh(res.trailNodeGeo, tMat);
+          trailNodes.push({ mesh: tMesh, mat: tMat });
+          g.add(tMesh);
+        }
+
+        const impactGroup = new THREE.Group();
+        const impCoreMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfef08a, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const impCore = new THREE.Mesh(res.impactFlashGeo, impCoreMat);
+        const impRingMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfb923c, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const impRing = new THREE.Mesh(res.impactRingGeo, impRingMat);
+        const impLight = new THREE.PointLight(0xfde047, 0, 3.0, 1.5);
+        impactGroup.add(impCore, impRing, impLight);
+
+        g.add(projGroup, impactGroup);
+        return { group: g, projGroup, proj, ring, ringMat, trailNodes, impactGroup, impCore, impCoreMat, impRing, impRingMat, impLight };
+      });
+
+      entry.group.visible = true;
+      entry.group.position.set(0, 0, 0);
+
+      entry.projGroup.visible = inFlight;
+      if (inFlight) {
+        entry.projGroup.position.set(px, py, pz);
+        entry.proj.visible = !itemObj;
+        entry.proj.scale.setScalar(1.35);
+        entry.proj.rotation.set(flyU * 16, flyU * 12, flyU * 14);
+        entry.ring.rotation.set(flyU * 10, t * 8, flyU * 14);
+        entry.ring.scale.setScalar(1.35);
+        entry.ringMat.opacity = 0.65 * Math.sin(flyU * Math.PI);
+      }
+
+      const arcSin = Math.sin(flyU * Math.PI);
+      for (let i = 0; i < entry.trailNodes.length; i++) {
+        const tn = entry.trailNodes[i];
+        const uTrail = flyU - (i + 1) * 0.055;
+        tn.mesh.visible = inFlight && uTrail > 0;
+        if (!tn.mesh.visible) continue;
+        const tx = hx + (target[0] - hx) * uTrail;
+        const tz = hz + (target[2] - hz) * uTrail;
+        const ty = hy + (endY - hy) * uTrail + 4 * arcHeight * uTrail * (1 - uTrail);
+        tn.mesh.position.set(tx, ty, tz);
+        tn.mesh.scale.setScalar(1.35 * (0.88 - i * 0.18));
+        tn.mat.opacity = (0.58 - i * 0.12) * Math.max(0.25, arcSin);
+      }
+
+      const showImpact = stepU >= 0.82;
+      entry.impactGroup.visible = showImpact;
+      if (showImpact) {
+        const impU = Math.min(1, (stepU - 0.82) / 0.18);
+        const fade = 1 - impU;
+        entry.impactGroup.position.set(target[0], endY, target[2]);
+        entry.impCore.scale.setScalar(0.5 + impU * 1.4);
+        entry.impCoreMat.opacity = 0.95 * fade;
+        entry.impRing.scale.setScalar(0.6 + impU * 2.1);
+        entry.impRingMat.opacity = 0.85 * fade;
+        entry.impLight.intensity = 2.8 * fade;
+      }
+    }
+
+    if (st.activeAction === "sword_clash" && stepU >= 0.34 && stepU <= 0.68) {
+      // Avoid duplicate burst when two actors clash against each other simultaneously
+      const opp = st.activeTarget ? solved.actorStates.get(st.activeTarget) : null;
+      if (opp && opp.activeAction === "sword_clash" && opp.activeTarget === actorId && actorId > st.activeTarget) {
+        continue;
+      }
+      const flashU = (stepU - 0.34) / 0.34;
+      const burst = Math.sin(flashU * Math.PI);
+      const target = resolveVfxTargetPos(st.activeTarget, st.activeTargetPos, st, item, solved, 1.25);
+      const mx = (st.x + target[0]) * 0.5;
+      const my = st.y + 1.05;
+      const mz = (st.z + target[2]) * 0.5;
+
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `clash:${actorId}`, (res) => {
+        const g = new THREE.Group();
+        const coreMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfde047, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const core = new THREE.Mesh(res.sparkCoreGeo, coreMat);
+        const flareMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfde047, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const flareA = new THREE.Mesh(res.sparkFlareGeo, flareMat);
+        const flareB = new THREE.Mesh(res.sparkFlareGeo, flareMat);
+        flareA.rotation.z = Math.PI / 4;
+        flareB.rotation.z = -Math.PI / 4;
+
+        const goldMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfde047, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const orangeMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfb923c, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const sparks = [];
+        for (let i = 0; i < 14; i++) {
+          const theta = (i / 14) * Math.PI * 2;
+          const phi = ((i % 3) - 1) * 0.55;
+          const dx = Math.cos(theta) * Math.cos(phi);
+          const dy = Math.sin(phi);
+          const dz = Math.sin(theta) * Math.cos(phi);
+          const sp = new THREE.Mesh(res.sparkRayGeo, i % 2 === 0 ? goldMat : orangeMat);
+          sparks.push({ mesh: sp, dir: [dx, dy, dz], speed: 0.48 + (i % 4) * 0.11 });
+          g.add(sp);
+        }
+        const slashMatA = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfef08a, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const slashMatB = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfb923c, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const slashArcA = new THREE.Mesh(res.slashArcGeo, slashMatA);
+        const slashArcB = new THREE.Mesh(res.slashArcGeo, slashMatB);
+
+        const light = new THREE.PointLight(0xfde047, 0, 3.4, 1.6);
+        g.add(core, flareA, flareB, slashArcA, slashArcB, light);
+        return { group: g, core, coreMat, flareA, flareB, flareMat, goldMat, orangeMat, sparks, slashArcA, slashArcB, slashMatA, slashMatB, light };
+      });
+
+      entry.group.visible = true;
+      entry.group.position.set(mx, my, mz);
+      entry.core.scale.setScalar(0.35 + burst * 1.25);
+      entry.core.rotation.set(flashU * 4, flashU * 5, 0);
+      entry.coreMat.opacity = burst;
+      entry.flareA.scale.set(0.45 + burst * 1.55, 0.55 + burst * 0.85, 1);
+      entry.flareB.scale.set(0.45 + burst * 1.55, 0.55 + burst * 0.85, 1);
+      entry.flareA.rotation.z = Math.PI / 4 + flashU * 0.8;
+      entry.flareB.rotation.z = -Math.PI / 4 + flashU * 0.8;
+      entry.flareMat.opacity = burst * 0.95;
+      entry.slashArcA.scale.setScalar(0.65 + burst * 0.75);
+      entry.slashArcB.scale.setScalar(0.65 + burst * 0.75);
+      entry.slashArcA.rotation.set(0.35, 0.4, -0.55 + flashU * 1.1);
+      entry.slashArcB.rotation.set(-0.35, -0.4, 2.55 - flashU * 1.1);
+      entry.slashMatA.opacity = burst * 0.78;
+      entry.slashMatB.opacity = burst * 0.72;
+      entry.goldMat.opacity = burst;
+      entry.orangeMat.opacity = burst * 0.95;
+      entry.light.intensity = burst * 3.5;
+
+      for (const sp of entry.sparks) {
+        const dist = 0.08 + flashU * sp.speed;
+        dirVec.set(sp.dir[0], sp.dir[1], sp.dir[2]).normalize();
+        sp.mesh.position.copy(dirVec).multiplyScalar(dist);
+        sp.mesh.quaternion.setFromUnitVectors(zAxis, dirVec);
+        sp.mesh.scale.set(0.9, 0.9, 0.45 + burst * 1.2);
+      }
+    }
+
+    if (st.activeAction === "cast_spell") {
+      const circleAlpha = stepU < 0.15 ? stepU / 0.15 : stepU > 0.85 ? (1 - stepU) / 0.15 : 1;
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `spell:${actorId}`, (res) => {
+        const g = new THREE.Group();
+        const yantGroup = new THREE.Group();
+        const yantMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          map: res.yantTexture || null,
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.94,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const yantDisc = new THREE.Mesh(res.yantTexture ? res.yantPlaneGeo : res.yantRingGeo, yantMat);
+        const accentMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const accentRing = new THREE.Mesh(res.yantRingGeo, accentMat);
+        accentRing.position.z = 0.012;
+        yantGroup.add(yantDisc, accentRing);
+
+        const orbCoreMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfef08a, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const orbAuraMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfb923c, transparent: true, opacity: 0.65, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const orb = new THREE.Group();
+        orb.add(new THREE.Mesh(res.orbCoreGeo, orbCoreMat), new THREE.Mesh(res.orbAuraGeo, orbAuraMat));
+        const beamMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfffbeb, transparent: true, opacity: 0.96, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const beam = new THREE.Mesh(res.beamGeo, beamMat);
+        const beamAuraMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfbbf24, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const beamAura = new THREE.Mesh(res.beamAuraGeo, beamAuraMat);
+        const light = new THREE.PointLight(0xfbbf24, 0, 4.0, 1.5);
+        const impactLight = new THREE.PointLight(0xfde047, 0, 3.8, 1.4);
+        g.add(yantGroup, orb, beam, beamAura, light, impactLight);
+        return { group: g, yantGroup, yantDisc, yantMat, accentRing, accentMat, orb, orbCoreMat, orbAuraMat, beam, beamMat, beamAura, beamAuraMat, light, impactLight };
+      });
+
+      const base = item.actorBasePlacements.get(actorId);
+      const hScale = (base?.height ?? 1) * (base?.scale ?? 1);
+      const yaw = st.rotationY || 0;
+
+      entry.group.visible = true;
+      entry.yantGroup.position.set(
+        st.x + Math.sin(yaw) * 0.46,
+        st.y + 1.05 * hScale,
+        st.z + Math.cos(yaw) * 0.46
+      );
+      entry.yantGroup.rotation.set(-(Math.PI / 2 - (62 * Math.PI) / 180), 0, 0);
+      const circleScale = 0.78 + 0.16 * circleAlpha + Math.sin(t * 7.5) * 0.04;
+      entry.yantGroup.scale.setScalar(circleScale);
+      entry.yantDisc.rotation.z = t * 1.45;
+      entry.yantMat.opacity = 0.94 * circleAlpha;
+
+      entry.accentRing.rotation.z = -t * 2.1;
+      entry.accentRing.scale.setScalar(1.05);
+      entry.accentMat.opacity = 0.55 * circleAlpha;
+
+      startVec.set(st.x + Math.sin(yaw) * 0.38, st.y + 1.24 * hScale, st.z + Math.cos(yaw) * 0.38);
+      const tgt = resolveVfxTargetPos(st.activeTarget, st.activeTargetPos, st, item, solved, 2.2);
+      endVec.set(tgt[0], tgt[1], tgt[2]);
+      entry.impactLight.position.copy(endVec);
+
+      if (stepU < 0.35) {
+        const ch = stepU / 0.35;
+        entry.orb.position.copy(startVec);
+        entry.orb.scale.setScalar(0.28 + 0.82 * ch);
+        entry.orbCoreMat.opacity = 0.95 * ch;
+        entry.orbAuraMat.opacity = 0.65 * ch;
+        entry.beam.visible = false;
+        entry.beamAura.visible = false;
+        entry.light.position.copy(startVec);
+        entry.light.intensity = 2.0 * ch;
+        entry.impactLight.intensity = 0;
+      } else if (stepU <= 0.85) {
+        const travelU = (stepU - 0.35) / 0.5;
+        midVec.lerpVectors(startVec, endVec, travelU);
+        midVec.y += Math.sin(travelU * Math.PI) * 0.08;
+        entry.orb.position.copy(midVec);
+        const pulse = 1.0 + Math.sin(t * 20) * 0.16;
+        entry.orb.scale.setScalar(pulse);
+        entry.orbCoreMat.opacity = 0.98;
+        entry.orbAuraMat.opacity = 0.72;
+        entry.light.position.copy(midVec);
+        entry.light.intensity = 2.6;
+        entry.impactLight.intensity = stepU >= 0.55 ? 2.8 * Math.min(1, (stepU - 0.55) / 0.15) : 0;
+
+        dirVec.subVectors(midVec, startVec);
+        const beamDist = dirVec.length();
+        const showBeam = beamDist > 0.04;
+        entry.beam.visible = showBeam;
+        entry.beamAura.visible = showBeam;
+        if (showBeam) {
+          dirVec.divideScalar(beamDist);
+          entry.beam.position.lerpVectors(startVec, midVec, 0.5);
+          entry.beam.quaternion.setFromUnitVectors(zAxis, dirVec);
+          entry.beamAura.position.copy(entry.beam.position);
+          entry.beamAura.quaternion.copy(entry.beam.quaternion);
+          const wPulse = 0.85 + Math.sin(t * 24) * 0.18;
+          entry.beam.scale.set(wPulse, wPulse, beamDist);
+          entry.beamAura.scale.set(wPulse * 1.15, wPulse * 1.15, beamDist);
+          entry.beamMat.opacity = 0.96 * (1 - travelU * 0.18);
+          entry.beamAuraMat.opacity = 0.48 * (1 - travelU * 0.22);
+        }
+      } else {
+        const impU = (stepU - 0.85) / 0.15;
+        entry.orb.position.copy(endVec);
+        entry.orb.scale.setScalar(1.0 + impU * 1.45);
+        entry.orbCoreMat.opacity = 0.95 * (1 - impU);
+        entry.orbAuraMat.opacity = 0.7 * (1 - impU);
+        dirVec.subVectors(endVec, startVec);
+        const fullDist = dirVec.length();
+        const showBeam = fullDist > 0.04;
+        entry.beam.visible = showBeam;
+        entry.beamAura.visible = showBeam;
+        if (showBeam) {
+          dirVec.divideScalar(fullDist);
+          entry.beam.position.lerpVectors(startVec, endVec, 0.5);
+          entry.beam.quaternion.setFromUnitVectors(zAxis, dirVec);
+          entry.beamAura.position.copy(entry.beam.position);
+          entry.beamAura.quaternion.copy(entry.beam.quaternion);
+          const wFade = 1 - impU * 0.6;
+          entry.beam.scale.set(wFade, wFade, fullDist);
+          entry.beamAura.scale.set(wFade * 1.15, wFade * 1.15, fullDist);
+          entry.beamMat.opacity = 0.8 * (1 - impU);
+          entry.beamAuraMat.opacity = 0.4 * (1 - impU);
+        }
+        entry.light.position.copy(endVec);
+        entry.light.intensity = 2.8 * (1 - impU);
+        entry.impactLight.intensity = 3.2 * (1 - impU);
+      }
+    }
+  }
+}
 
 function parseHexRgb(hex) {
   if (typeof hex !== "string") return [11, 15, 28];
@@ -83,9 +856,12 @@ function updateGradeOverlay(grade, effects, t) {
   }
 
   const layers = [
-    `radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 48%, rgba(${vr}, ${vg}, ${vb}, ${vig.toFixed(3)}) 100%)`,
+    `radial-gradient(ellipse at 50% 44%, rgba(0, 0, 0, 0) 38%, rgba(${vr}, ${vg}, ${vb}, ${vig.toFixed(3)}) 100%)`,
     `linear-gradient(${grade.gradeTint}, ${grade.gradeTint})`,
   ];
+  if (grade.atmosphereWash) {
+    layers.splice(1, 0, grade.atmosphereWash);
+  }
 
   if (fx.includes("spotlight")) {
     layers.unshift(
@@ -255,6 +1031,13 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
 
     obj.name = propId;
     obj.scale.setScalar(placement.scale);
+    if (stageInfo.config.grounded && Math.abs(placement.y) < 0.05) {
+      addContactShadow(obj, isChar);
+      const sh = obj.getObjectByName("contact-shadow");
+      if (sh && placement.scale > 0 && placement.scale !== 1) {
+        sh.position.y = 0.012 / Math.max(0.1, placement.scale);
+      }
+    }
     let px = placement.x;
     let pz = placement.z;
     if (hasCenterPedestalProp && placement.rendererType === "pedestal_object" && (!prop.at || prop.at === "center")) {
@@ -299,6 +1082,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       pose: actor.pose || shot?.pose || "idle",
       action: actor.action || null,
       hold: actor.hold || null,
+      holdGlb: actor.holdGlb || null,
       holdHand: getActorHoldHand(actor, placement.x),
       indicator: actor.indicator || null,
       expression: actor.expression || null,
@@ -308,6 +1092,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       silhouette: Boolean(actor.silhouette),
       seed: actor.seed ?? baseSeed * 31 + idx + 1,
     });
+    if (stageInfo.config.grounded && Math.abs(placement.y) < 0.05) addContactShadow(obj, true);
     obj.name = actorId;
     obj.userData.actorId = actorId;
     obj.userData.actorPose = actor.pose || null;
@@ -349,7 +1134,12 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     group.add(hero);
   }
 
-  return { group, shot, propPlacements, propObjects, actorBasePlacements, actorObjects, itemObjects };
+  const vfxGroup = new THREE.Group();
+  vfxGroup.name = "vfx-group";
+  group.add(vfxGroup);
+  const vfxPool = new Map();
+
+  return { group, shot, propPlacements, propObjects, actorBasePlacements, actorObjects, itemObjects, vfxGroup, vfxPool };
 }
 
 /**
@@ -367,8 +1157,16 @@ export async function init(root, storyboard, timing, opts = {}) {
 
   viewportWidth = Number(storyboard?.meta?.width || 1080);
   viewportHeight = Number(storyboard?.meta?.height || 1920);
+  if (renderer || environmentTarget || shadowGeometry || shadowMaterial || gradeOverlay) {
+    dispose();
+  }
+
   defaultMoodName = storyboard?.mood || "calm";
   storyboardSeed = Number(storyboard?.seed ?? 1);
+  speechEnvelope = Array.isArray(timing?.speechEnvelope) && timing.speechEnvelope.length > 0
+    ? timing.speechEnvelope
+    : null;
+  speechEnvelopeFps = Number(timing?.speechEnvelopeFps || storyboard?.meta?.fps || 30);
 
   renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -388,6 +1186,7 @@ export async function init(root, storyboard, timing, opts = {}) {
     gradeOverlay.remove();
     gradeOverlay = null;
     speedLinesOverlay = null;
+    foregroundOverlay = null;
   }
 
   root.innerHTML = "";
@@ -417,12 +1216,27 @@ export async function init(root, storyboard, timing, opts = {}) {
       "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
     speedLinesOverlay.style.maskImage =
       "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
-    gradeOverlay.appendChild(speedLinesOverlay);
+    foregroundOverlay = document.createElement("div");
+    foregroundOverlay.setAttribute("data-le-foreground", "1");
+    foregroundOverlay.style.position = "absolute";
+    foregroundOverlay.style.display = "none";
+    gradeOverlay.append(foregroundOverlay, speedLinesOverlay);
 
     root.appendChild(gradeOverlay);
   }
 
   scene = new THREE.Scene();
+  const { RoomEnvironment } = await importWithFallback(
+    "/node_modules/three/examples/jsm/environments/RoomEnvironment.js",
+    "https://esm.sh/three@0.170.0/examples/jsm/environments/RoomEnvironment.js"
+  );
+  const room = new RoomEnvironment();
+  const generator = new THREE.PMREMGenerator(renderer);
+  environmentTarget = generator.fromScene(room, 0.04);
+  scene.environment = environmentTarget.texture;
+  room.dispose();
+  generator.dispose();
+  initContactShadows();
 
   const firstShot = storyboard?.shots?.[0];
   defaultLightingName = firstShot?.lighting || storyboard?.lighting || null;
@@ -468,9 +1282,26 @@ export async function init(root, storyboard, timing, opts = {}) {
   camera.position.set(...activeStage.config.basePos);
   camera.lookAt(...activeStage.config.baseTarget);
 
-  // Preload Forma GLB models if available under projectDir/assets/forma/<id>.glb
+  // Preload Forma GLB models & optional character hair.glb / holdGlb assets
   loadedAssets = new Map();
   const baseDir = opts.projectDir ? opts.projectDir.replace(/\/+$/, "") : "";
+  const hairGlbUrls = new Set();
+  const holdGlbUrls = new Set();
+  if (storyboard?.cast && typeof storyboard.cast === "object") {
+    for (const def of Object.values(storyboard.cast)) {
+      if (typeof def?.hair?.glb === "string" && def.hair.glb.trim()) hairGlbUrls.add(def.hair.glb.trim());
+    }
+  }
+  for (const shot of shots) {
+    for (const actor of shot.actors || []) {
+      if (typeof actor?.hair?.glb === "string" && actor.hair.glb.trim()) hairGlbUrls.add(actor.hair.glb.trim());
+      if (typeof actor?.holdGlb === "string" && actor.holdGlb.trim()) holdGlbUrls.add(actor.holdGlb.trim());
+    }
+    for (const prop of shot.props || []) {
+      if (typeof prop?.hair?.glb === "string" && prop.hair.glb.trim()) hairGlbUrls.add(prop.hair.glb.trim());
+    }
+  }
+  const preloadJobs = [];
   if (baseDir) {
     const ids = new Set();
     for (const shot of shots) {
@@ -478,12 +1309,22 @@ export async function init(root, storyboard, timing, opts = {}) {
         if (part?.id) ids.add(part.id);
       }
     }
-    await Promise.all(
-      [...ids].map(async (id) => {
-        const model = await tryLoadGlb(GLTFLoader, `${baseDir}/assets/forma/${encodeURIComponent(id)}.glb`);
-        if (model) loadedAssets.set(id, model);
-      })
-    );
+    for (const id of ids) {
+      preloadJobs.push(
+        tryLoadGlb(GLTFLoader, `${baseDir}/assets/forma/${encodeURIComponent(id)}.glb`).then((model) => {
+          if (model) loadedAssets.set(id, model);
+        })
+      );
+    }
+  }
+  for (const url of hairGlbUrls) {
+    preloadJobs.push(preloadHairGlb(THREE, GLTFLoader, url, { baseDir }));
+  }
+  for (const url of holdGlbUrls) {
+    preloadJobs.push(preloadHandPropGlb(THREE, GLTFLoader, url, { baseDir }));
+  }
+  if (preloadJobs.length > 0) {
+    await Promise.all(preloadJobs);
   }
 
   subjectRoot = new THREE.Group();
@@ -550,6 +1391,12 @@ export function seek(t, shot, ctx = {}) {
   }
 
   const isSpeech = ctx.phase === "speech";
+  let speechAmp = null;
+  if (speechEnvelope && speechEnvelope.length > 0) {
+    const frameIdx = Math.floor(t * speechEnvelopeFps);
+    const rawAmp = frameIdx >= 0 && frameIdx < speechEnvelope.length ? Number(speechEnvelope[frameIdx]) : 0;
+    speechAmp = Number.isFinite(rawAmp) ? Math.max(0, Math.min(1, rawAmp)) : 0;
+  }
 
   // 2. Toggle active shot group & evaluate pure deterministic locomotion/interactions
   const progress = Number(ctx.progress ?? 0);
@@ -593,18 +1440,31 @@ export function seek(t, shot, ctx = {}) {
             ? Boolean(actorObj.userData.talkingOverride) && isSpeech
             : isSpeech;
         const animPose = st.pose;
-        const animAction =
-          st.activeAction === "approach_walk"
-            ? "walk"
-            : st.activeAction === "approach_run"
-              ? "running"
-              : st.activeAction;
+        const animAction = st.activeAction === "approach_walk" ? "walk" : st.activeAction;
+        const actorBase = item.actorBasePlacements.get(actorId);
+        let heldPropReleased = false;
+        if (actorBase) {
+          for (const step of normalizeActorSteps(actorBase.actor, actorBase)) {
+            const dur = Math.max(0.001, step.end - step.start);
+            if (step.type === "drop_spill" && progress >= step.start + dur * 0.15) {
+              heldPropReleased = true;
+              break;
+            }
+            if (step.type === "throw_at" && progress >= step.start + dur * 0.35) {
+              heldPropReleased = true;
+              break;
+            }
+          }
+        }
         animateCharacterPose(actorObj, animPose, t, {
           talking,
+          speechAmp,
           progress: st.actionProgress,
+          shotProgress: progress,
           action: animAction,
           evalState: st,
           hasOwnedItem: ownersWithItem.has(actorId),
+          heldPropReleased,
         });
       }
 
@@ -614,7 +1474,7 @@ export function seek(t, shot, ctx = {}) {
           const pose = child.userData.actorPose || shot?.pose || child.userData.basePose || "idle";
           const talking =
             child.userData.talkingOverride !== undefined ? Boolean(child.userData.talkingOverride) && isSpeech : isSpeech;
-          animateCharacterPose(child, pose, t, { talking, progress });
+          animateCharacterPose(child, pose, t, { talking, speechAmp, progress });
         }
       }
 
@@ -623,6 +1483,29 @@ export function seek(t, shot, ctx = {}) {
         const doorObj = item.propObjects.get(doorId);
         if (doorObj?.userData?.doorPivot) {
           doorObj.userData.doorPivot.rotation.y = angle;
+        }
+      }
+
+      // Apply deterministic moving prop transforms (e.g. vehicles driven by ride_moto / drive_car)
+      for (const [propId, propObj] of item.propObjects.entries()) {
+        const dyn = solved.propStates?.get(propId);
+        const basePl = item.propPlacements.get(propId);
+        if (dyn) {
+          propObj.position.set(dyn.x, dyn.y, dyn.z);
+          propObj.rotation.y = dyn.rotationY;
+          if (Array.isArray(propObj.userData?.wheels)) {
+            for (const w of propObj.userData.wheels) {
+              w.rotation.x = dyn.wheelSpin || 0;
+            }
+          }
+        } else if (basePl) {
+          propObj.position.set(basePl.x, basePl.y, basePl.z);
+          propObj.rotation.y = basePl.rotationY;
+          if (Array.isArray(propObj.userData?.wheels)) {
+            for (const w of propObj.userData.wheels) {
+              w.rotation.x = 0;
+            }
+          }
         }
       }
 
@@ -645,12 +1528,27 @@ export function seek(t, shot, ctx = {}) {
           itemObj.rotation.set(0, 0, 0);
         }
       }
+
+      // Update deterministic per-shot 3D VFX
+      updateShotVfx(item, solved, progress, t);
     }
   }
 
   // 3. Update decoupled mood, lighting, sky dome, effects, and post-grade overlay
   const moodName = shot?.mood || defaultMoodName;
   const lightingName = shot?.lighting || defaultLightingName;
+  const darkLighting = ["moonlight", "cold_corridor", "flicker", "dim-backlit", "neon-rim", "noir_rim"].includes(lightingName);
+  const dramaticLighting = ["candle", "warm_desk", "sunset"].includes(lightingName);
+  scene.environmentIntensity =
+    ["dread", "horror"].includes(moodName) || lightingName === "dim-backlit" || lightingName === "flicker"
+      ? 0.08
+      : darkLighting
+        ? 0.13
+        : dramaticLighting || ["tense", "urgent", "hollow"].includes(moodName)
+          ? 0.2
+          : ["clinical"].includes(moodName) || lightingName === "overcast"
+            ? 0.32
+            : 0.26;
   const effects = Array.isArray(shot?.effects) ? shot.effects : [];
   updateAtmosphere(atmosphereRig, {
     moodName,
@@ -664,22 +1562,46 @@ export function seek(t, shot, ctx = {}) {
   renderer.toneMappingExposure = grade.exposure;
   updateGradeOverlay(grade, effects, t);
 
-  // 4. Evaluate deterministic 9:16 camera rail (auto pullback for 3+ actors to avoid edge clipping)
+  // 4. Evaluate deterministic 9:16 camera rail (auto pullback for 3+ actors + dynamic impact punch)
   const activeItem = activeObjects.find((item) => item.shotId === targetId);
   const charCount = activeItem ? activeItem.actorObjects.size : 0;
   const railCfg =
     charCount >= 3
       ? { ...activeStage.config, basePos: [activeStage.config.basePos[0], activeStage.config.basePos[1], activeStage.config.basePos[2] + 0.65] }
       : activeStage.config;
+  const impactActions = [];
+  if (lastInteractionSnapshot?.actorStates) {
+    for (const st of lastInteractionSnapshot.actorStates.values()) {
+      if (st.activeAction === "sword_clash" || st.activeAction === "cast_spell") {
+        impactActions.push({ action: st.activeAction, u: st.actionProgress });
+      }
+    }
+  }
   const camState = evaluateCameraRail(
     shot?.camera || "slow-push",
     railCfg,
     progress,
-    t
+    t,
+    { impactActions }
   );
   camera.position.set(...camState.position);
   camera.lookAt(...camState.target);
   camera.updateMatrixWorld(true);
+
+  if (foregroundOverlay) {
+    const edge = shot?.camera === "close-up" && shot.foregroundEdge !== false
+      ? getForegroundEdge(shot.foregroundEdge, getSubjectBounds(), viewportWidth, viewportHeight)
+      : null;
+    foregroundOverlay.style.display = edge ? "block" : "none";
+    if (edge) {
+      foregroundOverlay.style.left = `${edge.x}px`;
+      foregroundOverlay.style.top = `${edge.y}px`;
+      foregroundOverlay.style.width = `${edge.w}px`;
+      foregroundOverlay.style.height = `${edge.h}px`;
+      foregroundOverlay.style.opacity = edge.opacity;
+      foregroundOverlay.style.backgroundImage = `radial-gradient(ellipse 100% 50% at ${edge.right ? "right" : "left"} center, rgba(9, 13, 24, 0.38), transparent)`;
+    }
+  }
 
   renderer.render(scene, camera);
 }
@@ -700,7 +1622,13 @@ export function getSubjectBounds() {
   const corner = new THREE.Vector3();
 
   for (const child of active.group.children) {
-    box.setFromObject(child);
+    if (child.name === "vfx-group") continue;
+    box.makeEmpty();
+    child.traverse((node) => {
+      if (node.isMesh && node.name !== "contact-shadow" && node.name !== "foot-dust" && !node.name.startsWith("cast-aura-")) {
+        box.expandByObject(node);
+      }
+    });
     if (box.isEmpty()) continue;
 
     let minX = Infinity;
@@ -786,7 +1714,22 @@ export function dispose() {
     gradeOverlay.remove();
     gradeOverlay = null;
     speedLinesOverlay = null;
+    foregroundOverlay = null;
   }
+  environmentTarget?.dispose();
+  shadowGeometry?.dispose();
+  shadowMaterial?.map.dispose();
+  shadowMaterial?.dispose();
+  disposeVfxResources();
+  clearHairGlbCache();
+  environmentTarget = shadowGeometry = shadowMaterial = null;
+  activeObjects = [];
+  stageMap.clear();
+  loadedAssets.clear();
+  activeStage = null;
+  subjectRoot = null;
+  stagesRoot = null;
+  lastInteractionSnapshot = null;
   if (renderer) {
     renderer.dispose?.();
     renderer = null;

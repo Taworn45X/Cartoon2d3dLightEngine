@@ -45,7 +45,10 @@
             "additionalProperties": false,
             "properties": {
               "style": { "type": "string", "enum": ["short", "bob", "long", "ponytail", "bun", "spiky", "bald", "wolf_cut", "curtain", "messy_curl", "twin_tails"] },
-              "color": { "type": "string", "minLength": 1 }
+              "color": { "type": "string", "minLength": 1 },
+              "glb": { "type": "string", "minLength": 1, "description": "Optional .glb hair mesh path/URL loaded onto 3D R15 head with procedural fallback" },
+              "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 },
+              "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
             }
           },
           "accessories": {
@@ -123,6 +126,7 @@
           "camera": { "type": "string", "default": "static" },
           "pose": { "type": "string" },
           "lighting": { "type": "string" },
+          "comicSfx": { "type": "boolean", "default": true, "description": "Optional 2D Thai comic SFX impact lettering (default true; set false to hide)" },
           "effects": {
             "type": "array",
             "description": "Optional decoupled atmospheric effects (3d-diorama)",
@@ -144,7 +148,10 @@
                   "additionalProperties": false,
                   "properties": {
                     "style": { "type": "string", "enum": ["short", "bob", "long", "ponytail", "bun", "spiky", "bald", "wolf_cut", "curtain", "messy_curl", "twin_tails"] },
-                    "color": { "type": "string", "minLength": 1 }
+                    "color": { "type": "string", "minLength": 1 },
+                    "glb": { "type": "string", "minLength": 1, "description": "Optional .glb hair mesh path/URL loaded onto 3D R15 head with procedural fallback" },
+                    "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 },
+                    "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
                   }
                 },
                 "accessories": {
@@ -164,6 +171,7 @@
                 "faceStyle": { "type": "string", "enum": ["3d", "decal"] },
                 "action": { "type": "string" },
                 "hold": { "type": "string" },
+                "holdGlb": { "type": "string", "minLength": 1 },
                 "object": { "type": "string" },
                 "target": { "type": "string" },
                 "seatOn": { "type": "string" },

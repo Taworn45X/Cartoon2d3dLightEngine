@@ -1,0 +1,151 @@
+{
+  "meta": {
+    "title": "VFX Combat Magic Spill 3D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "tense",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton"
+    },
+    "ploy": {
+      "character": "char_ploy"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "cafe_shop",
+      "mood": "tense",
+      "lighting": "warm_desk",
+      "camera": "wide-establish",
+      "effects": [],
+      "t": "แก้วกาแฟ [หกกระจาย] เต็มพื้น",
+      "say": "แก้วกาแฟหกกระจายเต็มพื้นครับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "drop_spill",
+          "hold": "coffee_cup",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "pose": "zombie_walk",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "alley",
+      "mood": "tense",
+      "lighting": "noir_rim",
+      "camera": "wide-establish",
+      "effects": [
+        "rain"
+      ],
+      "t": "ปาของใส่ [หลบแบบย่องเงียบ]",
+      "say": "ปาของใส่ หลบแบบย่องเงียบ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "throw_at",
+          "target": "ploy",
+          "hold": "frying_pan",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "pose": "sneak",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "isaan_road",
+      "mood": "urgent",
+      "lighting": "sunset",
+      "camera": "wide-establish",
+      "effects": [
+        "speed-lines"
+      ],
+      "t": "รำดาบไทย [ปะทะไฟแลบ]!",
+      "say": "รำดาบไทย ปะทะไฟแลบ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "sword_clash",
+          "hold": "thai_sword",
+          "target": "ploy",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "action": "sword_clash",
+          "hold": "thai_sword",
+          "target": "ton",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "s4",
+      "scene": "haunted_corridor",
+      "mood": "horror",
+      "lighting": "neon-rim",
+      "camera": "wide-establish",
+      "effects": [
+        "embers"
+      ],
+      "t": "ร่ายมนต์ขลัง [ปล่อยพลังยันต์]!",
+      "say": "ร่ายมนต์ขลัง ปล่อยพลังยันต์ครับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "cast_spell",
+          "hold": "wooden_staff",
+          "target": "ploy",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "pose": "scared",
+          "expression": "scared",
+          "at": "right"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_cafe_dress": "1.0.0#c0f3928038c4b78a",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_alley": "1.0.0#1ce86be99b00ee5a",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1",
+      "scene_haunted_corridor": "1.0.0#6c9cf4baebf73548",
+      "scene_isaan_road": "1.0.0#808db676d4b0ff7e"
+    }
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "meta": {
+    "title": "2 AM Alley Chase Twist 2D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-atmos",
+  "mood": "dread",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint"
+    },
+    "ton": {
+      "character": "char_ton"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "alley",
+      "mood": "dread",
+      "lighting": "dim-backlit",
+      "camera": "static",
+      "effects": [
+        "fog-heavy",
+        "rain"
+      ],
+      "t": "ตี [2 หน้าซอย] มีเงาวิ่งตามค่ะ",
+      "say": "ตีสองหน้าซอย มีเงาวิ่งตามค่ะ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "approach_run",
+          "silhouette": true,
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "convenience_store",
+      "mood": "tense",
+      "lighting": "streetlight",
+      "camera": "slow-push",
+      "effects": [
+        "rain"
+      ],
+      "t": "[มิ้นท์] รีบวิ่งเข้ามินิมาร์ทเลย",
+      "say": "มิ้นท์รีบวิ่งเข้ามินิมาร์ทเลย",
+      "actors": [
+        {
+          "cast": "mint",
+          "action": "run",
+          "enterFrom": "left",
+          "expression": "scared",
+          "indicator": "sweat",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "convenience_store",
+      "mood": "tense",
+      "lighting": "flicker",
+      "camera": "jolt",
+      "effects": [
+        "vignette-pulse"
+      ],
+      "t": "พอหันกลับไป [หัวใจแทบวาย]!",
+      "say": "พอหันกลับไป หัวใจแทบวาย",
+      "actors": [
+        {
+          "cast": "mint",
+          "pose": "shocked",
+          "expression": "surprised",
+          "indicator": "exclamation",
+          "at": "left"
+        },
+        {
+          "cast": "ton",
+          "pose": "waving",
+          "expression": "tired",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "s4",
+      "scene": "convenience_store",
+      "mood": "warm",
+      "lighting": "warm_desk",
+      "camera": "pull-back",
+      "effects": [],
+      "t": "ที่แท้ลืม [ถุงผ้า] ไว้หน้าร้านค่ะ",
+      "say": "ที่แท้ลืมถุงผ้าไว้หน้าร้านค่ะ",
+      "actors": [
+        {
+          "cast": "mint",
+          "pose": "facepalm",
+          "expression": "tired",
+          "at": "left"
+        },
+        {
+          "cast": "ton",
+          "pose": "shrug",
+          "hold": "briefcase",
+          "expression": "smug",
+          "at": "right"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_alley": "1.0.0#1ce86be99b00ee5a",
+      "scene_convenience_store": "1.0.0#adc86470ced3cf9f"
+    }
+  }
+}

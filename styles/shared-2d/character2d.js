@@ -7,6 +7,8 @@
  * Base height at scale=1.0, body.height=1.0 is ~430px (ideal for 1080x1920 9:16 framing).
  */
 
+import { getRunMotion, getRunStep, getShockStretch, isRunAction } from "../shared-motion.js";
+
 const BUILD_PROFILES = Object.freeze({
   slim: { torsoW: 92, limbW: 26, legW: 30 },
   regular: { torsoW: 108, limbW: 30, legW: 34 },
@@ -74,13 +76,30 @@ function resolveExpression(pose, action, opts, face) {
   if (face?.expression) return face.expression;
   if (pose === "cheering" || pose === "waving") return "happy";
   if (pose === "sad") return "sad";
-  if (pose === "angry" || pose === "punch_flurry" || action === "punch_flurry") return "angry";
-  if (pose === "shocked" || action === "shocked") return "surprised";
+  if (
+    pose === "angry" ||
+    pose === "punch_flurry" ||
+    action === "punch_flurry" ||
+    action === "throw_at" ||
+    action === "sword_clash"
+  ) {
+    return "angry";
+  }
+  if (pose === "shocked" || action === "shocked" || action === "drop_spill" || pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down") return "surprised";
+  if (pose === "ride_moto" || action === "ride_moto" || pose === "drive_car" || action === "drive_car") return "smug";
   if (pose === "scared" || action === "scared") return "scared";
   if (pose === "thinking" || action === "look_at") return "curious";
-  if (pose === "serious" || action === "open_door") return "serious";
+  if (
+    pose === "serious" ||
+    pose === "sneak" ||
+    action === "sneak" ||
+    action === "open_door" ||
+    action === "cast_spell"
+  ) {
+    return "serious";
+  }
   if (pose === "smug") return "smug";
-  if (pose === "tired") return "tired";
+  if (pose === "tired" || pose === "zombie_walk" || action === "zombie_walk") return "tired";
   if (face?.mouth === "open") return "surprised";
   return "neutral";
 }
@@ -1039,7 +1058,7 @@ function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, str
   }
 }
 
-function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, expr, face, hairColor, stroke, talking, t, ph, seed }) {
+function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, expr, face, hairColor, stroke, talking, speechAmp, t, ph, seed }) {
   const blink = (t + seed * 0.77) % 3.4 < 0.12;
   const eyeColor = face.eyeColor || "#111827";
   const boldBrows = face.brows === "bold";
@@ -1200,16 +1219,25 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   ctx.lineJoin = "round";
 
   if (talking) {
-    const openH = 5 + Math.abs(Math.sin(t * 14 + ph)) * 11;
-    ctx.beginPath();
-    ctx.ellipse(mouthX, mouthY, 12, openH, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    if (openH > 7) {
-      ctx.fillStyle = "#fb7185";
+    const hasAmp = typeof speechAmp === "number" && Number.isFinite(speechAmp);
+    const amp = hasAmp ? Math.max(0, Math.min(1, speechAmp)) : Math.abs(Math.sin(t * 14 + ph));
+    if (hasAmp && amp < 0.08) {
       ctx.beginPath();
-      ctx.ellipse(mouthX, mouthY + openH * 0.45, 7, openH * 0.32, 0, 0, Math.PI * 2);
+      ctx.arc(mouthX, mouthY - 3, 12, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    } else {
+      const openH = hasAmp ? 4 + amp * 12 : 5 + amp * 11;
+      const openW = hasAmp ? 10 + amp * 3 : 12;
+      ctx.beginPath();
+      ctx.ellipse(mouthX, mouthY, openW, openH, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      if (openH > 7) {
+        ctx.fillStyle = "#fb7185";
+        ctx.beginPath();
+        ctx.ellipse(mouthX, mouthY + openH * 0.45, 7, openH * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   } else if (expr === "happy") {
     ctx.beginPath();
@@ -1268,7 +1296,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   }
 }
 
-function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, isBackView, stroke, t, ph }) {
+function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, isBackView, stroke, t, ph, facingSign = 1 }) {
   if (!indicator) return;
   const bob = Math.sin(t * 6 + ph) * 5;
   const topY = headY - hatClearance;
@@ -1300,30 +1328,35 @@ function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, 
     const col = indicator === "question" ? "#facc15" : "#ef4444";
     const iy = topY - 22 + bob;
     ctx.save();
+    ctx.translate(0, iy);
+    if (facingSign < 0) ctx.scale(-1, 1);
     ctx.font = "800 54px Kanit, sans-serif";
     ctx.textAlign = "center";
     ctx.lineJoin = "round";
     ctx.lineWidth = 10;
     ctx.strokeStyle = "#ffffff";
-    ctx.strokeText(sym, 0, iy);
+    ctx.strokeText(sym, 0, 0);
     ctx.lineWidth = 6;
     ctx.strokeStyle = stroke;
-    ctx.strokeText(sym, 0, iy);
+    ctx.strokeText(sym, 0, 0);
     ctx.fillStyle = col;
-    ctx.fillText(sym, 0, iy);
+    ctx.fillText(sym, 0, 0);
     ctx.restore();
   } else if (indicator === "sweat") {
-    const sx = headR + 10;
-    const sy = headY - headR * 0.42 + bob * 0.5;
+    const sx = headR + 18;
+    const sy = headY - headR * 0.44 + bob * 0.5;
     ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 22);
+    ctx.quadraticCurveTo(sx + 16, sy + 2, sx, sy + 11);
+    ctx.quadraticCurveTo(sx - 16, sy + 2, sx, sy - 22);
+    ctx.closePath();
+    ctx.strokeStyle = "#e0f2fe";
+    ctx.lineWidth = 7.5;
+    ctx.stroke();
     ctx.fillStyle = "#38bdf8";
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - 20);
-    ctx.quadraticCurveTo(sx + 15, sy + 2, sx, sy + 10);
-    ctx.quadraticCurveTo(sx - 15, sy + 2, sx, sy - 20);
-    ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#e0f2fe";
@@ -1354,10 +1387,11 @@ function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, 
   }
 }
 
-function drawHandItem(ctx, item, x, y, stroke) {
+export function drawHandItem(ctx, item, x, y, stroke, itemOpts = {}) {
   if (!item) return;
   ctx.save();
   ctx.translate(x, y);
+  const angle = Number(itemOpts.angle ?? 0);
   ctx.lineWidth = 4;
   ctx.strokeStyle = stroke;
   ctx.lineJoin = "round";
@@ -1469,6 +1503,180 @@ function drawHandItem(ctx, item, x, y, stroke) {
     ctx.moveTo(42, -10);
     ctx.lineTo(42, 2);
     ctx.stroke();
+  } else if (item === "thai_sword") {
+    const tNow = Number(itemOpts.t ?? 0);
+    ctx.rotate(0.32 + angle);
+
+    // Dark wrapped hilt
+    ctx.fillStyle = "#1c1917";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3.5;
+    roundRect(ctx, -5.5, -6, 11, 34, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#57534e";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let wy = 0; wy <= 20; wy += 6) {
+      ctx.moveTo(-4, wy);
+      ctx.lineTo(4, wy + 4);
+    }
+    ctx.stroke();
+
+    // Brass pommel cap
+    ctx.fillStyle = "#d97706";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3;
+    roundRect(ctx, -7, 24, 14, 9, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brass guard & collar ferrule
+    ctx.fillStyle = "#f59e0b";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3.5;
+    roundRect(ctx, -15, -13, 30, 9, 4.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fde68a";
+    ctx.fillRect(-10, -11.5, 16, 2.5);
+    ctx.fillStyle = "#d97706";
+    roundRect(ctx, -7, -20, 14, 8, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Curved single-edged Thai blade
+    const traceBlade = () => {
+      ctx.beginPath();
+      ctx.moveTo(-4, -19);
+      ctx.quadraticCurveTo(-2, -68, 14, -116);
+      ctx.lineTo(26, -126);
+      ctx.quadraticCurveTo(11, -72, 6, -19);
+      ctx.closePath();
+    };
+    ctx.fillStyle = "#e2e8f0";
+    traceBlade();
+    ctx.fill();
+
+    ctx.save();
+    traceBlade();
+    ctx.clip();
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-4, -19);
+    ctx.quadraticCurveTo(-2, -68, 14, -116);
+    ctx.stroke();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(6, -19);
+    ctx.quadraticCurveTo(11, -72, 26, -126);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3.6;
+    traceBlade();
+    ctx.stroke();
+
+    if (tNow >= 0) {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(3, -54);
+      ctx.lineTo(10, -82);
+      ctx.stroke();
+    }
+  } else if (item === "wooden_staff") {
+    const tNow = Number(itemOpts.t ?? 0);
+    const pulse = 0.85 + 0.15 * Math.sin(tNow * 4.5);
+    ctx.rotate(0.2 + angle);
+
+    // Long wooden shaft
+    ctx.fillStyle = "#78350f";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3.6;
+    roundRect(ctx, -5.5, -112, 11, 222, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wood grain highlight + knots
+    ctx.fillStyle = "#b45309";
+    ctx.fillRect(-2.5, -108, 3.5, 214);
+    ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-2, 42);
+    ctx.quadraticCurveTo(2, 48, -1, 56);
+    ctx.moveTo(-1, -56);
+    ctx.quadraticCurveTo(2, -48, -2, -42);
+    ctx.stroke();
+
+    // Dark grip wrap
+    ctx.fillStyle = "#292524";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3;
+    roundRect(ctx, -6.5, -16, 13, 32, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bottom brass ferrule & upper brass collar
+    ctx.fillStyle = "#d97706";
+    roundRect(ctx, -6.5, 98, 13, 14, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f59e0b";
+    roundRect(ctx, -8.5, -118, 17, 11, 3.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fde68a";
+    ctx.fillRect(-5, -116, 8, 3);
+
+    // Radiant glow halo + glowing finial orb
+    const tipY = -132;
+    const glowR = 32 * pulse;
+    const glow = ctx.createRadialGradient(0, tipY, 2, 0, tipY, glowR);
+    glow.addColorStop(0, "rgba(254, 249, 195, 0.92)");
+    glow.addColorStop(0.45, "rgba(250, 204, 21, 0.5)");
+    glow.addColorStop(0.75, "rgba(56, 189, 248, 0.2)");
+    glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, tipY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    const orbGrad = ctx.createRadialGradient(-3, tipY - 3, 1, 0, tipY, 11);
+    orbGrad.addColorStop(0, "#ffffff");
+    orbGrad.addColorStop(0.5, "#fef08a");
+    orbGrad.addColorStop(1, "#f59e0b");
+    ctx.fillStyle = orbGrad;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, tipY, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brass prongs cradling the orb
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 5;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * 7, -116);
+      ctx.quadraticCurveTo(sx * 15, -125, sx * 10, -135);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 2.6;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * 7, -116);
+      ctx.quadraticCurveTo(sx * 15, -125, sx * 10, -135);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -1696,13 +1904,15 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
     ctx.lineTo(headR + 1, y - 22);
     ctx.lineTo(headR + 14, y - 16);
     ctx.lineTo(headR + 6, y - 2);
-    ctx.lineTo(headR * 0.56, y - 17);
-    ctx.lineTo(headR * 0.34, y - 4);
-    ctx.lineTo(headR * 0.22, y - 18);
-    ctx.lineTo(0, y + 2);
-    ctx.lineTo(-headR * 0.22, y - 18);
-    ctx.lineTo(-headR * 0.36, y - 4);
-    ctx.lineTo(-headR * 0.58, y - 17);
+    ctx.lineTo(headR * 0.84, y - 25);
+    ctx.lineTo(headR * 0.56, y - 35);
+    ctx.lineTo(headR * 0.34, y - 31);
+    ctx.lineTo(headR * 0.22, y - 44);
+    ctx.lineTo(0, y - 32);
+    ctx.lineTo(-headR * 0.22, y - 44);
+    ctx.lineTo(-headR * 0.36, y - 31);
+    ctx.lineTo(-headR * 0.58, y - 35);
+    ctx.lineTo(-headR * 0.84, y - 25);
   } else {
     // short: clean asymmetric swept bangs + ear-sideburns + subtle crown tuft
     ctx.moveTo(-(headR + 5.5), y - 4);
@@ -1817,16 +2027,20 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     }
     ctx.restore();
 
-    // 2. Snug base scalp cap so skin never peeks through spike/bang valleys or temples
+    // 2. Snug base scalp cap covering crown & upper temples (well above eyes/brows)
     ctx.fillStyle = backHairFill;
+    ctx.beginPath();
+    ctx.arc(0, headY - 2, headR + 4.5, Math.PI * 1.12, Math.PI * 1.88);
+    const capEdgeX = Math.cos(Math.PI * 1.88) * (headR + 4.5);
+    const capEdgeY = headY - 2 + Math.sin(Math.PI * 1.88) * (headR + 4.5);
+    ctx.quadraticCurveTo(0, headY - 34, -capEdgeX, capEdgeY);
+    ctx.closePath();
+    ctx.fill();
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 5;
     ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.arc(0, headY - 2, headR + 4.5, Math.PI * 0.96, Math.PI * 2.04);
-    ctx.quadraticCurveTo(0, headY - 18, -(headR + 4.5), headY - 2);
-    ctx.closePath();
-    ctx.fill();
+    ctx.arc(0, headY - 2, headR + 4.5, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
 
     // Front bangs silhouette
@@ -1882,10 +2096,10 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.lineTo(headR * 0.36, headY - headR * 0.48);
       ctx.moveTo(-headR * 0.02, headY - headR - 22);
       ctx.lineTo(-headR * 0.06, headY - headR * 0.46);
-      ctx.moveTo(-headR * 0.22, headY - 20);
-      ctx.lineTo(-headR * 0.12, headY - 38);
-      ctx.moveTo(headR * 0.22, headY - 20);
-      ctx.lineTo(headR * 0.12, headY - 38);
+      ctx.moveTo(-headR * 0.22, headY - 46);
+      ctx.lineTo(-headR * 0.12, headY - 57);
+      ctx.moveTo(headR * 0.22, headY - 46);
+      ctx.lineTo(headR * 0.12, headY - 57);
     } else {
       // short
       ctx.moveTo(-headR * 0.18, headY - headR * 0.82);
@@ -2216,11 +2430,11 @@ function computeApproachArmPose({ shX, shY, shoulderY, sideSign, armZ, isApproac
   return { hand: [handX, handY], elbow };
 }
 
-function computeApproachLegPose({ side, legSpread, hipY, legZ, isApproachRun }) {
+function computeApproachLegPose({ side, legSpread, hipY, legZ, isApproachRun, runLift }) {
   const hipX = side * legSpread * (isApproachRun ? 0.80 : 0.90);
   const footX = hipX - side * (isApproachRun ? 3 : 2) * Math.abs(legZ);
   if (legZ >= 0) {
-    const footLift = legZ * (isApproachRun ? 24 : 10);
+    const footLift = runLift ?? legZ * 10;
     const ankleY = -14 - footLift;
     const kneeX = hipX + side * (isApproachRun ? 4 : 2) * legZ;
     const kneeY = (hipY + ankleY) * 0.5 - legZ * (isApproachRun ? 20 : 12);
@@ -2237,7 +2451,7 @@ function computeApproachLegPose({ side, legSpread, hipY, legZ, isApproachRun }) 
     };
   }
   const backAmt = -legZ;
-  const footLift = backAmt * (isApproachRun ? 26 : 16);
+  const footLift = runLift ?? backAmt * 16;
   const ankleY = -14 - footLift;
   const kneeY = (hipY + ankleY) * 0.5 + backAmt * (isApproachRun ? 10 : 6);
   return {
@@ -2268,6 +2482,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     lookAt = null,
     enterFrom = null,
     talking = false,
+    speechAmp = null,
     t = 0,
     progress = 0,
     seed = 1,
@@ -2288,13 +2503,18 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const hScale = Number(body.height ?? 1.0) * Number(scale ?? 1.0);
   const ph = seed * 1.37;
   const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
+  const ap = Math.max(0, Math.min(1, Number(opts.actionProgress ?? p)));
 
   // Action-driven root displacement & facing
   let dx = 0;
   let dy = 0;
   let flipX = 1;
   let torsoLean = 0;
-  let isSitting = pose === "sitting" || action === "sit_talk";
+  let headTilt = 0;
+  const isKnockback = pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down";
+  const isRideMoto = pose === "ride_moto" || action === "ride_moto";
+  const isDriveCar = pose === "drive_car" || action === "drive_car";
+  let isSitting = pose === "sitting" || action === "sit_talk" || isRideMoto || isDriveCar;
 
   if (action === "walk_in") {
     const enterDir = enterFrom === "right" ? 1 : -1;
@@ -2308,15 +2528,27 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     torsoLean = bend * 0.28;
   }
 
-  const isApproachRun = !isSitting && (action === "approach_run" || pose === "approach_run");
-  const isApproachWalk = !isSitting && !isApproachRun && (action === "approach_walk" || pose === "approach_walk");
+  const isApproachRun = !isSitting && !isKnockback && (action === "approach_run" || pose === "approach_run");
+  const isApproachWalk = !isSitting && !isKnockback && !isApproachRun && (action === "approach_walk" || pose === "approach_walk");
   const isApproach = isApproachRun || isApproachWalk;
+  const isZombieWalk = !isSitting && !isKnockback && (pose === "zombie_walk" || action === "zombie_walk");
+  const isSneak = !isSitting && !isKnockback && (pose === "sneak" || action === "sneak");
+  const isDropSpill = !isSitting && !isKnockback && action === "drop_spill";
+  const isThrowAt = !isSitting && !isKnockback && action === "throw_at";
+  const isSwordClash = !isSitting && !isKnockback && action === "sword_clash";
+  const isCastSpell = !isSitting && !isKnockback && action === "cast_spell";
   const isRunning =
     !isSitting &&
-    (pose === "running" || action === "running" || isApproachRun);
+    !isKnockback &&
+    !isZombieWalk &&
+    !isSneak &&
+    (pose === "running" || action === "running" || action === "run" || isApproachRun);
   const isWalking =
     !isSitting &&
+    !isKnockback &&
     !isRunning &&
+    !isZombieWalk &&
+    !isSneak &&
     (pose === "walking" ||
       action === "walk" ||
       (action === "walk_in" && p < 0.45) ||
@@ -2324,33 +2556,107 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   const useDepthArmSwing =
     isApproach ||
-    (isRunning && !["hand_over", "open_door", "pick_up", "sit_talk"].includes(action));
+    (isRunning &&
+      ![
+        "hand_over",
+        "open_door",
+        "pick_up",
+        "sit_talk",
+        "drop_spill",
+        "throw_at",
+        "sword_clash",
+        "cast_spell",
+      ].includes(action));
   const breath = Math.sin(t * 2.2 + ph) * 3.5;
   const cheerBob = pose === "cheering" ? -Math.abs(Math.sin(t * 5.2 + ph)) * 22 : 0;
-  const freq = isRunning ? 11.0 : 6.8;
-  const swing = useDepthArmSwing ? Math.sin(t * freq + ph) : 0;
+  const runningAction = !isSitting && isRunAction(action);
+  const runMotion = runningAction ? getRunMotion(opts.actionProgress ?? p) : { effort: 1, stretch: 0 };
+  const runStep = isRunning ? getRunStep(t) : null;
+  const runAngle = (runStep?.angle ?? 0) + Math.PI / 2;
+  const swing = useDepthArmSwing
+    ? isRunning ? Math.sin(runStep.angle) * runMotion.effort : Math.sin(t * 6.8 + ph)
+    : 0;
   const lArmZ = swing;
   const rArmZ = -swing;
   const lLegZ = -swing;
   const rLegZ = swing;
-  const walkAngle = isApproachWalk ? t * freq + ph : t * 7.5 + ph;
-  const runAngle = t * 11 + ph;
+  const walkAngle = t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : 7.5) + ph;
   const strideAngle = isRunning ? runAngle : walkAngle;
-  const walkPhase = isWalking ? Math.sin(walkAngle) : 0;
-  const runPhase = isRunning ? Math.sin(runAngle) : 0;
+  const walkPhase = isWalking || isZombieWalk || isSneak ? Math.sin(walkAngle) : 0;
+  const runPhase = isRunning ? Math.sin(runAngle) * runMotion.effort : 0;
   const strideWave = isApproach ? swing : (isRunning ? runPhase : walkPhase);
   const walkBob = isRunning
-    ? -Math.abs(Math.cos(runAngle)) * 16
-    : isWalking
-      ? -Math.abs(Math.cos(walkAngle)) * 10
-      : 0;
-  const shockShake = pose === "shocked" ? Math.sin(t * 32) * 5 : 0;
+    ? -Math.abs(Math.sin(runStep.angle)) * 10 * runMotion.effort
+    : isZombieWalk
+      ? Math.pow(Math.max(0, walkPhase), 2) * 10 - Math.abs(Math.cos(walkAngle)) * 7
+      : isSneak
+        ? -Math.abs(Math.cos(walkAngle)) * 4
+        : isWalking
+          ? -Math.abs(Math.cos(walkAngle)) * 10
+          : 0;
+  const shocked = pose === "shocked" || action === "shocked";
+  const shockShake = shocked ? Math.sin(t * 32) * 5 : 0;
+  const stretch = runMotion.stretch + (shocked ? getShockStretch(p) : 0);
 
-  if (!isSitting && action !== "pick_up") {
+  const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
+  let bodyFallRot = 0;
+  let fallT = 0;
+
+  if (isKnockback) {
+    const isActiveFall = action === "knockback" || action === "fall_down";
+    const isLaunch = action === "knockback" || pose === "knockback";
+    const fallRaw = isActiveFall ? Math.max(0, Math.min(1, ap / 0.56)) : 1;
+    fallT = fallRaw * fallRaw * (3 - 2 * fallRaw);
+    const arcU = isActiveFall ? Math.max(0, Math.min(1, ap / 0.44)) : 1;
+    const arcY = isActiveFall && arcU < 1 ? -Math.sin(arcU * Math.PI) * (isLaunch ? 64 : 20) : 0;
+    const bounceU = isActiveFall && ap >= 0.56 && ap < 0.78 ? (ap - 0.56) / 0.22 : 1;
+    const bounceY = bounceU < 1 ? -Math.sin(bounceU * Math.PI) * (isLaunch ? 18 : 7) : 0;
+    dy += arcY + bounceY - 12 * fallT;
+    bodyFallRot = -1.36 * fallT;
+    headTilt = -0.22 * (1 - 0.4 * fallT);
+  } else if (isRideMoto) {
+    dy += Math.sin(t * 28 + ph) * 2.5;
+    torsoLean = 0.24;
+    headTilt = -0.14;
+  } else if (isDriveCar) {
+    dy += Math.sin(t * 22 + ph) * 1.5;
+    torsoLean = 0.06;
+    headTilt = -0.04;
+  } else if (isDropSpill) {
+    const slip = Math.max(0, Math.min(1, (ap - 0.15) / 0.18));
+    const hop = ap >= 0.15 && ap < 0.48 ? Math.sin(((ap - 0.15) / 0.33) * Math.PI) : 0;
+    dy -= hop * 14;
+    torsoLean = -0.1 * slip;
+    headTilt = -0.1 * slip;
+  } else if (isThrowAt) {
+    const wind = Math.min(1, ap / 0.3);
+    const rel = Math.max(0, Math.min(1, (ap - 0.28) / 0.16));
+    const easeRel = rel * rel * (3 - 2 * rel);
+    torsoLean = ap < 0.3 ? -0.15 * wind : -0.15 + 0.38 * easeRel;
+    headTilt = ap < 0.3 ? 0.06 * wind : -0.06 * easeRel;
+  } else if (isSwordClash) {
+    const clashPulse = ap >= 0.25 ? Math.sin(Math.min(1, (ap - 0.25) / 0.22) * Math.PI) : 0;
+    const lungeIn = Math.max(0, Math.min(1, (ap - 0.24) / 0.06));
+    const lungeOut = Math.max(0, Math.min(1, (0.78 - ap) / 0.08));
+    const lunge = lungeIn * lungeIn * (3 - 2 * lungeIn) * (lungeOut * lungeOut * (3 - 2 * lungeOut));
+    dx += dirFlip * 35 * lunge * hScale;
+    torsoLean = 0.14 + clashPulse * 0.12;
+    headTilt = -0.05;
+  } else if (isCastSpell) {
+    dy -= Math.sin(Math.min(1, ap * 1.25) * Math.PI) * 8;
+    torsoLean = 0.08 * Math.sin(Math.min(1, ap * 1.2) * Math.PI);
+    headTilt = -0.04;
+  } else if (!isSitting && action !== "pick_up") {
     if (isApproach) {
       torsoLean = isApproachRun ? swing * 0.035 : swing * 0.018;
     } else if (isRunning) {
-      torsoLean = 0.14 + Math.abs(runPhase) * 0.03;
+      torsoLean = (0.14 + Math.abs(runPhase) * 0.03) * runMotion.effort;
+    } else if (isZombieWalk) {
+      torsoLean = 0.16 + walkPhase * 0.08;
+      headTilt = 0.28 + Math.sin(t * 2.1 + ph) * 0.07;
+    } else if (isSneak) {
+      torsoLean = 0.26 + walkPhase * 0.025;
+      headTilt = -0.09;
     } else if (isWalking) {
       torsoLean = 0.035;
     }
@@ -2367,19 +2673,56 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const effectiveRim = resolveRimColor(styleMode, rimColor, opts.mood);
   const expr = resolveExpression(pose, action, opts, face);
   const shadowAlpha = styleMode === "2d-atmos" ? 0.28 : 0.17;
+  const facingSign = flipX * dirFlip;
 
   ctx.save();
-  ctx.translate(x + dx + shockShake, y + dy + cheerBob + walkBob);
-  ctx.scale(hScale * flipX, hScale);
+  ctx.translate(x + dx + shockShake, y + dy + cheerBob + (isRunning ? 0 : walkBob));
+  ctx.scale(hScale * facingSign, hScale);
 
-  // Soft ground shadow (subtly shrinks when bouncing upward during stride)
-  const shadowPulse = 1 + walkBob / 160;
-  ctx.fillStyle = styleMode === "2d-atmos" ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.2)";
-  ctx.beginPath();
-  ctx.ellipse(0, 4, prof.torsoW * 0.68 * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Soft ground shadow (subtly shrinks when bouncing upward during stride; hidden inside car/moto mount)
+  if (opts.inVehicle !== "car" && opts.inVehicle !== "moto") {
+    const shadowPulse = 1 + walkBob / 160;
+    ctx.fillStyle = styleMode === "2d-atmos" ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.2)";
+    ctx.beginPath();
+    ctx.ellipse(bodyFallRot !== 0 ? -110 * fallT : 0, 4, prof.torsoW * (bodyFallRot !== 0 ? 1.45 : 0.68) * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  const hipY = isSitting ? -105 : -158;
+  if (opts.inVehicle === "car") {
+    // Clip below car door sill so driver torso, arms on steering wheel, and head sit cleanly inside the cabin window
+    ctx.beginPath();
+    ctx.rect(-240, -560, 480, 485);
+    ctx.clip();
+  }
+
+  if (bodyFallRot !== 0) {
+    ctx.translate(0, -40);
+    ctx.rotate(bodyFallRot);
+    ctx.translate(0, 40);
+  }
+
+  if (runningAction && runStep.dustAge < 1 && runMotion.effort > 0) {
+    const { side, dustAge } = runStep;
+    const spread = prof.torsoW * 0.28;
+    const contactX = isApproachRun ? side * spread * 0.8 : side * spread * 0.72 + 36 * runMotion.effort;
+    const direction = isApproachRun ? side * 0.45 : -1;
+    for (let i = 0; i < 4; i++) {
+      const radius = 5 + dustAge * (8 + i);
+      const px = contactX + direction * (8 * i + dustAge * 31);
+      const py = -2 - dustAge * (5 + i * 2);
+      const opacity = 0.32 * (1 - dustAge) ** 2 * runMotion.effort;
+      const dust = ctx.createRadialGradient(px, py, 0, px, py, radius);
+      dust.addColorStop(0, `rgba(165, 148, 123, ${opacity})`);
+      dust.addColorStop(1, "rgba(165, 148, 123, 0)");
+      ctx.fillStyle = dust;
+      ctx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
+    }
+  }
+
+  if (isRunning) ctx.translate(0, walkBob / hScale);
+
+  const crouchDrop = isSneak ? 32 : isSwordClash ? 14 : isZombieWalk ? 10 : isCastSpell ? 6 : 0;
+  const hipY = isSitting ? -105 : -158 + crouchDrop;
   const torsoH = 136;
   const shoulderY = hipY - torsoH + 18 + breath;
   const headR = 64 * Number(body.headScale ?? 1.0);
@@ -2435,7 +2778,69 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           hipY,
           legZ: side < 0 ? lLegZ : rLegZ,
           isApproachRun,
+          runLift: isApproachRun ? (1 + side * Math.cos(runStep.angle)) * 17 * runMotion.effort : null,
         });
+      }
+      if (isSneak) {
+        const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
+        const s = Math.sin(theta);
+        const c = Math.cos(theta);
+        const hipX = side * legSpread * 0.92;
+        const footLift = c > 0 ? Math.pow(c, 0.85) * 14 : 0;
+        const footX = hipX + s * 22;
+        const ankleY = -20 - footLift;
+        const knee = computeElbow2D(hipX, hipY, footX, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX,
+          footX,
+          ankleY,
+          footLift: footLift + 5.6,
+          tilt: 0.28 - (footLift / 14) * 0.14,
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: footLift + s * 2,
+        };
+      }
+      if (isZombieWalk) {
+        const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
+        const s = Math.sin(theta);
+        const c = Math.cos(theta);
+        const hipX = side * legSpread * 0.92;
+        const liftMax = side < 0 ? 18 : 7;
+        const footLift = c > 0 ? Math.pow(c, 0.85) * liftMax : 0;
+        const footX = hipX + s * (side < 0 ? 24 : 18);
+        const ankleY = -14 - footLift;
+        const knee = computeElbow2D(hipX, hipY, footX, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX,
+          footX,
+          ankleY,
+          footLift,
+          tilt: side > 0 ? 0.16 : -0.14 * (footLift / liftMax),
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: footLift + s * 2,
+        };
+      }
+      if (isSwordClash || isCastSpell) {
+        const spreadMult = isSwordClash ? 1.42 : 1.18;
+        const hx = side * legSpread * 0.95;
+        const fx = side * legSpread * spreadMult;
+        const ankleY = -14;
+        const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX: hx,
+          footX: fx,
+          ankleY,
+          footLift: 0,
+          tilt: isSwordClash && side > 0 ? 0.08 : 0,
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: side,
+        };
       }
       if (!isWalking && !isRunning) {
         const hx = side * legSpread;
@@ -2452,9 +2857,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         };
       }
       const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
-      const s = Math.sin(theta);
-      const c = Math.cos(theta);
-      const hipX = side * legSpread * (isRunning ? 0.72 : 0.85);
+      const s = Math.sin(theta) * runMotion.effort;
+      const c = Math.cos(theta) * runMotion.effort;
+      const hipX = side * legSpread * (isRunning ? 1 - 0.28 * runMotion.effort : 0.85);
       const strideX = isRunning ? 36 : 26;
       const liftMax = isRunning ? 40 : 18;
       const forwardLift = c > 0 ? Math.pow(c, 0.85) * liftMax : 0;
@@ -2530,6 +2935,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.save();
   ctx.translate(0, hipY);
   ctx.rotate(torsoLean);
+  ctx.scale(1 - stretch * 0.48, 1 + stretch);
   ctx.translate(0, -hipY);
 
   const clothLag = -torsoLean * 26;
@@ -2617,8 +3023,99 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     let lBend = 1;
     let rBend = -1;
     let deferRightArm = false;
+    let holdAngle = 0;
 
-    if (action === "hand_over") {
+    const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
+
+  if (isKnockback) {
+      lShY = shoulderY + 6;
+      rShY = shoulderY + 6;
+      lHand = [shL - 52 * fallT - 12, shoulderY - 38 * fallT + 30];
+      rHand = [shR + 48 * fallT + 14, shoulderY - 30 * fallT + 26];
+      lBend = -1;
+      rBend = 1;
+    } else if (isRideMoto) {
+      const steer = Math.sin(t * 3.2 + ph) * 4;
+      lHand = [shL + 74, shoulderY + 26 + steer];
+      rHand = [shR + 70, shoulderY + 22 - steer];
+      lBend = 1;
+      rBend = 1;
+    } else if (isDriveCar) {
+      const steer = Math.sin(t * 2.4 + ph) * 6;
+      lHand = [shL + 66, shoulderY + 34 + steer];
+      rHand = [shR + 58, shoulderY + 30 - steer];
+      lBend = 1;
+      rBend = 1;
+    } else if (isDropSpill) {
+      const slip = Math.max(0, Math.min(1, (ap - 0.15) / 0.18));
+      const tremble = ap < 0.18 ? Math.sin(t * 28 + ph) * 3 : 0;
+      if (slip < 0.12) {
+        lHand = [shL - 22, shoulderY + 88];
+        lBend = 1;
+      } else {
+        lHand = [shL - 50 - slip * 14, shoulderY + 28 - slip * 46];
+        lBend = -1;
+      }
+      rHand = [shR + 42 + slip * 18 + tremble, shoulderY + 28 - slip * 34];
+      rBend = 1;
+      holdAngle = ap < 0.18 ? (ap / 0.18) * 0.65 : 0;
+    } else if (isThrowAt) {
+      const wind = Math.min(1, ap / 0.3);
+      const rel = Math.max(0, Math.min(1, (ap - 0.28) / 0.16));
+      const easeRel = rel * rel * (3 - 2 * rel);
+      if (ap < 0.3) {
+        // Left arm extends out-front for aim/balance; right arm winds back-up
+        lHand = [shL + 46 * wind - 12, shoulderY + 56 - 24 * wind];
+        rHand = [shR + 18 - 30 * wind, shoulderY + 34 - 68 * wind];
+        lBend = 1;
+        rBend = 1;
+        holdAngle = -0.35 * wind;
+      } else {
+        // Left arm swings naturally back-down as counter-balance (no chest-crossing elbow)
+        lHand = [shL - 20 - 30 * easeRel, shoulderY + 86 + 4 * easeRel];
+        rHand = [shR - 12 + 86 * easeRel, shoulderY - 34 + 44 * easeRel];
+        lBend = 1;
+        rBend = 1;
+      }
+    } else if (isSwordClash) {
+      const wind = Math.min(1, ap / 0.25);
+      const slash = Math.max(0, Math.min(1, (ap - 0.24) / 0.2));
+      const easeSlash = slash * slash * (3 - 2 * slash);
+      const vib = ap >= 0.36 && ap <= 0.88 ? Math.sin(t * 42 + ph) * 3 : 0;
+      lHand = [shL - 64, shoulderY + 24];
+      lBend = -1;
+      rBend = 1;
+      if (ap < 0.25) {
+        rHand = [shR + 24, shoulderY + 20 - 58 * wind];
+        holdAngle = -0.45 * wind;
+      } else {
+        rHand = [shR + 24 + 50 * easeSlash + vib, shoulderY - 38 + 56 * easeSlash - vib * 0.5];
+        holdAngle = -0.45 + 1.17 * easeSlash + vib * 0.015;
+      }
+    } else if (isCastSpell) {
+      const hover = Math.sin(t * 5 + ph) * 4;
+      const charge = Math.min(1, ap / 0.32);
+      lHand = [shL - 44 - 12 * charge, shoulderY + 6 - 22 * charge + hover];
+      rHand = [shR + 40 + 26 * charge, shoulderY + 10 - 18 * charge - hover * 0.6];
+      lBend = -1;
+      rBend = 1;
+      holdAngle = 0.22 * charge + Math.sin(t * 4 + ph) * 0.04;
+    } else if (isZombieWalk) {
+      const zSway = Math.sin(t * 4.2 + ph) * 5;
+      lShY = shoulderY + 8;
+      rShY = shoulderY + 13;
+      lHand = [shL + 66, shoulderY + 6 + zSway];
+      rHand = [shR + 68, shoulderY + 22 - zSway];
+      lBend = 1;
+      rBend = 1;
+    } else if (isSneak) {
+      const creep = walkPhase * 10;
+      // Both arms reach stealthily forward (+X) with elbows tucked naturally back-down (no X-crossing)
+      lHand = [shL + 62 + creep * 0.6, shoulderY + 34 + creep * 0.5];
+      rHand = [shR + 48 - creep * 0.6, shoulderY + 40 - creep * 0.5];
+      lBend = 1;
+      rBend = 1;
+    } else if (action === "hand_over") {
       const ext = Math.min(1, p / 0.4);
       rHand = [shR + 44 + ext * 34, shoulderY + 36 - ext * 16];
       rBend = 1;
@@ -2687,8 +3184,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       lBend = -1;
       rBend = 1;
     } else if (pose === "shrug") {
-      lHand = [shL - 41, shoulderY + 34];
-      rHand = [shR + 41, shoulderY + 34];
+      lHand = [shL - 56, shoulderY + 18];
+      rHand = [shR + 56, shoulderY + 18];
       lBend = -1;
       rBend = 1;
     } else if (pose === "arms_crossed") {
@@ -2706,8 +3203,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       deferRightArm = true;
     }
 
+    const showHeldItem = Boolean(hold) && !(isDropSpill && ap >= 0.18) && !(isThrowAt && ap >= 0.33);
     const lElbow = computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen, lowerLen);
     const rElbow = computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen, lowerLen);
+    const leftBehindTorso =
+      isSneak ||
+      isZombieWalk ||
+      isRideMoto ||
+      isDriveCar ||
+      (isThrowAt && ap < 0.3);
     armSpecs = [
       {
         shX: shL,
@@ -2716,11 +3220,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         hand: lHand,
         limbW: prof.limbW,
         handRadius: prof.limbW * 0.52,
-        darkenAmount: 0,
-        shadow: shadowAlpha,
-        rim: effectiveRim,
-        layer: "after_torso",
+        darkenAmount: leftBehindTorso ? 0.14 : 0,
+        shadow: leftBehindTorso ? shadowAlpha + 0.1 : shadowAlpha,
+        rim: leftBehindTorso ? null : effectiveRim,
+        layer: leftBehindTorso ? "before_torso" : "after_torso",
         hasHold: false,
+        holdAngle: 0,
       },
       {
         shX: shR,
@@ -2733,7 +3238,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         shadow: shadowAlpha,
         rim: effectiveRim,
         layer: deferRightArm ? "after_head" : "after_torso",
-        hasHold: Boolean(hold),
+        hasHold: showHeldItem,
+        holdAngle,
       },
     ];
   }
@@ -2770,7 +3276,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.fill();
     ctx.stroke();
     if (arm.hasHold && hold) {
-      drawHandItem(ctx, hold, arm.hand[0] + 6, arm.hand[1] - 4, stroke);
+      drawHandItem(ctx, hold, arm.hand[0] + 6, arm.hand[1] - 4, stroke, {
+        angle: arm.holdAngle || 0,
+        t,
+      });
     }
   };
 
@@ -2947,6 +3456,13 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   // 6. Head + Ears + Expressive Face + Hair + Hats
   const lookShift = lookAt === "left" ? -12 : lookAt === "right" ? 12 : action === "look_at" ? 12 : 0;
+  ctx.save();
+  if (headTilt !== 0) {
+    const neckPivotY = headY + headR - 4;
+    ctx.translate(0, neckPivotY);
+    ctx.rotate(headTilt);
+    ctx.translate(0, -neckPivotY);
+  }
   // Ears
   ctx.fillStyle = isBackView ? (styleMode === "2d-atmos" ? "#0b101b" : skin) : skin;
   ctx.strokeStyle = stroke;
@@ -2993,7 +3509,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const mouthX = lookShift * 0.7;
   const mouthY = headY + 24;
   if (!isBackView) {
-    drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, expr, face, hairColor, stroke, talking, t, ph, seed });
+    drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, expr, face, hairColor, stroke, talking, speechAmp, t, ph, seed });
   }
 
   // Front hair bangs + strands + highlights (or back-view hair silhouettes & accessories)
@@ -3079,14 +3595,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   // Visual storytelling indicator (glow_nose, question, exclamation, sweat, heart)
   if (opts.indicator) {
     const hatClearance = getHeadTopClearance(headR, hairStyle, accessories);
-    drawIndicator(ctx, { indicator: opts.indicator, headY, headR, lookShift, hatClearance, isBackView, stroke, t, ph });
+    drawIndicator(ctx, { indicator: opts.indicator, headY, headR, lookShift, hatClearance, isBackView, stroke, t, ph, facingSign });
   }
 
   ctx.restore();
   ctx.restore();
+  ctx.restore();
 
   const bw = Math.round(prof.torsoW * 1.6 * hScale);
-  const bh = Math.round(430 * hScale);
+  const bh = Math.round((430 + Math.max(0, stretch) * 272) * hScale);
   return {
     x: Math.round(x + dx - bw / 2),
     y: Math.round(y + dy - bh),

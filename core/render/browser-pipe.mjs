@@ -148,10 +148,13 @@ function writeFrameWithBackpressure(stream, buffer) {
  * @param {string} [options.timingPath]
  * @param {string} [options.audioPath]
  * @param {string} options.outPath
+ * @param {number} [options.width]
+ * @param {number} [options.height]
  * @param {number} [options.fps]
  * @param {number} [options.maxDuration]
  * @param {string} [options.style]
  * @param {boolean} [options.subtitles=true]
+ * @param {number[]} [options.speechEnvelope]
  */
 export async function renderWithBrowserPipe(options) {
   const storyboardPath = path.resolve(options.storyboardPath);
@@ -170,9 +173,14 @@ export async function renderWithBrowserPipe(options) {
         })),
       };
 
-  const width = Number(storyboard.meta?.width || 1080);
-  const height = Number(storyboard.meta?.height || 1920);
+  const width = Number(options.width || storyboard.meta?.width || 1080);
+  const height = Number(options.height || storyboard.meta?.height || 1920);
   const fps = Number(options.fps || storyboard.meta?.fps || 30);
+
+  if (Array.isArray(options.speechEnvelope) && options.speechEnvelope.length > 0) {
+    timing.speechEnvelope = options.speechEnvelope;
+    timing.speechEnvelopeFps = fps;
+  }
   const duration = options.maxDuration
     ? Math.min(Number(options.maxDuration), Number(timing.duration || 1))
     : Number(timing.duration || 1);
@@ -202,6 +210,13 @@ export async function renderWithBrowserPipe(options) {
     const playerUrl = `${baseUrl}/core/render/player.html?style=${encodeURIComponent(style)}&projectDir=${encodeURIComponent(`${baseUrl}/project`)}&subtitles=${subsFlag}`;
 
     await page.goto(playerUrl, { waitUntil: "networkidle" });
+    if (width !== 1080 || height !== 1920) {
+      const sx = width / 1080;
+      const sy = height / 1920;
+      await page.addStyleTag({
+        content: `html, body { width: ${width}px !important; height: ${height}px !important; } #root { transform: scale(${sx}, ${sy}); transform-origin: top left; }`,
+      });
+    }
     await page.waitForFunction(
       () => window.__LIGHTENGINE_READY__ === true || Boolean(window.__LIGHTENGINE_ERROR__),
       null,
@@ -295,6 +310,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     timingPath: getArg("--timing"),
     audioPath: getArg("--audio"),
     outPath,
+    width: getArg("--width") ? Number(getArg("--width")) : undefined,
+    height: getArg("--height") ? Number(getArg("--height")) : undefined,
     fps: getArg("--fps") ? Number(getArg("--fps")) : undefined,
     maxDuration: getArg("--max-duration") ? Number(getArg("--max-duration")) : undefined,
     style: getArg("--style"),
