@@ -104,7 +104,224 @@ function shade(hex, amt) {
 /* ===========================
  *  ROBLOX HEAD + HAIR + FACE
  * =========================== */
-function buildHead(THREE, look, skinMat) {
+const faceDecalCache = new Map();
+
+function getFaceDecalTexture(THREE, expr = "neutral", talking = false, blink = false) {
+  if (typeof document === "undefined") return null;
+  const key = `${expr}|${talking ? 1 : 0}|${blink ? 1 : 0}`;
+  if (faceDecalCache.has(key)) return faceDecalCache.get(key);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const g = canvas.getContext("2d");
+  g.scale(2, 2);
+  const K = "#141414";
+  g.fillStyle = K;
+  g.strokeStyle = K;
+  g.lineCap = "round";
+  g.lineJoin = "round";
+
+  const dot = (x, y, rx = 11, ry = 16) => {
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  const whiteEye = (x, y, r, px = 0, py = 0, pr = 6) => {
+    g.fillStyle = "#ffffff";
+    g.beginPath();
+    g.ellipse(x, y, r, r * 1.12, 0, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 5.5;
+    g.strokeStyle = K;
+    g.stroke();
+    g.fillStyle = K;
+    g.beginPath();
+    g.arc(x + px, y + py, pr, 0, Math.PI * 2);
+    g.fill();
+  };
+
+  if (blink && !["shock", "pop", "surprised", "cool", "sleepy", "happy"].includes(expr)) {
+    g.lineWidth = 8;
+    for (const x of [92, 164]) {
+      g.beginPath();
+      g.moveTo(x - 16, 108);
+      g.lineTo(x + 16, 108);
+      g.stroke();
+    }
+  } else if (expr === "happy") {
+    for (const x of [94, 162]) {
+      g.lineWidth = 8;
+      g.beginPath();
+      g.arc(x, 112, 14, Math.PI * 1.1, Math.PI * 1.9);
+      g.stroke();
+    }
+    g.beginPath();
+    g.moveTo(90, 148);
+    g.quadraticCurveTo(128, 200, 166, 148);
+    g.closePath();
+    g.fill();
+  } else if (expr === "shock" || expr === "surprised" || expr === "scared") {
+    whiteEye(92, 102, 26, 0, 0, 6);
+    whiteEye(164, 102, 26, 0, 0, 6);
+    g.lineWidth = 7;
+    g.beginPath();
+    if (expr === "scared") {
+      g.ellipse(128, 174, 16, 12, 0, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      g.moveTo(114, 182);
+      g.quadraticCurveTo(128, 172, 142, 182);
+      g.stroke();
+    }
+  } else if (expr === "pop") {
+    whiteEye(90, 100, 32, 0, 0, 5);
+    whiteEye(166, 100, 32, 0, 0, 5);
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(116, 178);
+    g.quadraticCurveTo(122, 172, 128, 178);
+    g.quadraticCurveTo(122, 186, 116, 192);
+    g.stroke();
+  } else if (expr === "smug") {
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(72, 92);
+    g.quadraticCurveTo(94, 72, 114, 92);
+    g.moveTo(142, 86);
+    g.quadraticCurveTo(164, 78, 186, 92);
+    g.stroke();
+    for (const x of [94, 162]) {
+      g.beginPath();
+      g.ellipse(x, 106, 12, 7, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(92, 162);
+    g.quadraticCurveTo(132, 178, 170, 142);
+    g.stroke();
+  } else if (expr === "whistle") {
+    for (const x of [94, 162]) dot(x, 104, 10, 14);
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(140, 160);
+    g.quadraticCurveTo(120, 164, 134, 174);
+    g.quadraticCurveTo(120, 184, 140, 188);
+    g.stroke();
+  } else if (expr === "side") {
+    whiteEye(98, 100, 24, 8, -9, 6);
+    whiteEye(166, 100, 24, 8, -9, 6);
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(112, 162);
+    g.quadraticCurveTo(94, 166, 108, 176);
+    g.quadraticCurveTo(94, 186, 112, 190);
+    g.stroke();
+  } else if (expr === "angry") {
+    g.lineWidth = 8;
+    g.beginPath();
+    g.moveTo(70, 76); g.lineTo(112, 92);
+    g.moveTo(186, 76); g.lineTo(144, 92);
+    g.stroke();
+    dot(96, 112, 11, 12);
+    dot(160, 112, 11, 12);
+    g.beginPath();
+    g.ellipse(128, 172, 14, 10, 0, 0, Math.PI * 2);
+    g.fill();
+  } else if (expr === "sad" || expr === "cry") {
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(72, 88); g.lineTo(110, 78);
+    g.moveTo(184, 88); g.lineTo(146, 78);
+    g.stroke();
+    dot(94, 108, 10, 13);
+    dot(162, 108, 10, 13);
+    if (expr === "cry") {
+      g.fillStyle = "#6fc3ff";
+      g.fillRect(84, 118, 14, 68);
+      g.fillRect(156, 118, 14, 68);
+      g.fillStyle = K;
+    }
+    g.lineWidth = 8;
+    g.beginPath();
+    g.moveTo(98, 178);
+    g.quadraticCurveTo(128, 150, 158, 178);
+    g.stroke();
+  } else if (expr === "cool") {
+    g.beginPath();
+    g.roundRect(60, 88, 64, 36, 10);
+    g.roundRect(132, 88, 64, 36, 10);
+    g.fill();
+    g.fillRect(118, 96, 20, 8);
+    g.fillStyle = "rgba(255,255,255,0.4)";
+    g.fillRect(70, 94, 14, 6);
+    g.fillRect(142, 94, 14, 6);
+    g.fillStyle = K;
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(98, 158);
+    g.quadraticCurveTo(132, 174, 162, 152);
+    g.stroke();
+  } else if (expr === "sleepy" || expr === "tired") {
+    for (const x of [94, 162]) {
+      g.lineWidth = 7;
+      g.beginPath();
+      g.moveTo(x - 18, 110);
+      g.quadraticCurveTo(x, 120, x + 18, 110);
+      g.stroke();
+    }
+    g.beginPath();
+    g.ellipse(128, 172, 10, 7, 0, 0, Math.PI * 2);
+    g.fill();
+  } else if (expr === "curious") {
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(74, 82); g.quadraticCurveTo(94, 70, 112, 84);
+    g.moveTo(146, 94); g.lineTo(182, 90);
+    g.stroke();
+    dot(94, 106, 11, 15);
+    dot(162, 106, 11, 15);
+    g.beginPath();
+    g.ellipse(128, 168, 9, 8, 0, 0, Math.PI * 2);
+    g.fill();
+  } else if (expr === "serious") {
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(72, 88); g.lineTo(114, 90);
+    g.moveTo(142, 90); g.lineTo(184, 88);
+    g.stroke();
+    dot(94, 106, 11, 13);
+    dot(162, 106, 11, 13);
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(102, 164); g.lineTo(154, 164);
+    g.stroke();
+  } else {
+    dot(94, 104);
+    dot(162, 104);
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(92, 150);
+    g.quadraticCurveTo(128, 184, 164, 150);
+    g.stroke();
+  }
+
+  if (talking && !["happy", "shock", "pop", "scared", "angry"].includes(expr)) {
+    g.fillStyle = K;
+    g.beginPath();
+    g.ellipse(128, 166, 14, 11, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  faceDecalCache.set(key, tex);
+  return tex;
+}
+
+function buildHead(THREE, look, skinMat, opts = {}) {
   const head = new THREE.Group();
   head.name = "head";
   const face = look.face || {};
@@ -117,8 +334,40 @@ function buildHead(THREE, look, skinMat) {
   // Subtle Roblox neck stud
   head.add(part(THREE, cylGeo(THREE, 0.08, 0.08, 0.08, 14), skinMat, 0, -0.22, 0));
 
-  // Expressive Roblox-style cartoon eyes
+  const useDecalFace = (opts.faceStyle || face.style) === "decal";
   const eyes = [];
+  const brows = [];
+  let mouth = null;
+  let faceDecalMat = null;
+
+  if (useDecalFace) {
+    const faceGeo = cachedGeo("faceDecalCyl", () => {
+      const g = new THREE.PlaneGeometry(0.32, 0.27, 10, 4);
+      const pos = g.attributes.position;
+      const r = 0.208;
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const theta = px / r;
+        pos.setX(i, Math.sin(theta) * r);
+        pos.setZ(i, Math.cos(theta) * r);
+      }
+      g.computeVertexNormals();
+      return g;
+    });
+    const initTex = getFaceDecalTexture(THREE, opts.expression || "neutral", false, false);
+    faceDecalMat = new THREE.MeshStandardMaterial({
+      map: initTex,
+      transparent: true,
+      roughness: 0.35,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+    });
+    const decalMesh = new THREE.Mesh(faceGeo, faceDecalMat);
+    decalMesh.name = "face-decal";
+    head.add(decalMesh);
+  } else {
+    // Expressive Roblox-style cartoon eyes
   for (const sx of [-1, 1]) {
     const eye = new THREE.Group();
     eye.position.set(sx * 0.078, 0.02, 0.195);
@@ -144,7 +393,6 @@ function buildHead(THREE, look, skinMat) {
 
   // Brows (stored on rig for expressive emotion morphing)
   const browMat = mat(THREE, shade(hair.color || "#2a1d17", 0.05), { side: THREE.DoubleSide });
-  const brows = [];
   const browGeo = cachedGeo(`brow:${face.brows === "bold"}`, () => {
     const shape = new THREE.Shape();
     const arch = face.brows === "bold" ? 0.021 : 0.015;
@@ -164,7 +412,7 @@ function buildHead(THREE, look, skinMat) {
   }
 
   // Animated mouth
-  const mouth = new THREE.Group();
+  mouth = new THREE.Group();
   mouth.name = "mouth";
   mouth.position.set(0, -0.078, 0.207);
   const lip = mat(THREE, "#612b33", { roughness: 0.46, side: THREE.DoubleSide });
@@ -177,8 +425,9 @@ function buildHead(THREE, look, skinMat) {
   });
   mouth.add(part(THREE, smile, lip));
   mouth.add(part(THREE, sphGeo(THREE, 0.035, 16, 10), lip, 0, 0, 0, 1, 1, 0.23));
-  head.add(mouth);
-  head.add(part(THREE, sphGeo(THREE, 0.027, 14, 10), skinMat, 0, -0.027, 0.202, 1.05, 0.8, 0.72));
+    head.add(mouth);
+    head.add(part(THREE, sphGeo(THREE, 0.027, 14, 10), skinMat, 0, -0.027, 0.202, 1.05, 0.8, 0.72));
+  }
 
   if (face.blush) {
     const cheekMat = mat(THREE, "#e99084", { roughness: 0.65 });
@@ -191,207 +440,614 @@ function buildHead(THREE, look, skinMat) {
   }
 
   buildHair(THREE, head, hair);
-  return { head, eyes, brows, mouth };
+  return { head, eyes, brows, mouth, faceDecalMat };
+}
+
+function shadeHair(hex, amt) {
+  const n = parseInt(String(hex || "#2a1d17").replace("#", ""), 16);
+  const ch = (s) => {
+    const v = (n >> s) & 255;
+    const lifted = amt > 0 ? v * (1 + amt) + 22 * amt : v * (1 + amt);
+    return Math.max(0, Math.min(255, Math.round(lifted)));
+  };
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
+
+function headRadiusAtY(y) {
+  if (y > 0.14) {
+    const t = Math.min(1, (y - 0.14) / 0.0779);
+    return 0.205 * Math.sqrt(Math.max(0, 1 - t * t));
+  }
+  if (y < -0.14) {
+    const t = Math.min(1, (-0.14 - y) / 0.0697);
+    return 0.205 * Math.sqrt(Math.max(0, 1 - t * t));
+  }
+  return 0.205;
+}
+
+/**
+ * Tight-fitting sculpted scalp + nape shell that hugs the Roblox head dome & cylinder
+ * with zero bald gaps while staying clear of eyebrows on the front hairline.
+ */
+function hairShellGeo(THREE, opts = {}) {
+  const napeY = opts.napeY ?? -0.105;
+  const frontY = opts.frontY ?? 0.148;
+  const sideY = opts.sideY ?? 0.015;
+  const thickness = opts.thickness ?? 0.014;
+  const topBoost = opts.topBoost ?? 0.004;
+  const key = `hairShell:${napeY}|${frontY}|${sideY}|${thickness}|${topBoost}`;
+
+  return cachedGeo(key, () => {
+    const uSegs = 28;
+    const vSegs = 12;
+    const pos = [];
+    const idx = [];
+
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = iv / vSegs;
+      for (let iu = 0; iu <= uSegs; iu++) {
+        const theta = (iu / uSegs) * Math.PI * 2 - Math.PI;
+        const cosT = Math.cos(theta);
+        const frontW = Math.max(0, cosT) ** 2;
+        const backW = Math.max(0, -cosT) ** 2;
+        const sideW = 1 - frontW - backW;
+        const yRim = frontY * frontW + sideY * sideW + napeY * backW;
+        const y = 0.218 - Math.pow(v, 1.38) * (0.218 - yRim);
+        const rHead = headRadiusAtY(y);
+        const rimTaper = Math.sin(Math.min(1, (1 - v) * 2.5) * Math.PI * 0.5);
+        const t = (thickness + topBoost * (1 - v) * (1 - v)) * rimTaper * (0.72 + 0.28 * backW) + 0.002;
+        const r = iv === 0 ? 0 : rHead + t;
+        const yLift = y > 0.14 ? t * ((y - 0.14) / 0.078) : 0;
+        pos.push(r * Math.sin(theta), y + yLift, r * Math.cos(theta));
+      }
+    }
+
+    const stride = uSegs + 1;
+    for (let iv = 0; iv < vSegs; iv++) {
+      for (let iu = 0; iu < uSegs; iu++) {
+        const a = iv * stride + iu;
+        const b = a + 1;
+        const c = (iv + 1) * stride + iu + 1;
+        const d = (iv + 1) * stride + iu;
+        if (iv > 0) idx.push(a, c, b);
+        idx.push(a, d, c);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+/**
+ * Reusable sculpted multi-segment curved & tapered hair clump with a faceted
+ * almond/crested-diamond cross-section anchored at root (0, 0, 0).
+ */
+function sculptedLockGeo(THREE, opts = {}) {
+  const w = opts.w ?? 0.048;
+  const d = opts.d ?? 0.026;
+  const len = opts.len ?? 0.22;
+  const dir = opts.dir ?? -1;
+  const cx = opts.cx ?? 0;
+  const cz = opts.cz ?? 0;
+  const wx = opts.wx ?? 0;
+  const wz = opts.wz ?? 0;
+  const hook = opts.hook ?? 0;
+  const ridge = opts.ridge ?? 0.4;
+  const pinch = opts.pinch ?? 0.82;
+  const rootTaper = opts.rootTaper ?? 0.92;
+  const rootDepth = opts.rootDepth ?? 0.34;
+  const taperPow = opts.taperPow ?? 1.8;
+  const segs = Math.max(4, Math.round(opts.segs ?? 10));
+  const sides = 8;
+
+  const key = `sLock:${w}|${d}|${len}|${dir}|${cx}|${cz}|${wx}|${wz}|${hook}|${ridge}|${pinch}|${rootTaper}|${rootDepth}|${taperPow}|${segs}`;
+  return cachedGeo(key, () => {
+    const spine = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const wave = Math.sin(t * Math.PI * 1.65) * t;
+      spine.push(
+        new THREE.Vector3(
+          cx * t * t + wx * wave,
+          dir * len * (t - hook * 0.14 * t * t * t),
+          cz * t * t + wz * wave
+        )
+      );
+    }
+
+    const pos = [];
+    const idx = [];
+    const T = new THREE.Vector3();
+    const B = new THREE.Vector3(0, 0, 1);
+    const N = new THREE.Vector3();
+    const vPos = new THREE.Vector3();
+
+    // Root cap center
+    pos.push(spine[0].x, spine[0].y, spine[0].z);
+
+    for (let i = 0; i < segs; i++) {
+      const t = i / segs;
+      T.subVectors(spine[Math.min(segs, i + 1)], spine[Math.max(0, i - 1)]).normalize();
+      if (i === 0) {
+        if (Math.abs(B.dot(T)) > 0.92) B.set(0, 1, 0);
+        N.crossVectors(B, T).normalize();
+        B.crossVectors(T, N).normalize();
+      } else {
+        B.addScaledVector(T, -B.dot(T));
+        if (B.lengthSq() < 1e-6) {
+          B.set(0, 0, 1);
+          if (Math.abs(B.dot(T)) > 0.9) B.set(1, 0, 0);
+          B.addScaledVector(T, -B.dot(T));
+        }
+        B.normalize();
+        N.crossVectors(B, T).normalize();
+      }
+
+      const swell = rootTaper + (1.06 - rootTaper) * Math.sin(Math.min(1, t * 2.2) * Math.PI * 0.5);
+      const dSwell = rootDepth + (1.06 - rootDepth) * Math.sin(Math.min(1, t * 2.6) * Math.PI * 0.5);
+      const taper = 1 - Math.pow(t, taperPow);
+      const env = taper * swell;
+      const dEnv = taper * dSwell;
+      for (let k = 0; k < sides; k++) {
+        const ang = (k / sides) * Math.PI * 2;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const ax = Math.sign(ca) * Math.pow(Math.abs(ca), pinch) * w * env;
+        const az = (sa >= 0 ? sa * (1 + ridge * sa) : sa * 0.65) * d * dEnv;
+        vPos.copy(spine[i]).addScaledVector(N, ax).addScaledVector(B, az);
+        pos.push(vPos.x, vPos.y, vPos.z);
+      }
+    }
+
+    // Tip apex
+    pos.push(spine[segs].x, spine[segs].y, spine[segs].z);
+    const tipIdx = 1 + segs * sides;
+    const ringBase = (i) => 1 + i * sides;
+
+    for (let k = 0; k < sides; k++) {
+      const kn = (k + 1) % sides;
+      idx.push(0, ringBase(0) + kn, ringBase(0) + k);
+    }
+    for (let i = 0; i < segs - 1; i++) {
+      const r0 = ringBase(i);
+      const r1 = ringBase(i + 1);
+      for (let k = 0; k < sides; k++) {
+        const kn = (k + 1) % sides;
+        idx.push(r0 + k, r0 + kn, r1 + kn, r0 + k, r1 + kn, r1 + k);
+      }
+    }
+    const last = ringBase(segs - 1);
+    for (let k = 0; k < sides; k++) {
+      const kn = (k + 1) % sides;
+      idx.push(last + k, last + kn, tipIdx);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+/**
+ * Beveled crescent/teardrop hair blade via ExtrudeGeometry wrapped radially for bangs & side sweeps.
+ */
+function beveledBladeGeo(THREE, opts = {}) {
+  const w = opts.w ?? 0.046;
+  const len = opts.len ?? 0.105;
+  const cx = opts.cx ?? 0.024;
+  const depth = opts.depth ?? 0.014;
+  const wrapZ = opts.wrapZ ?? -0.022;
+  const curveArch = opts.curveArch ?? -0.45;
+  const key = `bBlade:${w}|${len}|${cx}|${depth}|${wrapZ}|${curveArch}`;
+
+  return cachedGeo(key, () => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-w * 0.58, 0);
+    shape.quadraticCurveTo(-w * 1.02 + cx * 0.32, -len * 0.42, cx, -len);
+    shape.quadraticCurveTo(w * 0.84 + cx * 0.55, -len * 0.4, w * 0.58, 0);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: depth * 0.5,
+      bevelSize: w * 0.14,
+      bevelSegments: 2,
+      curveSegments: 8,
+    });
+    geo.translate(0, 0, -depth * 0.5);
+
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const yn = Math.min(1, Math.max(0, -y / len));
+      pos.setZ(i, z + wrapZ * yn * yn + curveArch * x * x);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+/**
+ * Fluted organic curl puff cluster for voluminous curly hair (replaces smooth spheres).
+ */
+function curlPuffGeo(THREE, r = 0.066, lobes = 4, groove = 0.22) {
+  return cachedGeo(`cPuff:${r}|${lobes}|${groove}`, () => {
+    const geo = new THREE.SphereGeometry(1, 14, 10);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const theta = Math.atan2(x, z);
+      const phi = Math.acos(Math.max(-1, Math.min(1, y)));
+      const mod = 1 + groove * Math.sin(lobes * theta + phi * 2.5) * Math.sin(phi);
+      pos.setXYZ(i, x * r * mod, y * r * (0.86 + 0.12 * mod), z * r * mod);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+function bunWhorlGeo(THREE, r = 0.112, h = 0.105) {
+  return cachedGeo(`bunWhorl:${r}|${h}`, () => {
+    const pts = [
+      new THREE.Vector2(0, 0),
+      new THREE.Vector2(r * 0.62, h * 0.08),
+      new THREE.Vector2(r, h * 0.34),
+      new THREE.Vector2(r * 0.85, h * 0.54),
+      new THREE.Vector2(r * 0.94, h * 0.74),
+      new THREE.Vector2(r * 0.58, h * 0.93),
+      new THREE.Vector2(0, h),
+    ];
+    const geo = new THREE.LatheGeometry(pts, 20);
+    geo.computeVertexNormals();
+    return geo;
+  });
+}
+
+function crownHaloGeo(THREE, r = 0.214) {
+  return cachedGeo(`crownHalo:${r}`, () => {
+    const pts = [];
+    for (let i = 0; i <= 8; i++) {
+      const phi = 0.34 + (i / 8) * 0.46;
+      const y = 0.14 + 0.088 * Math.cos(phi);
+      const rr = (r + 0.004 * Math.sin((i / 8) * Math.PI)) * Math.sin(phi);
+      pts.push(new THREE.Vector2(rr, y));
+    }
+    const geo = new THREE.LatheGeometry(pts, 24);
+    geo.computeVertexNormals();
+    return geo;
+  });
 }
 
 function buildHair(THREE, head, hair) {
-  const style = hair.style || "short";
-  if (style === "bald") return;
-  const baseHex = hair.color || "#2a1d17";
-  const hairMat = mat(THREE, baseHex, { roughness: 0.58 });
-  const sheen = mat(THREE, shade(baseHex, 0.26), { roughness: 0.42 });
-  const deepMat = mat(THREE, shade(baseHex, -0.18), { roughness: 0.72 });
+  const rawStyle = hair.style || "short";
+  if (rawStyle === "bald") return;
+  const known = new Set(["short", "bob", "long", "ponytail", "bun", "spiky", "wolf_cut", "curtain", "messy_curl", "twin_tails"]);
+  const style = known.has(rawStyle) ? rawStyle : "short";
 
-  const lockGeo = sphGeo(THREE, 1, 14, 10);
-  const coneGeo = cachedGeo("hairCone10", () => new THREE.ConeGeometry(1, 1, 10));
-  const addLock = (m, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
-    const mesh = part(THREE, lockGeo, m, x, y, z, sx, sy, sz);
+  const baseHex = hair.color || "#2a1d17";
+  const hairMat = mat(THREE, baseHex, { roughness: 0.56 });
+  const sheen = mat(THREE, shadeHair(baseHex, 0.26), { roughness: 0.38 });
+  const deepMat = mat(THREE, shadeHair(baseHex, -0.2), { roughness: 0.72 });
+
+  const addMesh = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, order = "XYZ") => {
+    const mesh = part(THREE, geo, m, x, y, z);
+    mesh.rotation.order = order;
     if (rx || ry || rz) mesh.rotation.set(rx, ry, rz);
     head.add(mesh);
     return mesh;
   };
-  const addTip = (m, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => {
-    const mesh = part(THREE, coneGeo, m, x, y, z, r, h, r);
-    if (rx || ry || rz) mesh.rotation.set(rx, ry, rz);
-    head.add(mesh);
-    return mesh;
+
+  // Place a sculpted lock or blade radially around the head using YXZ order:
+  // ry spins around Y to face outward, rx tilts radially, rz sweeps tangentially.
+  const addRadial = (geo, m, angleDeg, y, rOff = 0, outTilt = 0, sweep = 0) => {
+    const rad = (angleDeg * Math.PI) / 180;
+    const r = headRadiusAtY(y) + rOff;
+    return addMesh(geo, m, r * Math.sin(rad), y, r * Math.cos(rad), outTilt, rad, sweep, "YXZ");
   };
-  // Cylindrical side-temple wrap hugging the head radius (0.205) seamlessly
-  const addSideWrap = (m, sx, angle, y, sy, sz, thickness = 0.03, radius = 0.198) =>
-    addLock(m, sx * radius * Math.cos(angle), y, radius * Math.sin(angle), thickness, sy, sz, 0, -sx * angle, 0);
-  const addTempleWraps = (sideMat = hairMat, backMat = deepMat, includeEarSide = true) => {
+
+  const addLock = (m, lockOpts, angleDeg, y, rOff = 0, outTilt = 0, sweep = 0) =>
+    addRadial(sculptedLockGeo(THREE, lockOpts), m, angleDeg, y, rOff, outTilt, sweep);
+
+  const addBlade = (m, bladeOpts, angleDeg, y, rOff = 0, outTilt = 0, sweep = 0) =>
+    addRadial(beveledBladeGeo(THREE, bladeOpts), m, angleDeg, y, rOff, outTilt, sweep);
+
+  // Sleek pulled-back crown sheen halo + delicate temple wisps hugging the head contour
+  const addCrownHalo = () => head.add(part(THREE, crownHaloGeo(THREE, 0.215), sheen));
+
+  const addSleekCrown = () => {
+    addCrownHalo();
     for (const sx of [-1, 1]) {
-      addSideWrap(sideMat, sx, 0.72, 0.146, 0.048, 0.058);
-      addSideWrap(sideMat, sx, 0.44, 0.106, 0.072, 0.068);
-      if (includeEarSide) addSideWrap(sideMat, sx, 0.06, 0.078, 0.096, 0.088);
-      addSideWrap(backMat, sx, -0.4, 0.055, 0.108, 0.085);
+      addBlade(sx < 0 ? sheen : hairMat, { w: 0.052, len: 0.088, cx: sx * 0.038, depth: 0.012, wrapZ: -0.022 }, sx * 22, 0.185, -0.002, -0.14, sx * 0.22);
+      // Delicate temple wisps framing cheeks without jutting outward
+      addLock(sheen, { w: 0.022, d: 0.012, len: 0.14, dir: -1, cx: -sx * 0.016, cz: -0.006, wx: sx * 0.008, ridge: 0.34 }, sx * 68, 0.102, 0.002, -0.04, -sx * 0.06);
     }
   };
 
-  // Sculpted rounded crown cap + curved back-of-head shell (replaces flat boxy bevelGeo)
-  addLock(hairMat, 0, 0.165, -0.015, 0.228, 0.118, 0.222);
-  addLock(deepMat, 0, 0.04, -0.145, 0.212, 0.165, 0.095, 0.12, 0, 0);
-  addLock(hairMat, 0, 0.09, -0.115, 0.218, 0.14, 0.11, 0.08, 0, 0);
+  // Fitted scalp cap tailored per style silhouette (prevents any skin gap at crown, temples, or nape)
+  const capOpts = style === "messy_curl"
+    ? { napeY: -0.115, frontY: 0.15, sideY: 0.012, thickness: 0.018, topBoost: 0.005 }
+    : style === "short"
+      ? { napeY: -0.105, frontY: 0.148, sideY: 0.02, thickness: 0.013, topBoost: 0.004 }
+      : style === "spiky"
+        ? { napeY: -0.112, frontY: 0.148, sideY: 0.018, thickness: 0.014, topBoost: 0.004 }
+        : { napeY: -0.12, frontY: 0.152, sideY: 0.012, thickness: 0.011, topBoost: 0.004 };
+  head.add(part(THREE, hairShellGeo(THREE, capOpts), style === "messy_curl" ? deepMat : hairMat));
 
   if (style === "short") {
-    // Asymmetric side-parted swept bangs + seamless temple wraps + tapered sideburns + crown tufts
-    addTempleWraps(hairMat, deepMat, false);
+    // Asymmetric side-swept sculpted bangs + crown ridge tufts + tapered sideburns + natural staggered nape
     const bangs = [
-      [-0.14, 0.142, 0.155, 0.07, 0.044, 0.044, 0.25, 0.35, -0.64],
-      [-0.06, 0.165, 0.185, 0.095, 0.044, 0.045, 0.22, 0.1, -0.36],
-      [0.04, 0.175, 0.185, 0.095, 0.042, 0.045, 0.2, -0.1, -0.22],
-      [0.135, 0.155, 0.15, 0.074, 0.042, 0.044, 0.25, -0.35, 0.55],
+      [-46, 0.178, -0.001, 0.048, 0.098, 0.026, -0.16, 0.2, hairMat],
+      [-24, 0.186, 0.002, 0.052, 0.106, 0.032, -0.18, 0.16, sheen],
+      [-2, 0.19, 0.004, 0.054, 0.108, 0.034, -0.2, 0.14, sheen],
+      [20, 0.186, 0.002, 0.052, 0.102, 0.03, -0.18, 0.12, hairMat],
+      [44, 0.176, -0.001, 0.048, 0.094, -0.022, -0.16, -0.16, deepMat],
     ];
-    bangs.forEach(([x, y, z, sx, sy, sz, rx, ry, rz], idx) =>
-      addLock(idx === 1 ? sheen : hairMat, x, y, z, sx, sy, sz, rx, ry, rz)
-    );
-    addLock(sheen, -0.02, 0.242, 0.02, 0.145, 0.028, 0.08, 0.24, 0, 0.06);
-    // Wispy downward brow tips
-    addTip(hairMat, -0.09, 0.115, 0.195, 0.026, 0.09, 2.85, 0, -0.25);
-    addTip(sheen, 0.01, 0.125, 0.205, 0.024, 0.085, 2.9, 0, 0.18);
-    // Tapered sideburns + subtle top cowlick
-    for (const sx of [-1, 1]) {
-      addLock(hairMat, sx * 0.202, 0.055, 0.015, 0.032, 0.115, 0.085, 0.08, 0, sx * 0.08);
-      addLock(deepMat, sx * 0.196, 0.02, -0.02, 0.028, 0.085, 0.068, 0.06, 0, sx * 0.05);
+    for (const [ang, y, rOff, w, len, cx, tilt, sweep, m] of bangs) {
+      addBlade(m, { w, len, cx, depth: 0.014, wrapZ: -0.024 }, ang, y, rOff, tilt, sweep);
     }
-    addTip(sheen, -0.02, 0.285, -0.01, 0.028, 0.09, -0.25, 0, 0.38);
+    addCrownHalo();
+    addLock(sheen, { w: 0.022, d: 0.014, len: 0.075, dir: 1, cx: 0.022, cz: -0.02, ridge: 0.44, rootDepth: 0.7 }, -15, 0.222, 0.002, -0.25, -0.22);
+    for (const sx of [-1, 1]) {
+      addLock(hairMat, { w: 0.036, d: 0.016, len: 0.14, dir: -1, cx: -sx * 0.018, cz: -0.012, ridge: 0.34 }, sx * 76, 0.095, 0.002, -0.04, -sx * 0.08);
+      addLock(deepMat, { w: 0.032, d: 0.014, len: 0.12, dir: -1, cx: -sx * 0.01, cz: -0.01, ridge: 0.28 }, sx * 96, 0.075, 0.002, -0.02, 0);
+    }
+    const shortNape = [
+      [-130, 0.035, 0.135, 0.064, 0.014, hairMat, -0.08],
+      [-155, 0.015, 0.125, 0.068, 0.008, deepMat, -0.04],
+      [180, 0.01, 0.132, 0.07, 0, hairMat, 0.04],
+      [155, 0.015, 0.125, 0.068, -0.008, deepMat, 0.06],
+      [130, 0.035, 0.135, 0.064, -0.014, hairMat, 0.08],
+    ];
+    for (const [ang, y, len, w, cx, m, sweep] of shortNape) {
+      addLock(m, { w, d: 0.016, len, dir: -1, cx, cz: -0.016, ridge: 0.26, rootDepth: 0.25 }, ang, y, 0.001, -0.02, sweep);
+    }
   } else if (style === "bob") {
-    // Full soft-layered bangs + seamless temple transition + glossy halo + rounded inward-curving chin-length bob
-    addTempleWraps(hairMat, deepMat, false);
+    // Full soft-layered bangs + glossy halo + seamless inward-curving chin-length bob
     for (let i = -2; i <= 2; i++) {
-      const x = i * 0.068;
-      const z = 0.192 - Math.abs(i) * 0.018;
-      addLock(i === 0 ? sheen : hairMat, x, 0.145 - Math.abs(i) * 0.008, z, 0.054, 0.068, 0.044, 0.22, -i * 0.15, i * 0.06);
+      const ang = i * 22;
+      const m = i === 0 || i === -1 ? sheen : hairMat;
+      addBlade(m, { w: 0.052, len: 0.104 - Math.abs(i) * 0.006, cx: i * 0.01, depth: 0.015, wrapZ: -0.026 }, ang, 0.184 - Math.abs(i) * 0.004, 0.003, -0.17, i * 0.05);
     }
-    // Glossy crown sheen band
-    addLock(sheen, 0, 0.235, 0.04, 0.165, 0.032, 0.085, 0.35, 0, 0);
-    // Curved inward-tucking side locks (3 overlapping tapered strands per side)
-    for (const sx of [-1, 1]) {
-      addLock(hairMat, sx * 0.212, 0.04, 0.025, 0.044, 0.16, 0.11, 0.05, 0, -sx * 0.06);
-      addLock(sheen, sx * 0.205, -0.085, 0.042, 0.036, 0.118, 0.075, -0.08, 0, -sx * 0.2);
-      addLock(deepMat, sx * 0.194, -0.035, -0.09, 0.044, 0.155, 0.095, 0.1, 0, -sx * 0.08);
+    addCrownHalo();
+    for (const ang of [-102, -134, -162, 180, 162, 134, 102]) {
+      addLock(deepMat, { w: 0.08, d: 0.022, len: 0.275, dir: -1, cz: -0.052, hook: 0.35, ridge: 0.22, rootTaper: 0.96, rootDepth: 0.3, taperPow: 2.0 }, ang, 0.125, -0.003, -0.12, 0);
     }
-    // Rounded curved back bob shell (5 overlapping vertical strands curving inward at nape)
-    for (let i = -2; i <= 2; i++) {
-      addLock(i % 2 === 0 ? hairMat : deepMat, i * 0.078, -0.04, -0.175 + Math.abs(i) * 0.018, 0.068, 0.185, 0.065, -0.14, i * 0.12, 0);
+    const bobRing = [
+      [-65, 0.152, 0.335, -0.03, -0.048, sheen, 0.14],
+      [-92, 0.154, 0.34, -0.01, -0.054, hairMat, 0.06],
+      [-120, 0.156, 0.34, 0, -0.058, sheen, 0],
+      [-150, 0.156, 0.335, 0, -0.058, hairMat, 0],
+      [180, 0.156, 0.335, 0, -0.058, sheen, 0],
+      [150, 0.156, 0.335, 0, -0.058, hairMat, 0],
+      [120, 0.156, 0.34, 0, -0.058, deepMat, 0],
+      [92, 0.154, 0.34, 0.01, -0.054, hairMat, -0.06],
+      [65, 0.152, 0.335, 0.03, -0.048, sheen, -0.14],
+    ];
+    for (const [ang, y, len, cx, cz, m, sweep] of bobRing) {
+      addLock(m, { w: 0.072, d: 0.025, len, dir: -1, cx, cz, hook: 0.42, ridge: 0.34, rootTaper: 0.96, rootDepth: 0.38, taperPow: 1.9 }, ang, y, 0.004, -0.18, sweep);
     }
   } else if (style === "long") {
-    // Center-parted sweeping curtain bangs + seamless temple bridge + long hime cheek locks + multi-strand flowing back
-    addTempleWraps(hairMat, deepMat, false);
-    addLock(sheen, 0, 0.238, 0.02, 0.16, 0.03, 0.095, 0.25, 0, 0);
+    // Center-parted sweeping bangs + glossy crown + long face-framing hime locks + cohesive flowing S-wave back curtain
+    addCrownHalo();
     for (const sx of [-1, 1]) {
-      addLock(sheen, sx * 0.075, 0.16, 0.18, 0.082, 0.048, 0.045, 0.25, -sx * 0.28, -sx * 0.42);
-      addLock(hairMat, sx * 0.155, 0.11, 0.14, 0.055, 0.085, 0.048, 0.2, -sx * 0.4, -sx * 0.22);
-      // Long face-framing cheek locks
-      addLock(sheen, sx * 0.212, -0.1, 0.065, 0.036, 0.24, 0.052, 0.04, 0, sx * 0.06);
-      addTip(hairMat, sx * 0.205, -0.34, 0.075, 0.032, 0.12, 3.08, 0, -sx * 0.12);
-      // Mid-side curtain
-      addLock(hairMat, sx * 0.215, -0.12, -0.04, 0.048, 0.26, 0.095, 0.05, 0, sx * 0.04);
+      addBlade(sheen, { w: 0.052, len: 0.115, cx: sx * 0.044, depth: 0.014, wrapZ: -0.024 }, sx * 16, 0.186, 0.002, -0.17, sx * 0.2);
+      addBlade(hairMat, { w: 0.048, len: 0.135, cx: sx * 0.034, depth: 0.014, wrapZ: -0.02 }, sx * 42, 0.172, 0.002, -0.14, sx * 0.14);
+      addLock(sheen, { w: 0.038, d: 0.022, len: 0.46, dir: -1, cx: -sx * 0.016, cz: -0.012, wz: 0.016, ridge: 0.4, rootTaper: 0.92 }, sx * 66, 0.14, 0.004, -0.1, -sx * 0.04);
+      addLock(hairMat, { w: 0.054, d: 0.025, len: 0.57, dir: -1, cx: sx * 0.012, cz: 0.026, wz: 0.02, ridge: 0.34, rootTaper: 0.95 }, sx * 92, 0.14, 0.004, -0.12, 0);
     }
-    // Flowing multi-strand back curtain (7 tapered strands with wave/flare tips)
-    for (let i = -3; i <= 3; i++) {
-      const bx = i * 0.062;
-      const bz = -0.195 + Math.abs(i) * 0.014;
-      const m = i === 0 || Math.abs(i) === 2 ? sheen : i % 2 === 0 ? hairMat : deepMat;
-      addLock(m, bx, -0.18, bz, 0.054, 0.34, 0.058, 0.08, i * 0.08, i * 0.03);
-      addTip(m, bx * 1.08, -0.52, bz - 0.02, 0.042, 0.16, 3.0, 0, i * 0.06);
+    for (const ang of [-114, -138, -160, 180, 160, 138, 114]) {
+      addLock(deepMat, { w: 0.088, d: 0.024, len: 0.62, dir: -1, cz: 0.062, wz: 0.016, ridge: 0.22, rootTaper: 0.98, rootDepth: 0.28, taperPow: 2.1 }, ang, 0.122, -0.003, -0.1, 0);
+    }
+    const longBack = [
+      [-114, hairMat, 0.65, -0.02, 0.009],
+      [-136, sheen, 0.68, -0.012, 0.012],
+      [-158, hairMat, 0.7, -0.005, 0.009],
+      [180, sheen, 0.71, 0, 0.012],
+      [158, hairMat, 0.7, 0.005, 0.009],
+      [136, deepMat, 0.68, 0.012, 0.011],
+      [114, hairMat, 0.65, 0.02, 0.009],
+    ];
+    for (const [ang, m, len, cx, rOff] of longBack) {
+      addLock(m, { w: 0.078, d: 0.028, len, dir: -1, cx, cz: 0.078, wz: 0.026, ridge: 0.36, rootTaper: 0.88, rootDepth: 0.56, taperPow: 1.95 }, ang, 0.155, rOff, -0.2, 0);
     }
   } else if (style === "ponytail") {
-    // Sleek pulled-back crown + seamless temple wraps + temple wisps + high arching flared ponytail
-    addTempleWraps(hairMat, deepMat, true);
-    addLock(sheen, -0.055, 0.168, 0.168, 0.095, 0.044, 0.054, 0.22, 0.18, -0.28);
-    addLock(hairMat, 0.055, 0.168, 0.168, 0.095, 0.044, 0.054, 0.22, -0.18, 0.28);
-    addLock(sheen, 0, 0.245, -0.03, 0.155, 0.036, 0.125, -0.22, 0, 0);
-    addLock(hairMat, 0, 0.225, -0.11, 0.145, 0.048, 0.095, -0.35, 0, 0);
-    for (const sx of [-1, 1]) {
-      addSideWrap(sheen, sx, 0.22, 0.122, 0.024, 0.075, 0.022, 0.205);
-      addTip(sheen, sx * 0.186, 0.026, 0.092, 0.017, 0.082, 2.96, 0, sx * 0.22);
-    }
-    // Hair tie scrunchy ring high on the upper back crown
+    // Sleek pulled-back crown + temple wisps + scrunchy tie + arching sculpted multi-lock ponytail
+    addSleekCrown();
     const tie = part(
       THREE,
-      cachedGeo("ponytailTie", () => new THREE.TorusGeometry(0.056, 0.019, 8, 16)),
-      mat(THREE, "#ef4444", { roughness: 0.45 }),
-      0, 0.205, -0.182
+      cachedGeo("ponytailTie", () => new THREE.TorusGeometry(0.054, 0.019, 10, 18)),
+      mat(THREE, hair.tieColor || "#ef4444", { roughness: 0.42 }),
+      0, 0.196, -0.192
     );
-    tie.rotation.x = 0.72;
+    tie.rotation.x = 0.85;
     head.add(tie);
-    // High arching sculpted ponytail (crest peeks above crown + flared curls peek beside neck in front view)
-    addLock(hairMat, 0, 0.252, -0.222, 0.078, 0.078, 0.092, 0.52, 0, 0);
-    addLock(sheen, 0, 0.278, -0.232, 0.056, 0.052, 0.075, 0.42, 0, 0);
-    addLock(hairMat, 0, 0.14, -0.292, 0.088, 0.14, 0.076, 0.34, 0, 0);
-    addLock(deepMat, 0, 0.02, -0.305, 0.08, 0.14, 0.068, 0.2, 0, 0);
-    for (const sx of [-1, 1]) {
-      addLock(sx < 0 ? sheen : hairMat, sx * 0.072, -0.04, -0.285, 0.064, 0.135, 0.06, 0.18, sx * 0.24, -sx * 0.22);
-      addTip(sx < 0 ? sheen : hairMat, sx * 0.132, -0.195, -0.245, 0.036, 0.13, 2.78, 0, sx * 0.36);
+
+    // Arching sculpted ponytail cascading gracefully downward behind the head
+    const tailStrands = [
+      [sheen, { w: 0.056, d: 0.034, len: 0.48, dir: -1, cz: 0.145, wz: 0.026, hook: 0.26, ridge: 0.46, rootTaper: 0.64, rootDepth: 0.62, taperPow: 1.55 }, 0, 0.202, -0.2, -0.72, Math.PI, 0],
+      [hairMat, { w: 0.062, d: 0.034, len: 0.5, dir: -1, cz: 0.12, wz: 0.024, hook: 0.22, ridge: 0.38, rootTaper: 0.66, rootDepth: 0.64, taperPow: 1.6 }, 0, 0.194, -0.198, -0.5, Math.PI, 0],
+      [deepMat, { w: 0.054, d: 0.03, len: 0.46, dir: -1, cz: 0.095, wz: 0.02, ridge: 0.3, rootTaper: 0.64, rootDepth: 0.62, taperPow: 1.55 }, 0, 0.186, -0.195, -0.34, Math.PI, 0],
+      [sheen, { w: 0.044, d: 0.028, len: 0.45, dir: -1, cx: 0.072, cz: 0.125, wx: 0.018, hook: 0.2, ridge: 0.44, rootTaper: 0.62, rootDepth: 0.6, taperPow: 1.55 }, -0.018, 0.198, -0.198, -0.58, Math.PI - 0.22, 0.2],
+      [hairMat, { w: 0.044, d: 0.028, len: 0.45, dir: -1, cx: -0.072, cz: 0.125, wx: -0.018, hook: 0.2, ridge: 0.44, rootTaper: 0.62, rootDepth: 0.6, taperPow: 1.55 }, 0.018, 0.198, -0.198, -0.58, Math.PI + 0.22, -0.2],
+      [deepMat, { w: 0.036, d: 0.024, len: 0.34, dir: -1, cx: 0.052, cz: 0.1, ridge: 0.38, rootTaper: 0.6, rootDepth: 0.58, taperPow: 1.5 }, -0.015, 0.19, -0.195, -0.42, Math.PI - 0.32, 0.24],
+      [hairMat, { w: 0.036, d: 0.024, len: 0.34, dir: -1, cx: -0.052, cz: 0.1, ridge: 0.38, rootTaper: 0.6, rootDepth: 0.58, taperPow: 1.5 }, 0.015, 0.19, -0.195, -0.42, Math.PI + 0.32, -0.24],
+    ];
+    for (const [m, opts, x, y, z, rx, ry, rz] of tailStrands) {
+      addMesh(sculptedLockGeo(THREE, opts), m, x, y, z, rx, ry, rz, "YXZ");
     }
-    addTip(hairMat, 0, -0.23, -0.312, 0.055, 0.18, 2.94, 0, 0);
   } else if (style === "bun") {
-    // Sleek pulled-back crown + seamless temple wraps + temple wisps + braided/twisted bun + decorative hairpin
-    addTempleWraps(hairMat, deepMat, true);
-    addLock(sheen, -0.055, 0.168, 0.168, 0.095, 0.044, 0.054, 0.22, 0.18, -0.28);
-    addLock(hairMat, 0.055, 0.168, 0.168, 0.095, 0.044, 0.054, 0.22, -0.18, 0.28);
-    addLock(sheen, 0, 0.238, -0.02, 0.155, 0.034, 0.115, -0.15, 0, 0);
-    for (const sx of [-1, 1]) {
-      addSideWrap(sheen, sx, 0.22, 0.122, 0.024, 0.075, 0.022, 0.205);
-      addTip(sheen, sx * 0.186, 0.026, 0.092, 0.017, 0.082, 2.96, 0, sx * 0.22);
+    // Sleek pulled-back crown + temple wisps + sculpted Lathe whorl bun + coiled wrap strands + hairpin
+    addSleekCrown();
+    const bunGroup = new THREE.Group();
+    bunGroup.position.set(0, 0.218, -0.078);
+    bunGroup.rotation.x = -0.2;
+    bunGroup.add(part(THREE, bunWhorlGeo(THREE, 0.114, 0.106), hairMat, 0, 0, 0));
+    bunGroup.add(part(THREE, bunWhorlGeo(THREE, 0.096, 0.036), deepMat, 0, -0.005, 0));
+    // Sculpted coiled wrap locks hugging the bun perimeter
+    for (const [m, ang, rz] of [[sheen, 0, 0.95], [hairMat, Math.PI, -0.95]]) {
+      const wrap = part(THREE, sculptedLockGeo(THREE, { w: 0.032, d: 0.02, len: 0.22, dir: -1, cx: 0.055, cz: 0.055, ridge: 0.4 }), m, 0.092 * Math.sin(ang), 0.042, 0.092 * Math.cos(ang));
+      wrap.rotation.order = "YXZ";
+      wrap.rotation.set(0.35, ang, rz);
+      bunGroup.add(wrap);
     }
-    addLock(deepMat, 0, 0.245, -0.075, 0.105, 0.035, 0.105);
-    addLock(hairMat, 0, 0.295, -0.075, 0.11, 0.095, 0.11);
-    const braid = part(
-      THREE,
-      cachedGeo("bunBraid", () => new THREE.TorusGeometry(0.095, 0.024, 8, 18)),
-      sheen,
-      0, 0.255, -0.075
-    );
-    braid.rotation.x = Math.PI / 2 - 0.18;
-    head.add(braid);
-    // Decorative wooden/gold hairpin stick
     const pin = part(
       THREE,
-      cachedGeo("bunPin", () => new THREE.CylinderGeometry(0.008, 0.012, 0.32, 8)),
+      cachedGeo("bunPin", () => new THREE.CylinderGeometry(0.008, 0.012, 0.32, 10)),
       mat(THREE, "#f59e0b", { roughness: 0.35, metalness: 0.4 }),
-      0.01, 0.31, -0.075
+      0.01, 0.068, 0
     );
     pin.rotation.z = 1.15;
-    head.add(pin);
+    bunGroup.add(pin);
+    head.add(bunGroup);
   } else if (style === "spiky") {
-    // Seamless temple wraps + full spiky base fringe + layered crown transition locks + multi-tier dynamic spikes
-    addTempleWraps(hairMat, deepMat, true);
-    // Full spiky base fringe bridging across forehead so bang spikes grow out of hair mass
+    // Layered spiky forehead fringe + curved sculpted multi-tier spikes (organic blade curves, no cones)
     for (let i = -2; i <= 2; i++) {
-      addLock(i === 0 ? sheen : hairMat, i * 0.064, 0.168 - Math.abs(i) * 0.006, 0.172 - Math.abs(i) * 0.016, 0.056, 0.044, 0.048, 0.24, -i * 0.18, i * 0.08);
+      const m = i === 0 ? sheen : i % 2 === 0 ? hairMat : deepMat;
+      addLock(m, { w: 0.05, d: 0.024, len: 0.106 - Math.abs(i) * 0.006, dir: -1, cx: i * 0.012, cz: 0.022, ridge: 0.56, pinch: 0.72, rootTaper: 0.94, taperPow: 1.55 }, i * 22, 0.186 - Math.abs(i) * 0.003, 0.004, -0.22, i * 0.12);
     }
-    // Layered crown transition tufts at spike roots + textured sideburns
-    addLock(hairMat, 0, 0.232, 0.065, 0.145, 0.056, 0.095, 0.25, 0, 0);
-    addLock(sheen, 0, 0.255, -0.02, 0.155, 0.062, 0.12);
-    addLock(deepMat, 0, 0.205, -0.105, 0.155, 0.065, 0.088, -0.28, 0, 0);
-    for (const sx of [-1, 1]) {
-      addLock(hairMat, sx * 0.145, 0.205, -0.015, 0.078, 0.062, 0.105, 0, 0, sx * 0.42);
-      addLock(hairMat, sx * 0.202, 0.048, 0.022, 0.032, 0.095, 0.075, 0.08, 0, sx * 0.08);
-      addTip(deepMat, sx * 0.198, -0.035, 0.045, 0.022, 0.075, 2.95, 0, sx * 0.12);
-    }
-    const crownSpikes = [
-      [0, 0.318, -0.01, 0.072, 0.2, 0.15, 0, 0, sheen],
-      [-0.105, 0.292, 0.01, 0.062, 0.18, 0.12, 0, 0.38, hairMat],
-      [0.105, 0.292, 0.01, 0.062, 0.18, 0.12, 0, -0.38, hairMat],
-      [-0.07, 0.278, -0.105, 0.064, 0.175, -0.35, 0, 0.25, deepMat],
-      [0.07, 0.278, -0.105, 0.064, 0.175, -0.35, 0, -0.25, deepMat],
-      [-0.162, 0.238, -0.055, 0.055, 0.155, -0.1, 0, 0.65, hairMat],
-      [0.162, 0.238, -0.055, 0.055, 0.155, -0.1, 0, -0.65, hairMat],
+    const spikes = [
+      [sheen, { w: 0.062, d: 0.036, len: 0.195, dir: 1, cx: 0.025, cz: -0.048, ridge: 0.58, pinch: 0.72, rootTaper: 0.85, taperPow: 1.4 }, 0, 0.205, -0.16, 0.18, 0.1, -0.08],
+      [hairMat, { w: 0.054, d: 0.032, len: 0.175, dir: 1, cx: -0.028, cz: -0.04, ridge: 0.54, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, -45, 0.192, -0.07, 0.32, 0.28, 0.24],
+      [hairMat, { w: 0.054, d: 0.032, len: 0.175, dir: 1, cx: 0.028, cz: -0.04, ridge: 0.54, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, 45, 0.192, -0.07, 0.32, -0.28, -0.24],
+      [deepMat, { w: 0.056, d: 0.032, len: 0.17, dir: 1, cz: -0.042, ridge: 0.5, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, -140, 0.185, -0.04, 0.55, 0.15, 0],
+      [deepMat, { w: 0.056, d: 0.032, len: 0.17, dir: 1, cz: -0.042, ridge: 0.5, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, 140, 0.185, -0.04, 0.55, -0.15, 0],
+      [sheen, { w: 0.05, d: 0.028, len: 0.16, dir: 1, cz: -0.036, ridge: 0.55, pinch: 0.72, rootTaper: 0.85, taperPow: 1.4 }, 180, 0.17, -0.03, 0.72, 0, 0],
+      [hairMat, { w: 0.044, d: 0.026, len: 0.145, dir: 1, cz: -0.032, ridge: 0.52, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, -84, 0.145, -0.01, 0.88, 0, 0.12],
+      [hairMat, { w: 0.044, d: 0.026, len: 0.145, dir: 1, cz: -0.032, ridge: 0.52, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, 84, 0.145, -0.01, 0.88, 0, -0.12],
+      [deepMat, { w: 0.038, d: 0.022, len: 0.125, dir: 1, cz: -0.026, ridge: 0.48, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, -108, 0.085, -0.005, 1.05, 0, 0.1],
+      [deepMat, { w: 0.038, d: 0.022, len: 0.125, dir: 1, cz: -0.026, ridge: 0.48, pinch: 0.74, rootTaper: 0.85, taperPow: 1.4 }, 108, 0.085, -0.005, 1.05, 0, -0.1],
     ];
-    for (const [x, y, z, r, h, rx, ry, rz, m] of crownSpikes) {
-      addTip(m, x, y, z, r, h, rx, ry, rz);
+    for (const [m, opts, ang, y, rOff, tilt, sweep] of spikes) {
+      addLock(m, opts, ang, y, rOff, tilt, sweep);
     }
-    // Overlapping jagged spiky front bangs rooted in the fringe base
-    for (let i = -2; i <= 2; i++) {
-      addTip(i === 0 ? sheen : hairMat, i * 0.064, 0.145, 0.184 - Math.abs(i) * 0.016, 0.044, 0.132, 2.78, 0, -i * 0.16);
-    }
-    // Outward side spikes (upper temple + lower side)
     for (const sx of [-1, 1]) {
-      addTip(hairMat, sx * 0.215, 0.115, 0.02, 0.04, 0.13, 0.15, 0, -sx * 1.15);
-      addTip(deepMat, sx * 0.21, 0.045, -0.05, 0.034, 0.11, -0.15, 0, -sx * 1.25);
+      addLock(hairMat, { w: 0.034, d: 0.018, len: 0.145, dir: -1, cx: -sx * 0.012, cz: 0.016, ridge: 0.48 }, sx * 74, 0.092, 0.003, -0.08, -sx * 0.06);
     }
+    for (const [ang, m] of [[-148, deepMat], [180, hairMat], [148, deepMat]]) {
+      addLock(m, { w: 0.056, d: 0.022, len: 0.11, dir: -1, cz: 0.032, ridge: 0.48, rootTaper: 0.9 }, ang, -0.025, 0.004, -0.12, 0);
+    }
+  } else if (style === "wolf_cut") {
+    // Tousled crown + choppy swept bangs + cheek-framing side locks + cohesive feathered & flared back-nape clumps
+    addCrownHalo();
+    const wolfBangs = [
+      [-42, 0.182, 0.002, 0.048, 0.106, -0.026, -0.18, -0.12, hairMat],
+      [-18, 0.188, 0.004, 0.048, 0.1, 0.016, -0.2, 0.1, sheen],
+      [4, 0.19, 0.005, 0.048, 0.094, 0.022, -0.2, 0.12, hairMat],
+      [24, 0.186, 0.003, 0.048, 0.102, 0.028, -0.18, 0.16, sheen],
+      [46, 0.18, 0.001, 0.048, 0.11, 0.028, -0.18, 0.16, deepMat],
+    ];
+    for (const [ang, y, rOff, w, len, cx, tilt, sweep, m] of wolfBangs) {
+      addBlade(m, { w, len, cx, depth: 0.014, wrapZ: -0.024 }, ang, y, rOff, tilt, sweep);
+    }
+    for (const sx of [-1, 1]) {
+      addLock(sheen, { w: 0.04, d: 0.022, len: 0.23, dir: -1, cx: -sx * 0.032, cz: 0.014, wx: sx * 0.012, ridge: 0.44 }, sx * 64, 0.14, 0.004, -0.14, -sx * 0.06);
+      addLock(hairMat, { w: 0.046, d: 0.024, len: 0.35, dir: -1, cx: -sx * 0.018, cz: 0.032, wx: sx * 0.02, ridge: 0.42 }, sx * 82, 0.135, 0.004, -0.15, -sx * 0.04);
+    }
+    for (const [ang, m] of [[-114, hairMat], [-146, sheen], [180, hairMat], [146, sheen], [114, hairMat]]) {
+      addLock(m, { w: 0.082, d: 0.024, len: 0.285, dir: -1, cz: 0.042, wz: 0.014, ridge: 0.36, rootTaper: 0.96, rootDepth: 0.38, taperPow: 1.9 }, ang, 0.158, 0.004, -0.19, 0);
+    }
+    const napeFlares = [
+      [-104, -0.03, hairMat],
+      [-128, -0.02, deepMat],
+      [-154, -0.012, sheen],
+      [180, 0, deepMat],
+      [154, 0.012, sheen],
+      [128, 0.02, deepMat],
+      [104, 0.03, hairMat],
+    ];
+    for (const [ang, cx, m] of napeFlares) {
+      addLock(m, { w: 0.064, d: 0.026, len: 0.36, dir: -1, cx, cz: 0.095, wz: 0.022, ridge: 0.46, rootTaper: 0.96, taperPow: 1.85 }, ang, 0.03, 0.002, -0.16, 0);
+    }
+  } else if (style === "curtain") {
+    // Distinct center-parted crown + smooth S-curved curtain bangs framing temples & forehead
+    addCrownHalo();
+    for (const sx of [-1, 1]) {
+      addBlade(hairMat, { w: 0.054, len: 0.195, cx: sx * 0.092, depth: 0.016, wrapZ: -0.026, curveArch: -0.4 }, sx * 16, 0.188, 0.005, -0.18, sx * 0.18);
+      addLock(sheen, { w: 0.034, d: 0.02, len: 0.22, dir: -1, cx: sx * 0.078, cz: -0.012, wx: -sx * 0.016, ridge: 0.42 }, sx * 22, 0.184, 0.007, -0.15, sx * 0.2);
+      addLock(hairMat, { w: 0.054, d: 0.022, len: 0.255, dir: -1, cx: -sx * 0.014, cz: -0.028, ridge: 0.34, rootTaper: 0.95 }, sx * 54, 0.155, 0.004, -0.1, sx * 0.06);
+    }
+    for (const [ang, m] of [[-78, sheen], [-108, hairMat], [-142, deepMat], [180, hairMat], [142, deepMat], [108, hairMat], [78, sheen]]) {
+      addLock(m, { w: 0.076, d: 0.024, len: 0.295, dir: -1, cz: -0.032, hook: 0.22, ridge: 0.28, rootTaper: 0.96, taperPow: 1.9 }, ang, 0.145, 0.002, -0.1, 0);
+    }
+  } else if (style === "messy_curl") {
+    // Voluminous sculpted curl puffs + coiled C/S-curl locks layered across crown, bangs, temples & nape
+    const puffs = [
+      [0, 0.222, 0.005, 0.078, hairMat, 4],
+      [-0.092, 0.21, 0.025, 0.074, sheen, 4],
+      [0.092, 0.21, 0.025, 0.074, hairMat, 4],
+      [-0.068, 0.205, -0.095, 0.076, deepMat, 5],
+      [0.068, 0.205, -0.095, 0.076, sheen, 4],
+      [0, 0.178, -0.158, 0.078, hairMat, 5],
+      [-0.18, 0.138, 0.045, 0.07, sheen, 4],
+      [0.18, 0.138, 0.045, 0.07, hairMat, 4],
+      [-0.198, 0.058, -0.03, 0.072, hairMat, 4],
+      [0.198, 0.058, -0.03, 0.072, sheen, 4],
+      [-0.185, -0.02, -0.075, 0.068, deepMat, 4],
+      [0.185, -0.02, -0.075, 0.068, hairMat, 4],
+      [-0.12, 0.105, -0.168, 0.076, hairMat, 5],
+      [0.12, 0.105, -0.168, 0.076, deepMat, 5],
+      [-0.115, 0.01, -0.176, 0.072, sheen, 4],
+      [0.115, 0.01, -0.176, 0.072, hairMat, 4],
+      [0, 0.07, -0.192, 0.08, sheen, 5],
+      [0, -0.032, -0.185, 0.074, deepMat, 4],
+    ];
+    for (const [x, y, z, r, m, lobes] of puffs) {
+      head.add(part(THREE, curlPuffGeo(THREE, r, lobes, 0.22), m, x, y, z));
+    }
+    for (const [ang, wx, len, m] of [[-40, -0.028, 0.115, hairMat], [-14, 0.03, 0.108, sheen], [14, -0.028, 0.104, hairMat], [40, 0.028, 0.115, sheen]]) {
+      addLock(m, { w: 0.044, d: 0.026, len, dir: -1, cx: wx * 0.6, cz: 0.024, wx, wz: 0.02, hook: 0.48, ridge: 0.36, rootTaper: 0.88, taperPow: 1.55 }, ang, 0.186, 0.015, -0.22, 0);
+    }
+    for (const sx of [-1, 1]) {
+      addLock(sheen, { w: 0.044, d: 0.024, len: 0.16, dir: 1, cx: sx * 0.022, cz: -0.055, wx: sx * 0.018, ridge: 0.38, rootTaper: 0.85 }, sx * 34, 0.205, 0.012, -0.78, sx * 0.14);
+      addLock(sheen, { w: 0.044, d: 0.026, len: 0.25, dir: -1, cx: -sx * 0.014, cz: 0.018, wx: sx * 0.032, wz: 0.024, hook: 0.45, ridge: 0.34 }, sx * 68, 0.125, 0.016, -0.16, 0);
+      addLock(hairMat, { w: 0.048, d: 0.028, len: 0.27, dir: -1, cz: 0.022, wx: -sx * 0.028, wz: 0.026, hook: 0.42, ridge: 0.34 }, sx * 96, 0.105, 0.016, -0.14, 0);
+    }
+    for (const [ang, m] of [[-128, deepMat], [-154, hairMat], [180, sheen], [154, hairMat], [128, deepMat]]) {
+      addLock(m, { w: 0.062, d: 0.028, len: 0.2, dir: -1, cz: 0.026, wz: 0.026, hook: 0.45, ridge: 0.32 }, ang, 0.02, 0.014, -0.14, 0);
+    }
+  } else if (style === "twin_tails") {
+    // Sleek center-parted crown + soft bangs + symmetrical hair ties + lush curving flared twin-tail locks
+    addCrownHalo();
+    for (const sx of [-1, 1]) {
+      addBlade(sx < 0 ? sheen : hairMat, { w: 0.05, len: 0.102, cx: sx * 0.024, depth: 0.014, wrapZ: -0.024 }, sx * 22, 0.186, 0.002, -0.17, sx * 0.12);
+      addLock(sheen, { w: 0.028, d: 0.018, len: 0.24, dir: -1, cx: -sx * 0.016, cz: -0.008, ridge: 0.36 }, sx * 62, 0.122, 0.004, -0.08, -sx * 0.06);
+
+      const tie = part(
+        THREE,
+        cachedGeo("twinTailTie", () => new THREE.TorusGeometry(0.042, 0.016, 10, 18)),
+        mat(THREE, hair.tieColor || "#ef4444", { roughness: 0.42 }),
+        sx * 0.19, 0.156, -0.072
+      );
+      tie.rotation.order = "YXZ";
+      tie.rotation.set(0.18, sx * 1.25, -sx * 0.38);
+      head.add(tie);
+
+      const tailX = sx * 0.196;
+      const tailY = 0.158;
+      const tailZ = -0.078;
+      const baseAngle = sx * 114;
+      const tailSpecs = [
+        [sheen, { w: 0.056, d: 0.032, len: 0.56, dir: -1, cx: sx * 0.018, cz: 0.12, wx: sx * 0.022, wz: 0.024, ridge: 0.46, rootTaper: 0.62, rootDepth: 0.62, taperPow: 1.65 }, -0.62, -sx * 0.08],
+        [hairMat, { w: 0.064, d: 0.032, len: 0.54, dir: -1, cx: 0, cz: 0.098, wx: sx * 0.018, wz: 0.02, ridge: 0.38, rootTaper: 0.65, rootDepth: 0.64, taperPow: 1.65 }, -0.5, 0],
+        [deepMat, { w: 0.058, d: 0.028, len: 0.5, dir: -1, cz: 0.076, wz: 0.016, ridge: 0.3, rootTaper: 0.62, rootDepth: 0.6, taperPow: 1.6 }, -0.4, sx * 0.06],
+        [sheen, { w: 0.042, d: 0.024, len: 0.32, dir: -1, cx: sx * 0.04, cz: 0.105, ridge: 0.42, rootTaper: 0.58, rootDepth: 0.58, taperPow: 1.55 }, -0.74, -sx * 0.16],
+      ];
+      for (const [m, opts, tilt, sweep] of tailSpecs) {
+        addMesh(sculptedLockGeo(THREE, opts), m, tailX, tailY, tailZ, tilt, (baseAngle * Math.PI) / 180, sweep, "YXZ");
+      }
+    }
+    addBlade(sheen, { w: 0.048, len: 0.1, cx: 0.008, depth: 0.014, wrapZ: -0.024 }, 0, 0.188, 0.003, -0.18, 0);
   }
 }
 
@@ -810,7 +1466,7 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
   torso.position.set(0, 0.07, 0);
   hips.add(torso);
 
-  const { head, eyes, brows, mouth } = buildHead(THREE, L, skinMat);
+  const { head, eyes, brows, mouth, faceDecalMat } = buildHead(THREE, L, skinMat, opts);
   const headScale = Number(L.body?.headScale ?? 1.0);
   head.scale.setScalar(headScale);
   head.position.set(0, 0.54 + 0.18 * headScale, 0);
@@ -895,6 +1551,7 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
   }
 
   const rig = {
+    THREE,
     scaleRoot,
     hips,
     torso,
@@ -902,6 +1559,7 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
     eyes,
     brows,
     mouth,
+    faceDecalMat,
     indicatorMesh,
     leftShoulder: leftArm.shoulder,
     leftElbow: leftArm.elbow,
@@ -916,9 +1574,16 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
   };
   buildAccessories(THREE, rig, L, prof);
 
+  const silFrontMat = mat(THREE, "#05070c", { roughness: 0.95, metalness: 0 });
+  const silDoubleMat = mat(THREE, "#05070c", { roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  group.userData._silMats = { front: silFrontMat, double: silDoubleMat };
+  group.userData.silhouette = Boolean(opts.silhouette);
+  group.userData._silApplied = false;
+
   group.userData.isCharacter = true;
   group.userData.bodyHeight = Number(L.body?.height ?? 1.0);
   group.userData.basePose = opts.pose || "idle";
+  group.userData.expression = opts.expression || null;
   group.userData.action = opts.action || null;
   group.userData.holdHand = opts.holdHand === "left" ? "left" : "right";
   group.userData.openMouth = L.face?.mouth === "open";
@@ -928,8 +1593,33 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
   group.userData.seed = Number(opts.seed ?? 1);
   group.userData.rig = rig;
 
-  animateCharacter3D(group, group.userData.basePose, 0, { action: opts.action, progress: 0 });
+  applySilhouette(group, group.userData.silhouette);
+
+  animateCharacter3D(group, group.userData.basePose, 0, {
+    action: opts.action,
+    progress: 0,
+    expression: group.userData.expression,
+    silhouette: group.userData.silhouette,
+  });
   return group;
+}
+
+function applySilhouette(group, enabled) {
+  const want = Boolean(enabled);
+  const mats = group?.userData?._silMats;
+  if (!mats || group.userData._silApplied === want) return;
+  group.userData.silhouette = want;
+  group.userData._silApplied = want;
+  group.traverse((child) => {
+    if (!child.isMesh) return;
+    if (want) {
+      if (!child.userData._baseMaterial) child.userData._baseMaterial = child.material;
+      const base = child.userData._baseMaterial;
+      child.material = base && base.side === 2 ? mats.double : mats.front;
+    } else if (child.userData._baseMaterial) {
+      child.material = child.userData._baseMaterial;
+    }
+  });
 }
 
 /**
@@ -938,6 +1628,11 @@ export function buildCharacter3D(THREE, look = DEFAULT_LOOK, opts = {}) {
 export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   const rig = group?.userData?.rig;
   if (!rig) return;
+  if (opts.silhouette !== undefined) {
+    applySilhouette(group, Boolean(opts.silhouette));
+  } else if (group.userData.silhouette) {
+    applySilhouette(group, true);
+  }
   const {
     scaleRoot,
     hips,
@@ -1154,6 +1849,22 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     rightShoulder.rotation.set(-0.85, -0.15, 1.95);
     leftElbow.rotation.set(-1.25, 0, 0);
     rightElbow.rotation.set(-1.25, 0, 0);
+  } else if (action === "running" || action === "approach_run" || (!action && pose === "running")) {
+    const s = Math.sin(t * 11 + ph);
+    const c = Math.cos(t * 11 + ph);
+    const pump = s * 0.95;
+    hips.position.y = 0.6 + Math.abs(c) * 0.055;
+    torso.rotation.x = 0.22;
+    torso.rotation.y = s * 0.14;
+    head.rotation.x = -0.14;
+    leftHip.rotation.x = pump;
+    rightHip.rotation.x = -pump;
+    leftKnee.rotation.x = 0.22 + Math.max(0, -c) * 0.95;
+    rightKnee.rotation.x = 0.22 + Math.max(0, c) * 0.95;
+    leftShoulder.rotation.set(-pump, 0, -0.14);
+    rightShoulder.rotation.set(holdingSomething ? -1.05 + s * 0.25 : pump, 0, 0.14);
+    leftElbow.rotation.set(-1.15 - Math.max(0, -s) * 0.25, 0, 0);
+    rightElbow.rotation.set(holdingSomething ? -0.85 : -1.15 - Math.max(0, s) * 0.25, 0, 0);
   } else {
     // 2. Standard poses
     switch (pose) {
@@ -1238,6 +1949,28 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
         rightElbow.rotation.set(-1.35, 0, 0);
         break;
       }
+      case "shrug":
+        torso.rotation.x = breath;
+        head.rotation.set(0.04, 0, 0.1);
+        leftShoulder.rotation.set(-0.25, 0, -0.58);
+        rightShoulder.rotation.set(-0.25, 0, 0.58);
+        leftElbow.rotation.set(-1.35, 0, -0.45);
+        rightElbow.rotation.set(-1.35, 0, 0.45);
+        break;
+      case "arms_crossed":
+        torso.rotation.x = breath;
+        leftShoulder.rotation.set(-0.95, 0.55, 0.15);
+        rightShoulder.rotation.set(-0.95, -0.55, -0.15);
+        leftElbow.rotation.set(-1.3, 0, 1.25);
+        rightElbow.rotation.set(-1.3, 0, -1.25);
+        break;
+      case "facepalm":
+        torso.rotation.x = 0.06;
+        head.rotation.set(0.24, -0.06, 0.05);
+        rightShoulder.rotation.set(-2.15, -0.35, 0.15);
+        rightElbow.rotation.set(-1.45, 0, -0.35);
+        leftShoulder.rotation.set(0.05, 0, -0.1);
+        break;
       case "idle":
       default:
         torso.rotation.x = breath;
@@ -1289,13 +2022,49 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   // Deterministic blink + expressive emotion eyes, brows & mouth
   const blinkCycle = (t + seed * 0.77) % 3.4;
   const talking = Boolean(opts.talking);
-  const isShocked = pose === "shocked" || action === "shocked";
-  const isScared = pose === "scared" || action === "scared" || pose === "hide_behind";
-  const isSad = pose === "sad";
-  const isSkeptical = pose === "thinking" || pose === "pointing";
-  const isHappy = pose === "cheering" || pose === "waving";
+  const explicitExpr = opts.expression || rig.expression || group.userData.expression || null;
+  const expr = explicitExpr || (
+    (pose === "shocked" || action === "shocked") ? "surprised"
+    : (pose === "scared" || action === "scared" || pose === "hide_behind") ? "scared"
+    : pose === "sad" ? "sad"
+    : (pose === "thinking" || pose === "pointing") ? "curious"
+    : (pose === "cheering" || pose === "waving") ? "happy"
+    : "neutral"
+  );
 
-  const baseEyeY = isShocked ? 1.32 : isSkeptical ? 0.8 : isSad ? 0.86 : 1.0;
+  if (rig.faceDecalMat && rig.THREE) {
+    const isBlink = blinkCycle < 0.12;
+    const isTalk = talking && Math.sin(t * 16 + ph) > 0.15;
+    const tex = getFaceDecalTexture(rig.THREE, expr, isTalk, isBlink);
+    if (tex && rig.faceDecalMat.map !== tex) {
+      rig.faceDecalMat.map = tex;
+      rig.faceDecalMat.needsUpdate = true;
+    }
+    return;
+  }
+  if (!rig.mouth) return;
+
+  const isShocked = expr === "surprised" || expr === "shock" || expr === "pop";
+  const isScared = expr === "scared";
+  const isSad = expr === "sad" || expr === "cry";
+  const isCurious = expr === "curious" || expr === "whistle" || expr === "side";
+  const isHappy = expr === "happy";
+  const isAngry = expr === "angry";
+  const isSerious = expr === "serious";
+  const isSmug = expr === "smug" || expr === "cool";
+  const isTired = expr === "tired" || expr === "sleepy";
+
+  if (explicitExpr === "curious") {
+    head.rotation.z += 0.08;
+  }
+
+  const baseEyeY = isShocked ? 1.32
+    : isTired ? 0.52
+    : isAngry ? 0.72
+    : isCurious ? 0.8
+    : isSmug ? 0.84
+    : (isSad || isSerious) ? 0.86
+    : 1.0;
   const eyeY = blinkCycle < 0.12 ? 0.12 : baseEyeY;
   for (const eye of rig.eyes) eye.scale.y = eyeY;
 
@@ -1310,7 +2079,19 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     } else if (isSad) {
       lBrow.position.y = 0.088; rBrow.position.y = 0.088;
       lBrow.rotation.z = 0.34; rBrow.rotation.z = -0.34;
-    } else if (isSkeptical) {
+    } else if (isAngry) {
+      lBrow.position.y = 0.084; rBrow.position.y = 0.084;
+      lBrow.rotation.z = -0.36; rBrow.rotation.z = 0.36;
+    } else if (isSerious) {
+      lBrow.position.y = 0.086; rBrow.position.y = 0.086;
+      lBrow.rotation.z = -0.04; rBrow.rotation.z = 0.04;
+    } else if (isSmug) {
+      lBrow.position.y = 0.118; rBrow.position.y = 0.086;
+      lBrow.rotation.z = 0.14; rBrow.rotation.z = 0.12;
+    } else if (isTired) {
+      lBrow.position.y = 0.082; rBrow.position.y = 0.082;
+      lBrow.rotation.z = 0.22; rBrow.rotation.z = -0.22;
+    } else if (isCurious) {
       lBrow.position.y = 0.116; rBrow.position.y = 0.084;
       lBrow.rotation.z = 0.12; rBrow.rotation.z = 0.24;
     } else if (isHappy) {
@@ -1330,18 +2111,20 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
         ? 0.72 + Math.abs(Math.sin(t * 24)) * 0.25
         : isHappy
           ? 0.68
-          : isSad
+          : isSad || isAngry || isTired || isSerious
             ? 0.22
             : 0.36;
   const oval = isShocked || isScared || group.userData.openMouth ||
     (talking && !isHappy && !isSad && Math.sin(t * 13 + ph) > 0.56);
   rig.mouth.children[0].visible = !oval;
   rig.mouth.children[1].visible = oval;
-  rig.mouth.rotation.z = isSad && !oval ? Math.PI : 0;
+  rig.mouth.rotation.z = (isSad || isAngry) && !oval ? Math.PI : isSmug && !oval ? 0.18 : 0;
   const lipHeight = isShocked ? 1.35 + open * 0.18 : isScared ? 0.7 + open * 0.2 :
-    oval ? Math.max(0.42, open) : (isSad ? 0.46 : isHappy ? 1.0 : 0.72) + (talking ? open * 0.42 : 0);
-  rig.mouth.scale.set(isShocked ? 0.9 : isHappy ? 1.38 : isSad ? 0.82 : 1.13, lipHeight, 1);
-  rig.mouth.position.y = isSad ? -0.086 : -0.078;
+    oval ? Math.max(0.42, open)
+    : (isSad ? 0.46 : isAngry ? 0.32 : (isSerious || isTired) ? 0.24 : isSmug ? 0.55 : isHappy ? 1.0 : 0.72) + (talking ? open * 0.42 : 0);
+  const lipWidth = isShocked ? 0.9 : isHappy ? 1.38 : isSad ? 0.82 : isTired ? 0.75 : isSmug ? 1.18 : (isAngry || isSerious) ? 1.05 : 1.13;
+  rig.mouth.scale.set(lipWidth, lipHeight, 1);
+  rig.mouth.position.y = isSad ? -0.086 : (isAngry || isTired) ? -0.082 : isSerious ? -0.08 : isSmug ? -0.077 : -0.078;
 }
 
 export function characterCacheStats() {

@@ -97,6 +97,7 @@ export function getRimColor(styleMode = "2d-sketch", lighting = null, mood = "ca
   if (lighting === "neon-rim") return "#e879f9";
   if (lighting === "candle") return "#fbbf24";
   if (lighting === "streetlight") return "#fde047";
+  if (lighting === "dim-backlit") return "#fde68a";
   if (mood === "horror") return "#ef4444";
   if (mood === "neon") return "#f0abfc";
   return "#7dd3fc";
@@ -1141,7 +1142,8 @@ export function drawAtmosphere2D(ctx, opts = {}) {
 
   // Lighting overlays
   if (lighting === "flicker") {
-    const dim = Math.sin(t * 27) > 0.72 ? 0.34 : 0.04;
+    const hasPulse = Array.isArray(effects) && effects.includes("vignette-pulse");
+    const dim = Math.sin(t * 27) > 0.72 ? (hasPulse ? 0.18 : 0.26) : 0.03;
     ctx.fillStyle = `rgba(0, 0, 0, ${dim})`;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   } else if (lighting === "emergency-red") {
@@ -1160,6 +1162,22 @@ export function drawAtmosphere2D(ctx, opts = {}) {
     g.addColorStop(0.5, "rgba(0, 0, 0, 0)");
     g.addColorStop(1, "rgba(56, 189, 248, 0.16)");
     ctx.fillStyle = g;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  } else if (lighting === "dim-backlit") {
+    ctx.fillStyle = "rgba(8, 12, 22, 0.38)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const halo = ctx.createRadialGradient(540, 860, 40, 540, 860, 540);
+    halo.addColorStop(0, "rgba(253, 230, 138, 0.24)");
+    halo.addColorStop(0.45, "rgba(125, 211, 252, 0.12)");
+    halo.addColorStop(1, "rgba(8, 12, 22, 0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const vig = ctx.createRadialGradient(540, 920, 320, 540, 960, 1080);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(4, 7, 14, 0.56)");
+    ctx.fillStyle = vig;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   }
 
@@ -1234,6 +1252,60 @@ export function drawAtmosphere2D(ctx, opts = {}) {
         ctx.moveTo(x0, 0); ctx.lineTo(x0 + sway - 130, CANVAS_H); ctx.lineTo(x0 + sway + 130, CANVAS_H);
         ctx.closePath(); ctx.fill();
       }
+    } else if (ef === "embers") {
+      for (let i = 0; i < 34; i++) {
+        const speed = 110 + rand() * 140;
+        const px = (rand() * CANVAS_W + Math.sin(t * 1.8 + i * 1.4) * 28 + CANVAS_W) % CANVAS_W;
+        const py = ((rand() * CANVAS_H - t * speed) % CANVAS_H + CANVAS_H) % CANVAS_H;
+        const r = 2.5 + rand() * 4.5;
+        const flicker = 0.55 + 0.45 * Math.sin(t * 4.2 + i * 2.1);
+        ctx.fillStyle = `rgba(249, 115, 22, ${(0.28 * flicker).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(px, py, r * 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = i % 3 === 0
+          ? `rgba(254, 240, 138, ${(0.9 * flicker).toFixed(3)})`
+          : `rgba(251, 146, 60, ${(0.88 * flicker).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (ef === "speed-lines") {
+      const cx = CANVAS_W * 0.5;
+      const cy = 860;
+      const rxClear = CANVAS_W * 0.30;
+      const ryClear = CANVAS_H * 0.30;
+      const rOuter = Math.hypot(CANVAS_W, CANVAS_H) * 0.65;
+      for (let i = 0; i < 44; i++) {
+        const ang = (i / 44) * Math.PI * 2 + (rand() - 0.5) * 0.07;
+        const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
+        const rClear = 1 / Math.hypot(cosA / rxClear, sinA / ryClear);
+        const rStart = rClear + rand() * 110 + ((t * 360 + i * 41) % 70);
+        const halfSpread = 0.007 + rand() * 0.011;
+        const alpha = 0.24 + rand() * 0.28;
+        ctx.fillStyle = `rgba(248, 250, 252, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(cx + cosA * rStart, cy + sinA * rStart);
+        ctx.lineTo(cx + Math.cos(ang - halfSpread) * rOuter, cy + Math.sin(ang - halfSpread) * rOuter);
+        ctx.lineTo(cx + Math.cos(ang + halfSpread) * rOuter, cy + Math.sin(ang + halfSpread) * rOuter);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (ef === "spotlight") {
+      const g = ctx.createRadialGradient(540, 820, 140, 540, 820, 920);
+      g.addColorStop(0, "rgba(255, 251, 235, 0.12)");
+      g.addColorStop(0.38, "rgba(0, 0, 0, 0)");
+      g.addColorStop(0.75, "rgba(3, 7, 18, 0.48)");
+      g.addColorStop(1, "rgba(3, 7, 18, 0.78)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    } else if (ef === "vignette-pulse") {
+      const beat = 0.5 + 0.5 * Math.sin(t * 5.5);
+      const midAlpha = 0.06 + 0.07 * beat;
+      const edgeAlpha = 0.24 + 0.20 * beat;
+      const g = ctx.createRadialGradient(540, 860, 280, 540, 960, 1120);
+      g.addColorStop(0, "rgba(0, 0, 0, 0)");
+      g.addColorStop(0.55, `rgba(127, 29, 29, ${midAlpha.toFixed(3)})`);
+      g.addColorStop(1, `rgba(69, 10, 10, ${edgeAlpha.toFixed(3)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     }
   }
 
@@ -1248,6 +1320,28 @@ export function drawAtmosphere2D(ctx, opts = {}) {
   }
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Mood-aware foreground depth framing (kept strictly above bottom subtitle safe lane y >= 1340)
+  if (["dread", "horror", "tense", "ominous"].includes(mood)) {
+    const cornerR = 680;
+    const tl = ctx.createRadialGradient(0, 0, 20, 0, 0, cornerR);
+    tl.addColorStop(0, "rgba(2, 6, 23, 0.42)");
+    tl.addColorStop(1, "rgba(2, 6, 23, 0)");
+    ctx.fillStyle = tl;
+    ctx.fillRect(0, 0, cornerR, cornerR);
+
+    const tr = ctx.createRadialGradient(CANVAS_W, 0, 20, CANVAS_W, 0, cornerR);
+    tr.addColorStop(0, "rgba(2, 6, 23, 0.42)");
+    tr.addColorStop(1, "rgba(2, 6, 23, 0)");
+    ctx.fillStyle = tr;
+    ctx.fillRect(CANVAS_W - cornerR, 0, cornerR, cornerR);
+  } else if (mood === "warm" || mood === "playful") {
+    const topGlow = ctx.createLinearGradient(0, 0, 0, 520);
+    topGlow.addColorStop(0, "rgba(251, 191, 36, 0.14)");
+    topGlow.addColorStop(1, "rgba(251, 191, 36, 0)");
+    ctx.fillStyle = topGlow;
+    ctx.fillRect(0, 0, CANVAS_W, 520);
+  }
 
   ctx.restore();
 }

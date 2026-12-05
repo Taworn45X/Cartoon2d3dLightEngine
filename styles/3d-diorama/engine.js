@@ -13,6 +13,7 @@ import {
   createAtmosphereRig,
   updateAtmosphere,
   evaluateCameraRail,
+  getMoodPostGrade,
 } from "./stages.js";
 import { buildPresetProp, animateCharacterPose } from "./props3d.js";
 import { buildCharacter3D, buildHandProp, characterCacheStats } from "./character3d.js";
@@ -48,6 +49,62 @@ let viewportHeight = 1920;
 let defaultMoodName = "calm";
 let defaultLightingName = null;
 let storyboardSeed = 1;
+let gradeOverlay = null;
+let speedLinesOverlay = null;
+
+function parseHexRgb(hex) {
+  if (typeof hex !== "string") return [11, 15, 28];
+  const clean = hex.replace("#", "").trim();
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16) || 0,
+      parseInt(clean[1] + clean[1], 16) || 0,
+      parseInt(clean[2] + clean[2], 16) || 0,
+    ];
+  }
+  if (clean.length >= 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0,
+    ];
+  }
+  return [11, 15, 28];
+}
+
+function updateGradeOverlay(grade, effects, t) {
+  if (!gradeOverlay) return;
+  const fx = Array.isArray(effects) ? effects : [];
+  const [vr, vg, vb] = parseHexRgb(grade.vignetteColor);
+  let vig = grade.vignetteStrength;
+  if (fx.includes("vignette-pulse")) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5.0);
+    vig = Math.min(0.68, vig * (0.86 + 0.28 * pulse));
+  }
+
+  const layers = [
+    `radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 48%, rgba(${vr}, ${vg}, ${vb}, ${vig.toFixed(3)}) 100%)`,
+    `linear-gradient(${grade.gradeTint}, ${grade.gradeTint})`,
+  ];
+
+  if (fx.includes("spotlight")) {
+    layers.unshift(
+      "radial-gradient(ellipse 46% 56% at 50% 42%, rgba(255, 250, 230, 0.14) 0%, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.26) 100%)"
+    );
+  }
+
+  gradeOverlay.style.backgroundImage = layers.join(", ");
+
+  if (speedLinesOverlay) {
+    if (fx.includes("speed-lines")) {
+      const angle = ((t * 90) % 360).toFixed(1);
+      speedLinesOverlay.style.display = "block";
+      speedLinesOverlay.style.backgroundImage = `repeating-conic-gradient(from ${angle}deg at 50% 46%, rgba(255, 255, 255, 0.28) 0deg 2.2deg, transparent 2.2deg 11deg)`;
+    } else {
+      speedLinesOverlay.style.display = "none";
+    }
+  }
+}
 
 async function importWithFallback(primaryUrl, fallbackUrl) {
   try {
@@ -181,9 +238,12 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       obj = buildCharacter3D(THREE, resolved.look, {
         pose: prop.pose || shot?.pose || "idle",
         seed: propSeed,
+        silhouette: Boolean(prop.silhouette),
+        faceStyle: prop.faceStyle || resolved.look?.face?.style || "3d",
       });
       obj.userData.actorPose = prop.pose || null;
       obj.userData.talkingOverride = prop.talking;
+      obj.userData.silhouette = Boolean(prop.silhouette);
     } else {
       const propOpts = {
         ...prop,
@@ -241,15 +301,20 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       hold: actor.hold || null,
       holdHand: getActorHoldHand(actor, placement.x),
       indicator: actor.indicator || null,
+      expression: actor.expression || null,
+      faceStyle: actor.faceStyle || resolved.look?.face?.style || "3d",
       lookAt: actor.lookAt || null,
       enterFrom: actor.enterFrom || null,
+      silhouette: Boolean(actor.silhouette),
       seed: actor.seed ?? baseSeed * 31 + idx + 1,
     });
     obj.name = actorId;
     obj.userData.actorId = actorId;
     obj.userData.actorPose = actor.pose || null;
     obj.userData.action = actor.action || null;
+    obj.userData.expression = actor.expression || null;
     obj.userData.talkingOverride = actor.talking;
+    obj.userData.silhouette = Boolean(actor.silhouette);
     obj.scale.setScalar(resolved.scale);
     obj.position.set(placement.x, placement.y, placement.z);
     obj.rotation.y = placement.rotationY;
@@ -319,11 +384,43 @@ export async function init(root, storyboard, timing, opts = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+  if (gradeOverlay) {
+    gradeOverlay.remove();
+    gradeOverlay = null;
+    speedLinesOverlay = null;
+  }
+
   root.innerHTML = "";
+  if (root.style && (!root.style.position || root.style.position === "static")) {
+    root.style.position = "relative";
+  }
   renderer.domElement.style.width = `${viewportWidth}px`;
   renderer.domElement.style.height = `${viewportHeight}px`;
   renderer.domElement.style.display = "block";
   root.appendChild(renderer.domElement);
+
+  if (typeof document !== "undefined") {
+    gradeOverlay = document.createElement("div");
+    gradeOverlay.setAttribute("data-le-grade", "1");
+    gradeOverlay.style.position = "absolute";
+    gradeOverlay.style.inset = "0";
+    gradeOverlay.style.pointerEvents = "none";
+    gradeOverlay.style.zIndex = "2";
+
+    speedLinesOverlay = document.createElement("div");
+    speedLinesOverlay.setAttribute("data-le-speedlines", "1");
+    speedLinesOverlay.style.position = "absolute";
+    speedLinesOverlay.style.inset = "0";
+    speedLinesOverlay.style.pointerEvents = "none";
+    speedLinesOverlay.style.display = "none";
+    speedLinesOverlay.style.webkitMaskImage =
+      "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
+    speedLinesOverlay.style.maskImage =
+      "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
+    gradeOverlay.appendChild(speedLinesOverlay);
+
+    root.appendChild(gradeOverlay);
+  }
 
   scene = new THREE.Scene();
 
@@ -495,10 +592,17 @@ export function seek(t, shot, ctx = {}) {
           actorObj.userData.talkingOverride !== undefined
             ? Boolean(actorObj.userData.talkingOverride) && isSpeech
             : isSpeech;
-        animateCharacterPose(actorObj, st.pose, t, {
+        const animPose = st.pose;
+        const animAction =
+          st.activeAction === "approach_walk"
+            ? "walk"
+            : st.activeAction === "approach_run"
+              ? "running"
+              : st.activeAction;
+        animateCharacterPose(actorObj, animPose, t, {
           talking,
           progress: st.actionProgress,
-          action: st.activeAction,
+          action: animAction,
           evalState: st,
           hasOwnedItem: ownersWithItem.has(actorId),
         });
@@ -544,14 +648,21 @@ export function seek(t, shot, ctx = {}) {
     }
   }
 
-  // 3. Update decoupled mood, lighting, sky dome, and effects
+  // 3. Update decoupled mood, lighting, sky dome, effects, and post-grade overlay
+  const moodName = shot?.mood || defaultMoodName;
+  const lightingName = shot?.lighting || defaultLightingName;
+  const effects = Array.isArray(shot?.effects) ? shot.effects : [];
   updateAtmosphere(atmosphereRig, {
-    moodName: shot?.mood || defaultMoodName,
-    lightingName: shot?.lighting || defaultLightingName,
-    effects: shot?.effects || [],
+    moodName,
+    lightingName,
+    effects,
     t,
     seed: storyboardSeed,
   });
+
+  const grade = getMoodPostGrade(moodName, lightingName, effects);
+  renderer.toneMappingExposure = grade.exposure;
+  updateGradeOverlay(grade, effects, t);
 
   // 4. Evaluate deterministic 9:16 camera rail (auto pullback for 3+ actors to avoid edge clipping)
   const activeItem = activeObjects.find((item) => item.shotId === targetId);
@@ -670,4 +781,19 @@ export function getActiveState() {
   };
 }
 
-export default { init, seek, getSubjectBounds, getActiveState };
+export function dispose() {
+  if (gradeOverlay) {
+    gradeOverlay.remove();
+    gradeOverlay = null;
+    speedLinesOverlay = null;
+  }
+  if (renderer) {
+    renderer.dispose?.();
+    renderer = null;
+  }
+  scene = null;
+  camera = null;
+  atmosphereRig = null;
+}
+
+export default { init, seek, getSubjectBounds, getActiveState, dispose };

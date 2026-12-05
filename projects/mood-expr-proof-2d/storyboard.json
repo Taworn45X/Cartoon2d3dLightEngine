@@ -1,0 +1,126 @@
+{
+  "meta": {
+    "title": "Mood Expression Effects Proof 2D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-atmos",
+  "mood": "tense",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "effects": [
+        "warm-dust"
+      ],
+      "t": "มั่นใจเกินร้อย [กอดอก ยิ้มมุมปาก]",
+      "say": "มั่นใจเกินร้อย กอดอกยิ้มมุมปาก",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "arms_crossed",
+          "expression": "smug",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "alley",
+      "mood": "tense",
+      "lighting": "flicker",
+      "camera": "static",
+      "effects": [
+        "rain",
+        "vignette-pulse"
+      ],
+      "t": "ฝนตกหนัก [กุมขมับ เหนื่อยล้า]",
+      "say": "ฝนตกหนัก กุมขมับเหนื่อยล้า",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "facepalm",
+          "expression": "tired",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "haunted_corridor",
+      "mood": "horror",
+      "lighting": "emergency-red",
+      "camera": "jolt",
+      "effects": [
+        "embers",
+        "speed-lines"
+      ],
+      "t": "ไฟฉุกเฉิน [สะเก็ดไฟ โกรธจัด]",
+      "say": "ไฟฉุกเฉิน สะเก็ดไฟโกรธจัด",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "scared",
+          "expression": "angry",
+          "indicator": "exclamation",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "s4",
+      "scene": "rooftop",
+      "mood": "dread",
+      "lighting": "moonlight",
+      "camera": "static",
+      "effects": [
+        "spotlight",
+        "ghost-orbs"
+      ],
+      "t": "ใต้แสงจันทร์ [ยักไหล่ สงสัย]",
+      "say": "ใต้แสงจันทร์ ยักไหล่สงสัย",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "shrug",
+          "expression": "curious",
+          "at": "center"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_alley": "1.0.0#1ce86be99b00ee5a",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1",
+      "scene_haunted_corridor": "1.0.0#6c9cf4baebf73548",
+      "scene_rooftop": "1.0.0#4e829b94627eb0d3"
+    }
+  }
+}

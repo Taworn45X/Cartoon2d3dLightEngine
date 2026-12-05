@@ -271,14 +271,59 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
   let activeTarget = null;
   let activeObject = null;
 
-  // If first step is walk/walk_in with explicit `from` and no carryOver position, start at `from`
-  const firstWalk = steps.find((s) => (s.type === "walk" || s.type === "walk_in") && s.from);
+  // If first step is walk/walk_in with explicit `from` or approach_walk/approach_run and no carryOver position, start at `from` (or deep background z = -3.4)
+  const firstWalk = steps.find(
+    (s) =>
+      ((s.type === "walk" || s.type === "walk_in") && s.from) ||
+      s.type === "approach_walk" ||
+      s.type === "approach_run"
+  );
   if (firstWalk && evalP < firstWalk.start && !carryOver?.actors?.has(actorId)) {
-    x = firstWalk.from[0];
-    z = firstWalk.from[1];
+    const startPt = firstWalk.from || [base.x, -3.4];
+    x = startPt[0];
+    z = startPt[1];
   }
 
   for (const st of steps) {
+    // Distant approach locomotion: approach_walk / approach_run
+    if (st.type === "approach_walk" || st.type === "approach_run") {
+      const startPt = st.from || [base.x, -3.4];
+      const endPt = st.to || [base.x, base.z];
+      const polyline = [startPt, ...(st.waypoints || []), endPt];
+
+      if (evalP >= st.start && evalP <= st.end) {
+        const u = clamp01((evalP - st.start) / (st.end - st.start));
+        const res = evaluatePolylinePath(polyline, u, rotationY);
+        x = res.x;
+        z = res.z;
+        rotationY = res.yaw;
+        strideDist += res.traveled;
+        isWalking = res.totalDist > 0.02 && u < 0.98;
+        if (sitBlend > 0) sitBlend = Math.max(0, sitBlend * (1 - clamp01(u / 0.2)));
+        if (sitBlend === 0) {
+          seatedOn = null;
+          seatHeight = null;
+        }
+        activeAction = st.type;
+        actionProgress = u;
+        if (isWalking) {
+          activePose = st.type === "approach_run" ? "running" : "walking";
+        }
+      } else if (evalP > st.end) {
+        const res = evaluatePolylinePath(polyline, 1, rotationY);
+        x = res.x;
+        z = res.z;
+        strideDist += res.totalDist;
+        sitBlend = 0;
+        seatedOn = null;
+        seatHeight = null;
+        const turnU = clamp01((evalP - st.end) / 0.08);
+        const targetRot = typeof st.faceEnd === "number" ? st.faceEnd : res.endYaw;
+        rotationY = lerpAngle(res.endYaw, targetRot, smoothstep(turnU));
+      }
+      continue;
+    }
+
     // Locomotion: walk / walk_in (supports multi-segment waypoints!)
     if (st.type === "walk" || st.type === "walk_in") {
       const startPt = st.from || [x, z];

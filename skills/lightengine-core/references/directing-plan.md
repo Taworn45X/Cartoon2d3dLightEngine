@@ -71,3 +71,11 @@ Choose `camera` by **storytelling purpose**, not random movement:
    6. Do props, actor positions, and door states stay continuous across cuts?
    7. Does the twist work visually, or only through voiceover?
 4. Fix any directing/visual gaps, then run full `cli make` without `--max-duration`.
+
+## 8. Shorts Shot Grammar & Silhouette Presets
+- **3-Beat Short Shot Grammar** (fast comedy/reaction Shorts):
+  `Setup/Action (0.8-1.0s) -> Macro/Object Result (0.5-1.0s) -> Payoff Close-up (1.3-2.0s + boom SFX)`
+  - Pair payoff close-ups with `faceStyle: "decal"` (`smug`, `shock`, `pop`, `whistle`, `side`, `cry`, `cool`, `sleepy`).
+  - **Camera rule:** use `close-up` for a single centered actor (`at: "center"`); use `close-left`/`close-right` only for 2-actor left/right framing.
+- **Distant Silhouette Approach Preset** (figures emerging from darkness):
+  - `action: "approach_walk" | "approach_run"` + `silhouette: true` + `lighting: "dim-backlit"` + `effects: ["fog-heavy"]`.

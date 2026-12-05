@@ -33,6 +33,10 @@ export const MOOD_PRESETS = Object.freeze({
     accentIntensity: 1.0,
     floorColor: 0x1b2130,
     wallColor: 0x151b29,
+    exposure: 0.96,
+    gradeTint: "rgba(18, 28, 56, 0.14)",
+    vignetteStrength: 0.48,
+    vignetteColor: "#060913",
   },
   hollow: {
     bg: 0x111827,
@@ -53,6 +57,10 @@ export const MOOD_PRESETS = Object.freeze({
     accentIntensity: 0.9,
     floorColor: 0x263142,
     wallColor: 0x1d2636,
+    exposure: 0.98,
+    gradeTint: "rgba(30, 48, 72, 0.12)",
+    vignetteStrength: 0.36,
+    vignetteColor: "#0a101d",
   },
   calm: {
     bg: 0x1b2b44,
@@ -73,6 +81,10 @@ export const MOOD_PRESETS = Object.freeze({
     accentIntensity: 0.85,
     floorColor: 0x33475e,
     wallColor: 0x25354a,
+    exposure: 1.08,
+    gradeTint: "rgba(255, 245, 228, 0.04)",
+    vignetteStrength: 0.18,
+    vignetteColor: "#0f172a",
   },
   playful: {
     bg: 0x2a2356,
@@ -93,6 +105,10 @@ export const MOOD_PRESETS = Object.freeze({
     accentIntensity: 1.15,
     floorColor: 0x3d326b,
     wallColor: 0x2e2554,
+    exposure: 1.12,
+    gradeTint: "rgba(244, 114, 182, 0.06)",
+    vignetteStrength: 0.16,
+    vignetteColor: "#1e1b4b",
   },
   warm: {
     bg: 0x2c1e28,
@@ -113,6 +129,10 @@ export const MOOD_PRESETS = Object.freeze({
     accentIntensity: 1.15,
     floorColor: 0x4a352a,
     wallColor: 0x3a2820,
+    exposure: 1.1,
+    gradeTint: "rgba(251, 146, 60, 0.08)",
+    vignetteStrength: 0.22,
+    vignetteColor: "#24130c",
   },
   clinical: {
     bg: 0xcfe4fa,
@@ -133,6 +153,82 @@ export const MOOD_PRESETS = Object.freeze({
     accentIntensity: 0.75,
     floorColor: 0xd1dce8,
     wallColor: 0xe2e8f0,
+    exposure: 1.06,
+    gradeTint: "rgba(219, 234, 254, 0.06)",
+    vignetteStrength: 0.12,
+    vignetteColor: "#334155",
+  },
+  tense: {
+    bg: 0x161424,
+    skyTop: "#0e0c1a",
+    skyMid: "#221e38",
+    skyHorizon: "#4a334d",
+    fog: 0x1a172b,
+    fogDensity: 0.028,
+    ambient: 0x52527a,
+    ambientIntensity: 0.9,
+    hemiSky: 0x6b7280,
+    hemiGround: 0x14121f,
+    keyColor: 0xe2e8f0,
+    keyIntensity: 2.25,
+    rimColor: 0xf59e0b,
+    rimIntensity: 1.55,
+    accentColor: 0xef4444,
+    accentIntensity: 1.05,
+    floorColor: 0x221f33,
+    wallColor: 0x181626,
+    exposure: 0.98,
+    gradeTint: "rgba(45, 30, 58, 0.11)",
+    vignetteStrength: 0.42,
+    vignetteColor: "#0b0914",
+  },
+  horror: {
+    bg: 0x090b12,
+    skyTop: "#040509",
+    skyMid: "#111622",
+    skyHorizon: "#2a1219",
+    fog: 0x0c0e17,
+    fogDensity: 0.046,
+    ambient: 0x4b5b7a,
+    ambientIntensity: 0.96,
+    hemiSky: 0x64748b,
+    hemiGround: 0x111522,
+    keyColor: 0xe2e8f0,
+    keyIntensity: 2.55,
+    rimColor: 0xef4444,
+    rimIntensity: 1.9,
+    accentColor: 0x22c55e,
+    accentIntensity: 1.0,
+    floorColor: 0x1a202c,
+    wallColor: 0x151a24,
+    exposure: 1.0,
+    gradeTint: "rgba(30, 14, 26, 0.14)",
+    vignetteStrength: 0.48,
+    vignetteColor: "#030408",
+  },
+  urgent: {
+    bg: 0x21141c,
+    skyTop: "#1a0d16",
+    skyMid: "#3d1c2a",
+    skyHorizon: "#991b1b",
+    fog: 0x2b1720,
+    fogDensity: 0.024,
+    ambient: 0x8f6b7a,
+    ambientIntensity: 0.98,
+    hemiSky: 0xfca5a5,
+    hemiGround: 0x241319,
+    keyColor: 0xfff1f2,
+    keyIntensity: 2.4,
+    rimColor: 0xf97316,
+    rimIntensity: 1.75,
+    accentColor: 0xef4444,
+    accentIntensity: 1.3,
+    floorColor: 0x311e26,
+    wallColor: 0x26171d,
+    exposure: 1.04,
+    gradeTint: "rgba(185, 28, 28, 0.09)",
+    vignetteStrength: 0.38,
+    vignetteColor: "#1a080c",
   },
 });
 
@@ -333,6 +429,21 @@ export const LIGHTING_PRESETS = Object.freeze({
     accentColor: 0xe2e8f0,
     accentIntensity: 0.55,
   },
+  "dim-backlit": {
+    skyOverride: { skyTop: "#090d14", skyMid: "#131b26", skyHorizon: "#1e293b", fog: 0x111824 },
+    fogDensity: 0.034,
+    ambientColor: 0x1e293b,
+    ambientMul: 0.35,
+    keyColor: 0x94a3b8,
+    keyIntensity: 0.22,
+    keyPos: [2.2, 5.8, 5.0],
+    rimColor: 0xfbbf24,
+    rimIntensity: 3.1,
+    rimPos: [0, 3.8, -4.5],
+    accentColor: 0x7dd3fc,
+    accentIntensity: 1.8,
+    accentPos: [0, 2.4, -3.2],
+  },
   studio_soft: null,
   noir_rim: null,
   warm_desk: null,
@@ -350,6 +461,43 @@ function resolveLightingPreset(name) {
 
 export function resolveMoodPreset(moodName) {
   return MOOD_PRESETS[moodName] || MOOD_PRESETS.calm;
+}
+
+/**
+ * Compute mood-specific post-grading parameters (exposure, tint, vignette).
+ */
+export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
+  const mood = resolveMoodPreset(moodName);
+  const fx = Array.isArray(effects) ? effects : [];
+
+  let exposure = Number(mood.exposure ?? 1.05);
+  let gradeTint = mood.gradeTint || "rgba(0, 0, 0, 0)";
+  let vignetteStrength = Number(mood.vignetteStrength ?? 0.2);
+  const vignetteColor = mood.vignetteColor || "#0b0f1c";
+
+  if (lightingName === "moonlight" || lightingName === "cold_corridor") {
+    exposure -= 0.03;
+    vignetteStrength += 0.06;
+  } else if (lightingName === "candle" || lightingName === "warm_desk") {
+    exposure += 0.02;
+    vignetteStrength += 0.04;
+  } else if (lightingName === "flicker") {
+    vignetteStrength += 0.06;
+  } else if (lightingName === "neon-rim" || lightingName === "noir_rim") {
+    vignetteStrength += 0.08;
+  } else if (lightingName === "dim-backlit") {
+    exposure -= 0.05;
+    vignetteStrength += 0.1;
+  }
+
+  if (fx.includes("vignette-pulse") || fx.includes("vignette")) {
+    vignetteStrength += 0.14;
+  }
+
+  exposure = Math.max(0.9, Math.min(1.16, +exposure.toFixed(3)));
+  vignetteStrength = Math.max(0.08, Math.min(0.68, +vignetteStrength.toFixed(3)));
+
+  return { exposure, gradeTint, vignetteStrength, vignetteColor };
 }
 
 const skyTexCache = new Map();
@@ -791,23 +939,44 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   const accentLight = new THREE.PointLight(mood.accentColor, mood.accentIntensity, 16);
   accentLight.position.set(0, 3.0, 2.8);
 
-  // Deterministic particle pool for decoupled effects (warm-dust / rain / sparkles / snow)
+  // Deterministic multi-layer particle pools for simultaneous decoupled effects (up to 3 layers)
   const particleCount = 60;
-  const particleGeo = new THREE.BufferGeometry();
-  const positions = new Float32Array(particleCount * 3);
-  particleGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const particleMat = new THREE.PointsMaterial({
-    color: 0xfde68a,
-    size: 0.08,
+  const particlePools = [];
+  for (let pIdx = 0; pIdx < 3; pIdx++) {
+    const particleGeo = new THREE.BufferGeometry();
+    const positions = new Float32Array(particleCount * 3);
+    particleGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const particleMat = new THREE.PointsMaterial({
+      color: 0xfde68a,
+      size: 0.08,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+    });
+    const points = new THREE.Points(particleGeo, particleMat);
+    points.visible = false;
+    points.name = pIdx === 0 ? "atmosphere-particles" : `atmosphere-particles-${pIdx}`;
+    rigGroup.add(points);
+    particlePools.push({ points, positions });
+  }
+
+  // Dedicated diagonal LineSegments pool for crisp rain streaks (instead of round dots)
+  const rainCount = 75;
+  const rainGeo = new THREE.BufferGeometry();
+  const rainPositions = new Float32Array(rainCount * 2 * 3);
+  rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+  const rainMat = new THREE.LineBasicMaterial({
+    color: 0xbae6fd,
     transparent: true,
-    opacity: 0.75,
+    opacity: 0.62,
     depthWrite: false,
   });
-  const particles = new THREE.Points(particleGeo, particleMat);
-  particles.visible = false;
-  particles.name = "atmosphere-particles";
+  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+  rainLines.visible = false;
+  rainLines.name = "atmosphere-rain-streaks";
+  rigGroup.add(rainLines);
 
-  rigGroup.add(ambient, hemi, keyLight, rimLight, accentLight, particles);
+  rigGroup.add(ambient, hemi, keyLight, rimLight, accentLight);
   scene.add(rigGroup);
 
   const rig = {
@@ -817,8 +986,11 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
     skyDome,
     skyMat,
     lastSkyKey: null,
-    particles,
-    particlePositions: positions,
+    particles: particlePools[0].points,
+    particlePositions: particlePools[0].positions,
+    particlePools,
+    rainLines,
+    rainPositions,
     lights: { ambient, hemi, keyLight, rimLight, accentLight },
     defaultMood: moodName,
     defaultLighting: lightingName,
@@ -828,12 +1000,130 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   return rig;
 }
 
+const PARTICLE_EFFECT_TYPES = new Set([
+  "warm-dust",
+  "sparkles",
+  "snow",
+  "fireflies",
+  "ghost-orbs",
+  "smoke-exhaust",
+  "confetti",
+  "embers",
+]);
+
+function updateParticlePool(pool, effectName, t, seed) {
+  const { points, positions } = pool;
+  const count = positions.length / 3;
+  points.visible = true;
+
+  if (effectName === "rain") {
+    points.material.color.setHex(0x93c5fd);
+    points.material.size = 0.065;
+    points.material.opacity = 0.68;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 73 + seed * 17) % 100) / 100;
+      const h2 = ((i * 37 + seed * 29) % 100) / 100;
+      const h3 = ((i * 53 + seed * 13) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 6.0;
+      positions[i * 3 + 1] = ((h2 * 5.0 - t * 4.8) % 5.0 + 5.0) % 5.0;
+      positions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+    }
+  } else if (effectName === "snow") {
+    points.material.color.setHex(0xf8fafc);
+    points.material.size = 0.095;
+    points.material.opacity = 0.85;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 61 + seed * 19) % 100) / 100;
+      const h2 = ((i * 41 + seed * 31) % 100) / 100;
+      const h3 = ((i * 23 + seed * 11) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 6.0 + Math.sin(t * 1.6 + i) * 0.2;
+      positions[i * 3 + 1] = ((h2 * 4.8 - t * 0.7) % 4.8 + 4.8) % 4.8;
+      positions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+    }
+  } else if (effectName === "fireflies") {
+    points.material.color.setHex(0xd9f99d);
+    points.material.size = 0.12;
+    points.material.opacity = 0.92;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 71 + seed * 19) % 100) / 100;
+      const h2 = ((i * 47 + seed * 23) % 100) / 100;
+      const h3 = ((i * 31 + seed * 13) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 6.4 + Math.sin(t * 1.8 + i * 1.7) * 0.45;
+      positions[i * 3 + 1] = 0.4 + h2 * 2.8 + Math.cos(t * 2.1 + i) * 0.25;
+      positions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+    }
+  } else if (effectName === "ghost-orbs") {
+    points.material.color.setHex(0x4ade80);
+    points.material.size = 0.16;
+    points.material.opacity = 0.85;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 59 + seed * 29) % 100) / 100;
+      const h2 = ((i * 37 + seed * 17) % 100) / 100;
+      const h3 = ((i * 43 + seed * 11) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 5.4 + Math.cos(t * 0.9 + i) * 0.35;
+      positions[i * 3 + 1] = 0.5 + ((h2 * 3.2 + t * 0.35) % 3.2);
+      positions[i * 3 + 2] = (h3 - 0.5) * 4.5;
+    }
+  } else if (effectName === "smoke-exhaust") {
+    points.material.color.setHex(0xcbd5e1);
+    points.material.size = 0.22;
+    points.material.opacity = 0.52;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 41 + seed * 13) % 100) / 100;
+      const h2 = ((i * 53 + seed * 29) % 100) / 100;
+      const h3 = ((i * 29 + seed * 17) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 4.6 + Math.sin(t * 1.4 + i) * 0.3;
+      positions[i * 3 + 1] = 0.15 + ((h2 * 2.6 + t * 0.85) % 2.6);
+      positions[i * 3 + 2] = (h3 - 0.5) * 3.6;
+    }
+  } else if (effectName === "confetti") {
+    const confPalette = [0xfacc15, 0xec4899, 0x38bdf8, 0x22c55e];
+    points.material.color.setHex(confPalette[Math.floor(t * 4) % confPalette.length]);
+    points.material.size = 0.13;
+    points.material.opacity = 0.92;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 67 + seed * 19) % 100) / 100;
+      const h2 = ((i * 43 + seed * 31) % 100) / 100;
+      const h3 = ((i * 23 + seed * 11) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 6.2 + Math.sin(t * 3.2 + i) * 0.35;
+      positions[i * 3 + 1] = ((h2 * 5.0 - t * 1.4) % 5.0 + 5.0) % 5.0;
+      positions[i * 3 + 2] = (h3 - 0.5) * 4.8;
+    }
+  } else if (effectName === "embers") {
+    points.material.color.setHex(0xfb923c);
+    points.material.size = 0.095;
+    points.material.opacity = 0.9;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 53 + seed * 19) % 100) / 100;
+      const h2 = ((i * 41 + seed * 29) % 100) / 100;
+      const h3 = ((i * 31 + seed * 11) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 5.2 + Math.sin(t * 2.4 + i * 1.3) * 0.32;
+      positions[i * 3 + 1] = 0.15 + ((h2 * 4.2 + t * (0.9 + h3 * 0.7)) % 4.2);
+      positions[i * 3 + 2] = (h3 - 0.5) * 4.4 + Math.cos(t * 1.9 + i) * 0.18;
+    }
+  } else {
+    points.material.color.setHex(effectName === "sparkles" ? 0xfef08a : 0xfdba74);
+    points.material.size = effectName === "sparkles" ? 0.1 : 0.07;
+    points.material.opacity = 0.78;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 67 + seed * 23) % 100) / 100;
+      const h2 = ((i * 43 + seed * 13) % 100) / 100;
+      const h3 = ((i * 29 + seed * 37) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 5.2 + Math.sin(t * 0.9 + i) * 0.16;
+      positions[i * 3 + 1] = 0.3 + ((h2 * 3.4 + t * 0.22) % 3.4);
+      positions[i * 3 + 2] = (h3 - 0.5) * 4.2;
+    }
+  }
+  points.geometry.attributes.position.needsUpdate = true;
+}
+
 /**
  * Deterministically update mood, sky gradient, fog, lights, and particle effects at time t.
  */
 export function updateAtmosphere(rig, opts = {}) {
   if (!rig?.lights) return;
-  const { THREE, scene, skyMat, particles, particlePositions } = rig;
+  const { THREE, scene, skyMat } = rig;
+  const pools = rig.particlePools || [{ points: rig.particles, positions: rig.particlePositions }];
   const { ambient, hemi, keyLight, rimLight, accentLight } = rig.lights;
   const t = Number(opts.t ?? 0);
   const seed = Number(opts.seed ?? 1);
@@ -849,8 +1139,10 @@ export function updateAtmosphere(rig, opts = {}) {
     opts.lightingName === "moonlight" ||
     opts.lightingName === "neon-rim" ||
     opts.lightingName === "flicker" ||
+    opts.lightingName === "dim-backlit" ||
     opts.moodName === "dread" ||
-    opts.moodName === "hollow";
+    opts.moodName === "hollow" ||
+    opts.moodName === "horror";
 
   const skyKey = `${skyTop}|${skyMid}|${skyHorizon}|${isNight ? 1 : 0}`;
   if (rig.lastSkyKey !== skyKey) {
@@ -864,11 +1156,12 @@ export function updateAtmosphere(rig, opts = {}) {
 
   scene.background = new THREE.Color(fogColor);
   const fogScale = effects.includes("fog-heavy") ? 1.85 : 1.0;
+  const baseFogDensity = preset?.fogDensity ?? mood.fogDensity;
   if (!scene.fog) {
-    scene.fog = new THREE.FogExp2(fogColor, mood.fogDensity * fogScale);
+    scene.fog = new THREE.FogExp2(fogColor, baseFogDensity * fogScale);
   } else {
     scene.fog.color.setHex(fogColor);
-    scene.fog.density = mood.fogDensity * fogScale;
+    scene.fog.density = baseFogDensity * fogScale;
   }
 
   hemi.color.setHex(mood.hemiSky);
@@ -882,8 +1175,10 @@ export function updateAtmosphere(rig, opts = {}) {
     keyLight.position.set(3.5, 6.5, 5.0);
     rimLight.color.setHex(mood.rimColor);
     rimLight.intensity = mood.rimIntensity;
+    rimLight.position.set(-4.0, 4.4, -3.5);
     accentLight.color.setHex(mood.accentColor);
     accentLight.intensity = mood.accentIntensity;
+    accentLight.position.set(0, 3.0, 2.8);
   } else {
     ambient.color.setHex(preset.ambientColor ?? mood.ambient);
     ambient.intensity = mood.ambientIntensity * (preset.ambientMul ?? 1.0);
@@ -891,7 +1186,17 @@ export function updateAtmosphere(rig, opts = {}) {
     keyLight.position.set(...preset.keyPos);
     rimLight.color.setHex(preset.rimColor);
     rimLight.intensity = preset.rimIntensity;
+    if (Array.isArray(preset.rimPos)) {
+      rimLight.position.set(...preset.rimPos);
+    } else {
+      rimLight.position.set(-4.0, 4.4, -3.5);
+    }
     accentLight.color.setHex(preset.accentColor);
+    if (Array.isArray(preset.accentPos)) {
+      accentLight.position.set(...preset.accentPos);
+    } else {
+      accentLight.position.set(0, 3.0, 2.8);
+    }
 
     let keyMul = 1.0;
     let accentMul = 1.0;
@@ -929,111 +1234,56 @@ export function updateAtmosphere(rig, opts = {}) {
       ambient.intensity = 2.6;
     }
   }
+  if (effects.includes("vignette-pulse")) {
+    const pulse = 0.86 + 0.14 * Math.sin(t * 5.0);
+    rimLight.intensity *= pulse;
+  }
+  if (effects.includes("speed-lines")) {
+    rimLight.intensity = Math.max(rimLight.intensity, 1.85);
+  }
 
-  // Deterministic particle effects decoupled from stage geometry
-  const activeParticleEffect = effects.find(
-    (e) =>
-      e === "rain" ||
-      e === "warm-dust" ||
-      e === "sparkles" ||
-      e === "snow" ||
-      e === "fireflies" ||
-      e === "ghost-orbs" ||
-      e === "smoke-exhaust" ||
-      e === "confetti"
-  );
-  if (!activeParticleEffect) {
-    particles.visible = false;
-  } else {
-    particles.visible = true;
-    const count = particlePositions.length / 3;
-    if (activeParticleEffect === "rain") {
-      particles.material.color.setHex(0x93c5fd);
-      particles.material.size = 0.065;
-      particles.material.opacity = 0.68;
-      for (let i = 0; i < count; i++) {
+  // Diagonal rain streaks (LineSegments)
+  if (rig.rainLines && rig.rainPositions) {
+    if (!effects.includes("rain")) {
+      rig.rainLines.visible = false;
+    } else {
+      rig.rainLines.visible = true;
+      const rPos = rig.rainPositions;
+      const rCount = rPos.length / 6;
+      for (let i = 0; i < rCount; i++) {
         const h1 = ((i * 73 + seed * 17) % 100) / 100;
         const h2 = ((i * 37 + seed * 29) % 100) / 100;
         const h3 = ((i * 53 + seed * 13) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 6.0;
-        particlePositions[i * 3 + 1] = ((h2 * 5.0 - t * 4.8) % 5.0 + 5.0) % 5.0;
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 5.0;
+        const rx = (h1 - 0.5) * 5.6;
+        const ry = ((h2 * 5.2 - t * 5.8) % 5.2 + 5.2) % 5.2;
+        const rz = (h3 - 0.5) * 4.5 + 0.5;
+        rPos[i * 6] = rx;
+        rPos[i * 6 + 1] = ry;
+        rPos[i * 6 + 2] = rz;
+        rPos[i * 6 + 3] = rx - 0.05;
+        rPos[i * 6 + 4] = ry - 0.34;
+        rPos[i * 6 + 5] = rz;
       }
-    } else if (activeParticleEffect === "snow") {
-      particles.material.color.setHex(0xf8fafc);
-      particles.material.size = 0.095;
-      particles.material.opacity = 0.85;
-      for (let i = 0; i < count; i++) {
-        const h1 = ((i * 61 + seed * 19) % 100) / 100;
-        const h2 = ((i * 41 + seed * 31) % 100) / 100;
-        const h3 = ((i * 23 + seed * 11) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 6.0 + Math.sin(t * 1.6 + i) * 0.2;
-        particlePositions[i * 3 + 1] = ((h2 * 4.8 - t * 0.7) % 4.8 + 4.8) % 4.8;
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 5.0;
-      }
-    } else if (activeParticleEffect === "fireflies") {
-      particles.material.color.setHex(0xd9f99d);
-      particles.material.size = 0.12;
-      particles.material.opacity = 0.92;
-      for (let i = 0; i < count; i++) {
-        const h1 = ((i * 71 + seed * 19) % 100) / 100;
-        const h2 = ((i * 47 + seed * 23) % 100) / 100;
-        const h3 = ((i * 31 + seed * 13) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 6.4 + Math.sin(t * 1.8 + i * 1.7) * 0.45;
-        particlePositions[i * 3 + 1] = 0.4 + h2 * 2.8 + Math.cos(t * 2.1 + i) * 0.25;
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 5.0;
-      }
-    } else if (activeParticleEffect === "ghost-orbs") {
-      particles.material.color.setHex(0x4ade80);
-      particles.material.size = 0.16;
-      particles.material.opacity = 0.85;
-      for (let i = 0; i < count; i++) {
-        const h1 = ((i * 59 + seed * 29) % 100) / 100;
-        const h2 = ((i * 37 + seed * 17) % 100) / 100;
-        const h3 = ((i * 43 + seed * 11) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 5.4 + Math.cos(t * 0.9 + i) * 0.35;
-        particlePositions[i * 3 + 1] = 0.5 + ((h2 * 3.2 + t * 0.35) % 3.2);
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 4.5;
-      }
-    } else if (activeParticleEffect === "smoke-exhaust") {
-      particles.material.color.setHex(0xcbd5e1);
-      particles.material.size = 0.22;
-      particles.material.opacity = 0.52;
-      for (let i = 0; i < count; i++) {
-        const h1 = ((i * 41 + seed * 13) % 100) / 100;
-        const h2 = ((i * 53 + seed * 29) % 100) / 100;
-        const h3 = ((i * 29 + seed * 17) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 4.6 + Math.sin(t * 1.4 + i) * 0.3;
-        particlePositions[i * 3 + 1] = 0.15 + ((h2 * 2.6 + t * 0.85) % 2.6);
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 3.6;
-      }
-    } else if (activeParticleEffect === "confetti") {
-      const confPalette = [0xfacc15, 0xec4899, 0x38bdf8, 0x22c55e];
-      particles.material.color.setHex(confPalette[Math.floor(t * 4) % confPalette.length]);
-      particles.material.size = 0.13;
-      particles.material.opacity = 0.92;
-      for (let i = 0; i < count; i++) {
-        const h1 = ((i * 67 + seed * 19) % 100) / 100;
-        const h2 = ((i * 43 + seed * 31) % 100) / 100;
-        const h3 = ((i * 23 + seed * 11) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 6.2 + Math.sin(t * 3.2 + i) * 0.35;
-        particlePositions[i * 3 + 1] = ((h2 * 5.0 - t * 1.4) % 5.0 + 5.0) % 5.0;
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 4.8;
-      }
-    } else {
-      particles.material.color.setHex(activeParticleEffect === "sparkles" ? 0xfef08a : 0xfdba74);
-      particles.material.size = activeParticleEffect === "sparkles" ? 0.1 : 0.07;
-      particles.material.opacity = 0.78;
-      for (let i = 0; i < count; i++) {
-        const h1 = ((i * 67 + seed * 23) % 100) / 100;
-        const h2 = ((i * 43 + seed * 13) % 100) / 100;
-        const h3 = ((i * 29 + seed * 37) % 100) / 100;
-        particlePositions[i * 3] = (h1 - 0.5) * 5.2 + Math.sin(t * 0.9 + i) * 0.16;
-        particlePositions[i * 3 + 1] = 0.3 + ((h2 * 3.4 + t * 0.22) % 3.4);
-        particlePositions[i * 3 + 2] = (h3 - 0.5) * 4.2;
-      }
+      rig.rainLines.geometry.attributes.position.needsUpdate = true;
     }
-    particles.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // Deterministic simultaneous particle layers (up to 3 pools) decoupled from stage geometry
+  const activeParticleEffects = [];
+  for (const eff of effects) {
+    if (PARTICLE_EFFECT_TYPES.has(eff) && !activeParticleEffects.includes(eff)) {
+      activeParticleEffects.push(eff);
+      if (activeParticleEffects.length >= pools.length) break;
+    }
+  }
+  for (let pIdx = 0; pIdx < pools.length; pIdx++) {
+    const pool = pools[pIdx];
+    const effectName = activeParticleEffects[pIdx];
+    if (!effectName) {
+      pool.points.visible = false;
+    } else {
+      updateParticlePool(pool, effectName, t, seed + pIdx * 17);
+    }
   }
 }
 
@@ -1119,6 +1369,16 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
       return {
         position: [x, y, z],
         target: [tx, ty + 0.25, tz - 0.8],
+      };
+    }
+    case "close-up": {
+      // Centered close-up on single actor's face & upper-body acting
+      x = bx + (ease - 0.5) * 0.08;
+      y = by + 0.08;
+      z = bz - 2.05 - ease * 0.22;
+      return {
+        position: [x, y, z],
+        target: [tx, 1.24, 0.52],
       };
     }
     case "close-left": {

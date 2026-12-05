@@ -16,6 +16,7 @@ const BUILD_PROFILES = Object.freeze({
 });
 
 const LONG_SLEEVE_TOPS = new Set(["hoodie", "jacket", "lab_coat", "chef_coat", "cardigan", "trench"]);
+const COAT_FLAP_TOPS = new Set(["jacket", "trench", "lab_coat", "cardigan"]);
 
 function roundRect(ctx, x, y, w, h, r) {
   const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
@@ -52,6 +53,22 @@ function resolveRimColor(styleMode, rimColor, mood) {
   return "rgba(255, 255, 255, 0.68)";
 }
 
+function darkenHexColor(color, amount = 0.2) {
+  if (typeof color !== "string" || !color.startsWith("#")) return color;
+  let hex = color.slice(1);
+  if (hex.length === 3) {
+    hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+  }
+  if (hex.length !== 6) return color;
+  const num = Number.parseInt(hex, 16);
+  if (!Number.isFinite(num)) return color;
+  const f = Math.max(0, Math.min(1, 1 - amount));
+  const r = Math.round(((num >> 16) & 0xff) * f);
+  const g = Math.round(((num >> 8) & 0xff) * f);
+  const b = Math.round((num & 0xff) * f);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
 function resolveExpression(pose, action, opts, face) {
   if (opts.expression) return opts.expression;
   if (face?.expression) return face.expression;
@@ -62,61 +79,322 @@ function resolveExpression(pose, action, opts, face) {
   if (pose === "scared" || action === "scared") return "scared";
   if (pose === "thinking" || action === "look_at") return "curious";
   if (pose === "serious" || action === "open_door") return "serious";
+  if (pose === "smug") return "smug";
+  if (pose === "tired") return "tired";
   if (face?.mouth === "open") return "surprised";
   return "neutral";
 }
 
-function drawLimbCel(ctx, x1, y1, x2, y2, width, fill, stroke, rim, shadowAlpha = 0.18) {
-  drawPill(ctx, x1, y1, x2, y2, width, fill, stroke);
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  // Ensure shadow always sits toward lower/right side
-  const flip = nx + ny < 0 ? -1 : 1;
-  const sx = nx * flip;
-  const sy = ny * flip;
-  const off = width * 0.22;
+/**
+ * Solve 2-bone 2D IK for an elbow or knee joint between root (shX, shY) and target (handX, handY).
+ * `bendDir` (+1 or -1) selects which perpendicular side of the root->target chord the joint bends toward.
+ */
+export function computeElbow2D(shX, shY, handX, handY, bendDir = 1, upperLen = 54, lowerLen = 52) {
+  const dx = handX - shX;
+  const dy = handY - shY;
+  const rawDist = Math.hypot(dx, dy);
+  const dir = bendDir < 0 ? -1 : 1;
+  const minDist = Math.max(4, Math.abs(upperLen - lowerLen) + 1);
+  const maxDist = Math.max(minDist + 1, upperLen + lowerLen);
+
+  if (rawDist < 1e-4) {
+    return [shX + dir * upperLen * 0.5, shY + upperLen * 0.866];
+  }
+
+  const ux = dx / rawDist;
+  const uy = dy / rawDist;
+  const px = -uy * dir;
+  const py = ux * dir;
+
+  if (rawDist >= maxDist) {
+    return [shX + ux * upperLen, shY + uy * upperLen];
+  }
+
+  const d = Math.max(minDist, rawDist);
+  const cosA = Math.max(-1, Math.min(1, (upperLen * upperLen + d * d - lowerLen * lowerLen) / (2 * upperLen * d)));
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  return [
+    shX + ux * (upperLen * cosA) + px * (upperLen * sinA),
+    shY + uy * (upperLen * cosA) + py * (upperLen * sinA),
+  ];
+}
+
+function drawPolylineLimbCel(ctx, points, width, fill, stroke, rim, shadowAlpha = 0.18, opts = {}) {
+  if (!points || points.length < 2) return;
+  const lw = opts.lw ?? 5;
+  const strokePass = opts.strokePass !== false;
+  const fillPass = opts.fillPass !== false;
+  const startCap = opts.startCap || "round";
 
   ctx.save();
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x1 + sx * off, y1 + sy * off);
-  ctx.lineTo(x2 + sx * off, y2 + sy * off);
-  ctx.strokeStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
-  ctx.lineWidth = width * 0.34;
-  ctx.stroke();
+  ctx.lineJoin = "round";
 
-  if (rim) {
-    const rx = -sx * width * 0.36;
-    const ry = -sy * width * 0.36;
+  const tracePath = () => {
     ctx.beginPath();
-    ctx.moveTo(x1 + rx, y1 + ry);
-    ctx.lineTo(x2 + rx, y2 + ry);
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = 2.6;
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
+  };
+
+  if (strokePass) {
+    ctx.lineCap = startCap;
+    tracePath();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width + lw * 2;
     ctx.stroke();
+    if (startCap === "butt") {
+      const end = points[points.length - 1];
+      ctx.fillStyle = stroke;
+      ctx.beginPath();
+      ctx.arc(end[0], end[1], width / 2 + lw, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (fillPass) {
+    ctx.lineCap = "round";
+    tracePath();
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = width;
+    ctx.stroke();
+
+    const segNormals = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const dx = points[i + 1][0] - points[i][0];
+      const dy = points[i + 1][1] - points[i][1];
+      const len = Math.hypot(dx, dy) || 1;
+      let nx = -dy / len;
+      let ny = dx / len;
+      let flip = nx + ny < 0 ? -1 : 1;
+      if (i > 0 && Math.abs(nx + ny) < 0.25) {
+        const prev = segNormals[i - 1];
+        if (nx * flip * prev[0] + ny * flip * prev[1] < 0) flip *= -1;
+      }
+      segNormals.push([nx * flip, ny * flip]);
+    }
+
+    const vertNormals = [];
+    for (let i = 0; i < points.length; i++) {
+      if (i === 0) {
+        vertNormals.push(segNormals[0]);
+      } else if (i === points.length - 1) {
+        vertNormals.push(segNormals[segNormals.length - 1]);
+      } else {
+        const a = segNormals[i - 1];
+        const b = segNormals[i];
+        const mx = a[0] + b[0];
+        const my = a[1] + b[1];
+        const mlen = Math.hypot(mx, my);
+        vertNormals.push(mlen > 0.25 ? [mx / mlen, my / mlen] : a);
+      }
+    }
+
+    const off = width * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(points[0][0] + vertNormals[0][0] * off, points[0][1] + vertNormals[0][1] * off);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0] + vertNormals[i][0] * off, points[i][1] + vertNormals[i][1] * off);
+    }
+    ctx.strokeStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
+    ctx.lineWidth = width * 0.34;
+    ctx.stroke();
+
+    if (rim) {
+      const roff = width * 0.36;
+      ctx.beginPath();
+      ctx.moveTo(points[0][0] - vertNormals[0][0] * roff, points[0][1] - vertNormals[0][1] * roff);
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i][0] - vertNormals[i][0] * roff, points[i][1] - vertNormals[i][1] * roff);
+      }
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
 
-function drawArmSleeveAndCuff(ctx, shX, shY, handX, handY, limbW, top, longSleeve, isBackView, styleMode, stroke, rim) {
-  const dx = handX - shX;
-  const dy = handY - shY;
-  const len = Math.hypot(dx, dy) || 1;
-  const ang = Math.atan2(dy, dx);
-  const topColor = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
-  const accentColor = isBackView && styleMode === "2d-atmos" ? "#1e293b" : (top.accent || "#f8fafc");
+function drawLimbCel(ctx, x1, y1, x2, y2, width, fill, stroke, rim, shadowAlpha = 0.18) {
+  drawPolylineLimbCel(ctx, [[x1, y1], [x2, y2]], width, fill, stroke, rim, shadowAlpha);
+}
+
+function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, torsoW, shoulderY, top, longSleeve, isBackView, styleMode, stroke, rim, shadowAlpha = 0.18, armFill = null, darkenAmount = 0) {
+  const sideSign = shX < 0 ? -1 : 1;
+  const baseTopColor = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
+  const baseAccentColor = isBackView && styleMode === "2d-atmos" ? "#1e293b" : (top.accent || "#f8fafc");
+  const topColor = darkenAmount > 0 ? darkenHexColor(baseTopColor, darkenAmount) : baseTopColor;
+  const accentColor = darkenAmount > 0 ? darkenHexColor(baseAccentColor, darkenAmount) : baseAccentColor;
+
+  const udx = elX - shX;
+  const udy = elY - shY;
+  const upperLen = Math.hypot(udx, udy) || 1;
+  const ux = udx / upperLen;
+  const uy = udy / upperLen;
+
+  // Pick outer-top vs inner-armpit normal so shoulder contour connects without twisting
+  let topDir = sideSign < 0 ? [-uy, ux] : [uy, -ux];
+  if (ux * sideSign < -0.5) {
+    topDir = ux > 0 ? [uy, -ux] : [-uy, ux];
+  }
+  const pitDir = [-topDir[0], -topDir[1]];
+
+  const topAnchor = [sideSign * (torsoW / 2 - 13), shoulderY - 6];
+  const pitAnchor = [sideSign * (torsoW / 2 - 3), shoulderY + 25];
+
+  const computeBridgeGeometry = (endPt, halfW) => {
+    const outPt = [endPt[0] + topDir[0] * halfW, endPt[1] + topDir[1] * halfW];
+    const pitPt = [endPt[0] + pitDir[0] * halfW, endPt[1] + pitDir[1] * halfW];
+    const tx = outPt[0] - topAnchor[0];
+    const ty = outPt[1] - topAnchor[1];
+    const tlen = Math.hypot(tx, ty) || 1;
+    let nx = -ty / tlen;
+    let ny = tx / tlen;
+    if (nx * topDir[0] + ny * topDir[1] < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const bulge = Math.min(12, tlen * 0.24);
+    const ctrlTop = [
+      (topAnchor[0] + outPt[0]) / 2 + nx * bulge,
+      (topAnchor[1] + outPt[1]) / 2 + ny * bulge,
+    ];
+    return { outPt, pitPt, ctrlTop };
+  };
+
+  const traceBridgeClosed = ({ outPt, pitPt, ctrlTop }) => {
+    ctx.beginPath();
+    ctx.moveTo(topAnchor[0], topAnchor[1]);
+    ctx.quadraticCurveTo(ctrlTop[0], ctrlTop[1], outPt[0], outPt[1]);
+    ctx.lineTo(pitPt[0], pitPt[1]);
+    ctx.lineTo(pitAnchor[0], pitAnchor[1]);
+    ctx.closePath();
+  };
+
+  const shadeShoulderBridge = (geo) => {
+    ctx.save();
+    traceBridgeClosed(geo);
+    ctx.clip();
+    if (sideSign < 0) {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(topAnchor[0], topAnchor[1]);
+      ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
+      ctx.fillRect(torsoW * 0.16, shoulderY - 30, torsoW, 90);
+    }
+    ctx.strokeStyle = `rgba(15, 23, 42, ${shadowAlpha * 0.7})`;
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(pitAnchor[0], pitAnchor[1]);
+    ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const drawArmpitCrease = () => {
+    ctx.save();
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.34)";
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(pitAnchor[0], pitAnchor[1]);
+    ctx.lineTo(pitAnchor[0] - sideSign * 6, pitAnchor[1] - 5);
+    ctx.stroke();
+    ctx.restore();
+  };
 
   if (longSleeve) {
-    // Wrist cuff band positioned just behind the hand
-    const cuffDist = Math.max(12, len - limbW * 0.62);
-    const cx = shX + (dx / len) * cuffDist;
-    const cy = shY + (dy / len) * cuffDist;
+    const fdx = handX - elX;
+    const fdy = handY - elY;
+    const fLen = Math.hypot(fdx, fdy) || 1;
+    const wristDist = Math.max(8, fLen - limbW * 0.48);
+    const wrist = [elX + (fdx / fLen) * wristDist, elY + (fdy / fLen) * wristDist];
+    const sleeveW = limbW * 1.08;
+    const lw = 4.5;
+    const bridgeDist = Math.min(14, upperLen * 0.28);
+    const bridgeEnd = [shX + ux * bridgeDist, shY + uy * bridgeDist];
+    const geo = computeBridgeGeometry(bridgeEnd, sleeveW * 0.5);
+
+    // 1. Seamless bent sleeve outer stroke (butt start at bridgeEnd avoids an inner shoulder seam)
+    drawPolylineLimbCel(ctx, [bridgeEnd, [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
+      lw,
+      startCap: "butt",
+      strokePass: true,
+      fillPass: false,
+    });
+
+    // 2. Open-back shoulder bridge outer contour (top shoulder curve + armpit line only)
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(ang);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw * 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(topAnchor[0], topAnchor[1]);
+    ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+    ctx.moveTo(pitAnchor[0], pitAnchor[1]);
+    ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
+    ctx.stroke();
+
+    // 3. Bridge fill covers inner stroke halves, then continuous bent sleeve fill + cel-shading
+    ctx.fillStyle = topColor;
+    traceBridgeClosed(geo);
+    ctx.fill();
+    ctx.restore();
+
+    drawPolylineLimbCel(ctx, [bridgeEnd, [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
+      lw,
+      strokePass: false,
+      fillPass: true,
+    });
+    shadeShoulderBridge(geo);
+
+    if (rim) {
+      ctx.save();
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(topAnchor[0], topAnchor[1]);
+      ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Subtle elbow fabric fold on the inner bend when bent
+    const bendDot = ux * (fdx / fLen) + uy * (fdy / fLen);
+    if (bendDot < 0.92) {
+      const ix = (shX + handX) * 0.5 - elX;
+      const iy = (shY + handY) * 0.5 - elY;
+      const ilen = Math.hypot(ix, iy) || 1;
+      const fx = elX + (ix / ilen) * (sleeveW * 0.14);
+      const fy = elY + (iy / ilen) * (sleeveW * 0.14);
+      const tx = -iy / ilen;
+      const ty = ix / ilen;
+      ctx.save();
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(fx - tx * 6, fy - ty * 6);
+      ctx.quadraticCurveTo(elX + (ix / ilen) * (sleeveW * 0.04), elY + (iy / ilen) * (sleeveW * 0.04), fx + tx * 6, fy + ty * 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawArmpitCrease();
+
+    // Wrist cuff oriented along forearm angle
+    const foreAng = Math.atan2(fdy, fdx);
+    ctx.save();
+    ctx.translate(wrist[0], wrist[1]);
+    ctx.rotate(foreAng);
     ctx.fillStyle = accentColor === topColor ? "rgba(15, 23, 42, 0.28)" : accentColor;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 3.5;
@@ -125,44 +403,89 @@ function drawArmSleeveAndCuff(ctx, shX, shY, handX, handY, limbW, top, longSleev
     ctx.stroke();
     ctx.restore();
   } else {
-    // Short-sleeve cap extending from shoulder
-    const sleeveLen = Math.min(34, len * 0.38);
+    const sleeveLen = Math.min(34, upperLen * 0.6);
+    const skinStartDist = Math.max(8, sleeveLen - 8);
+    const skinStart = [shX + ux * skinStartDist, shY + uy * skinStartDist];
+    if (armFill) {
+      drawPolylineLimbCel(ctx, [skinStart, [elX, elY], [handX, handY]], limbW, armFill, stroke, rim, shadowAlpha);
+    }
+
+    const endPt = [shX + ux * sleeveLen, shY + uy * sleeveLen];
+    const geo = computeBridgeGeometry(endPt, limbW * 0.62);
+    const lw = 4.2;
+
+    // Open-back outer stroke (leaves inner shoulder-to-torso join seamless)
     ctx.save();
-    ctx.translate(shX, shY);
-    ctx.rotate(ang);
-    ctx.fillStyle = topColor;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
-    roundRect(ctx, -4, -limbW * 0.6, sleeveLen, limbW * 1.2, 8);
-    ctx.fill();
+    ctx.lineWidth = lw * 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(topAnchor[0], topAnchor[1]);
+    ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+    ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
+    ctx.lineTo(pitAnchor[0], pitAnchor[1]);
     ctx.stroke();
-    // Sleeve hem trim
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(sleeveLen - 9, -limbW * 0.52, 5, limbW * 1.04);
+
+    ctx.fillStyle = topColor;
+    traceBridgeClosed(geo);
+    ctx.fill();
+    ctx.restore();
+
+    shadeShoulderBridge(geo);
+
+    // Sleeve hem trim inside the cuff clip
+    ctx.save();
+    traceBridgeClosed(geo);
+    ctx.clip();
+    ctx.strokeStyle = accentColor === topColor ? "rgba(15, 23, 42, 0.2)" : accentColor;
+    ctx.lineWidth = 5;
+    ctx.lineCap = "butt";
+    ctx.beginPath();
+    ctx.moveTo(geo.outPt[0] - ux * 4, geo.outPt[1] - uy * 4);
+    ctx.lineTo(geo.pitPt[0] - ux * 4, geo.pitPt[1] - uy * 4);
+    ctx.stroke();
+    ctx.restore();
+
     if (rim) {
+      ctx.save();
       ctx.strokeStyle = rim;
       ctx.lineWidth = 2.5;
+      ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(2, -limbW * 0.5);
-      ctx.lineTo(sleeveLen - 4, -limbW * 0.5);
+      ctx.moveTo(topAnchor[0], topAnchor[1]);
+      ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
       ctx.stroke();
+      ctx.restore();
     }
-    ctx.restore();
+
+    drawArmpitCrease();
   }
 }
 
-function drawShoe(ctx, fx, shoesColor, stroke, rim) {
+function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale = 1) {
   ctx.save();
+  ctx.translate(fx, fy);
+  if (shoeScale !== 1) {
+    ctx.translate(0, -10);
+    ctx.scale(shoeScale, shoeScale);
+    ctx.translate(0, 10);
+  }
+  if (tilt) {
+    ctx.translate(0, -12);
+    ctx.rotate(tilt);
+    ctx.translate(0, 12);
+  }
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 4.5;
   ctx.fillStyle = shoesColor;
-  roundRect(ctx, fx - 26, -26, 52, 25, 11);
+  roundRect(ctx, -26, -26, 52, 25, 11);
   ctx.fill();
   ctx.stroke();
 
   // Ankle collar cuff
   ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
-  roundRect(ctx, fx - 14, -25, 28, 7, 3);
+  roundRect(ctx, -14, -25, 28, 7, 3);
   ctx.fill();
 
   // Subtle lace / strap detail
@@ -170,36 +493,36 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim) {
   ctx.lineWidth = 2.4;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(fx - 7, -18);
-  ctx.lineTo(fx + 2, -18);
-  ctx.moveTo(fx - 5, -14);
-  ctx.lineTo(fx + 4, -14);
+  ctx.moveTo(-7, -18);
+  ctx.lineTo(2, -18);
+  ctx.moveTo(-5, -14);
+  ctx.lineTo(4, -14);
   ctx.stroke();
 
   // Toe cap highlight
   ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
   ctx.beginPath();
-  ctx.ellipse(fx - 10, -17, 10, 4, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(-10, -17, 10, 4, -0.15, 0, Math.PI * 2);
   ctx.fill();
 
   // Crisp midsole rubber strip + dark outsole tread
   ctx.fillStyle = "#f8fafc";
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 2.5;
-  roundRect(ctx, fx - 24, -8, 48, 7, 3);
+  roundRect(ctx, -24, -8, 48, 7, 3);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = "#0f172a";
-  roundRect(ctx, fx - 23, -3, 46, 3, 1.5);
+  roundRect(ctx, -23, -3, 46, 3, 1.5);
   ctx.fill();
 
   if (rim) {
     ctx.strokeStyle = rim;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(fx - 21, -24);
-    ctx.lineTo(fx - 4, -24);
+    ctx.moveTo(-21, -24);
+    ctx.lineTo(-4, -24);
     ctx.stroke();
   }
   ctx.restore();
@@ -218,7 +541,106 @@ function getHeadTopClearance(headR, hairStyle, accessories) {
   return headR + clearance;
 }
 
-function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke }) {
+function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare = 0) {
+  if (Math.abs(clothSway) < 0.05 && clothFlare < 0.05) {
+    roundRect(ctx, -tw / 2, shoulderY - 6, tw, torsoH, r);
+    return;
+  }
+  const xL = -tw / 2;
+  const xR = tw / 2;
+  const yT = shoulderY - 6;
+  const yB = yT + torsoH;
+  const hemShift = clothSway * 0.26;
+  const hemOut = clothFlare * 0.32;
+  const bL = xL - hemOut + hemShift;
+  const bR = xR + hemOut + hemShift;
+  const rad = Math.min(r, tw / 2, torsoH / 2);
+
+  ctx.beginPath();
+  ctx.moveTo(xL + rad, yT);
+  ctx.lineTo(xR - rad, yT);
+  ctx.quadraticCurveTo(xR, yT, xR, yT + rad);
+  ctx.quadraticCurveTo(xR + hemShift * 0.35, (yT + yB) * 0.55, bR, yB - rad);
+  ctx.quadraticCurveTo(bR, yB, bR - rad, yB);
+  ctx.quadraticCurveTo(hemShift, yB + 2, bL + rad, yB);
+  ctx.quadraticCurveTo(bL, yB, bL, yB - rad);
+  ctx.quadraticCurveTo(xL + hemShift * 0.35, (yT + yB) * 0.55, xL, yT + rad);
+  ctx.quadraticCurveTo(xL, yT, xL + rad, yT);
+  ctx.closePath();
+}
+
+function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, styleMode, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter }) {
+  if (!COAT_FLAP_TOPS.has(top.style)) return;
+  const tw = prof.torsoW;
+  const fill = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
+  const isLongCoat = top.style === "trench" || top.style === "lab_coat";
+  const flapDrop = isSitting ? 10 : isLongCoat ? 30 : 14;
+  const topY = hipY - 10;
+  const botY = hipY + flapDrop;
+  const sway = clothSway * 0.9;
+  const flare = clothFlare * 0.65;
+
+  ctx.save();
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 4.5;
+  ctx.lineJoin = "round";
+
+  if (isBackView) {
+    const blX = -tw * 0.54 - flare + sway;
+    const brX = tw * 0.54 + flare + sway;
+    ctx.beginPath();
+    ctx.moveTo(-tw * 0.46, topY);
+    ctx.lineTo(tw * 0.46, topY);
+    ctx.quadraticCurveTo(tw * 0.52 + sway * 0.35, (topY + botY) * 0.5, brX, botY);
+    ctx.quadraticCurveTo(sway, botY + 4 + clothFlutter, blX, botY);
+    ctx.quadraticCurveTo(-tw * 0.52 + sway * 0.35, (topY + botY) * 0.5, -tw * 0.46, topY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
+    ctx.fillRect(tw * 0.14, topY, tw * 0.6, flapDrop + 24);
+    ctx.restore();
+    ctx.stroke();
+
+    // Center coat vent slit
+    ctx.beginPath();
+    ctx.moveTo(sway * 0.5, hipY + 4);
+    ctx.lineTo(sway, botY + 2);
+    ctx.stroke();
+  } else {
+    for (const sx of [-1, 1]) {
+      const outerTopX = sx * tw * 0.46;
+      const innerTopX = sx * tw * 0.14;
+      const outerBotX = sx * (tw * 0.55 + flare) + sway;
+      const innerBotX = sx * (tw * 0.17 + flare * 0.2) + sway * 0.82;
+      const dropAdjust = sx < 0 ? Math.max(0, sway) * 0.18 : Math.max(0, -sway) * 0.18;
+      const yEnd = botY - dropAdjust;
+
+      ctx.beginPath();
+      ctx.moveTo(innerTopX, topY);
+      ctx.lineTo(outerTopX, topY);
+      ctx.quadraticCurveTo(sx * tw * 0.5 + sway * 0.35, (topY + yEnd) * 0.55, outerBotX, yEnd);
+      ctx.quadraticCurveTo((outerBotX + innerBotX) * 0.5, yEnd + 3 + clothFlutter * sx, innerBotX, yEnd);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = `rgba(15, 23, 42, ${sx > 0 ? shadowAlpha : shadowAlpha * 0.45})`;
+      ctx.fillRect(-tw, yEnd - 8, tw * 2, 16);
+      if (sx > 0) {
+        ctx.fillRect(innerTopX - 4, topY, tw, flapDrop + 24);
+      }
+      ctx.restore();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway = 0 }) {
   const accent = top.accent || "#f8fafc";
   const tw = prof.torsoW;
 
@@ -311,7 +733,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       ctx.strokeStyle = stroke;
       ctx.lineWidth = 2.5;
       for (const sx of [-1, 1]) {
-        roundRect(ctx, sx < 0 ? -tw * 0.46 : tw * 0.24, shoulderY - 4, tw * 0.22, 11, 4);
+        roundRect(ctx, sx < 0 ? -tw * 0.39 : tw * 0.19, shoulderY - 4, tw * 0.2, 11, 4);
         ctx.fill();
         ctx.stroke();
       }
@@ -458,9 +880,28 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.fillStyle = accent;
     ctx.fillRect(-tw * 0.3, shoulderY - 6, 12, 24);
     ctx.fillRect(tw * 0.3 - 12, shoulderY - 6, 12, 24);
-    // Waist ties
+    // Waist ties + swaying apron skirt
     ctx.fillRect(-tw * 0.5 + 2, hipY - 40, tw - 4, 8);
-    roundRect(ctx, -tw * 0.38, shoulderY + 14, tw * 0.76, torsoH - 18, 10);
+    const apronSway = clothSway * 0.5;
+    if (Math.abs(apronSway) < 0.05) {
+      roundRect(ctx, -tw * 0.38, shoulderY + 14, tw * 0.76, torsoH - 18, 10);
+    } else {
+      const aL = -tw * 0.38;
+      const aR = tw * 0.38;
+      const aTop = shoulderY + 14;
+      const aBot = aTop + torsoH - 18;
+      ctx.beginPath();
+      ctx.moveTo(aL + 8, aTop);
+      ctx.lineTo(aR - 8, aTop);
+      ctx.quadraticCurveTo(aR, aTop, aR, aTop + 8);
+      ctx.lineTo(aR + apronSway, aBot - 8);
+      ctx.quadraticCurveTo(aR + apronSway, aBot, aR - 8 + apronSway, aBot);
+      ctx.quadraticCurveTo(apronSway * 0.6, aBot + 2, aL + 8 + apronSway, aBot);
+      ctx.quadraticCurveTo(aL + apronSway, aBot, aL + apronSway, aBot - 8);
+      ctx.lineTo(aL, aTop + 8);
+      ctx.quadraticCurveTo(aL, aTop, aL + 8, aTop);
+      ctx.closePath();
+    }
     ctx.fill();
     ctx.stroke();
     // Front divided pocket + pen detail
@@ -614,7 +1055,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.stroke();
     } else {
       const rx = expr === "surprised" || expr === "scared" ? 11 : 10;
-      const ry = expr === "surprised" || expr === "scared" ? 13.5 : expr === "angry" || expr === "serious" ? 10.5 : 12;
+      const ry = expr === "surprised" || expr === "scared" ? 13.5 : expr === "tired" ? 8.5 : expr === "angry" || expr === "serious" || expr === "smug" ? 10.5 : 12;
 
       ctx.save();
       ctx.fillStyle = "#ffffff";
@@ -627,7 +1068,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
 
       // Upper eyelid tint shadow inside sclera
       ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, expr === "serious" || expr === "angry" ? ry * 0.72 : ry * 0.45);
+      ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, expr === "tired" ? ry * 0.95 : expr === "serious" || expr === "angry" || expr === "smug" ? ry * 0.72 : ry * 0.45);
 
       // Iris + crisp pupil + dual catchlights
       const gazeX = expr === "curious" ? 2.5 : lookShift * 0.16;
@@ -650,7 +1091,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.arc(ex + gazeX + irisR * 0.42, eyeY + irisR * 0.42, Math.max(1.0, irisR * 0.2), 0, Math.PI * 2);
       ctx.fill();
 
-      // Angry / serious upper lid clip mask
+      // Angry / serious / tired / smug upper lid clip mask
       if (expr === "angry") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
         ctx.beginPath();
@@ -660,6 +1101,12 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
         ctx.lineTo(ex - rx - 2, eyeY - (sx > 0 ? 0 : 4));
         ctx.closePath();
         ctx.fill();
+      } else if (expr === "tired") {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
+        ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry * 0.95);
+      } else if (expr === "smug") {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
+        ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry * 0.65);
       }
       ctx.restore();
 
@@ -679,6 +1126,12 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       } else if (expr === "serious") {
         ctx.moveTo(ex - 10, eyeY - 5);
         ctx.lineTo(ex + 10, eyeY - 5);
+      } else if (expr === "tired") {
+        ctx.moveTo(ex - 10, eyeY - 1);
+        ctx.lineTo(ex + 10, eyeY - 1);
+      } else if (expr === "smug") {
+        ctx.moveTo(ex - 10, eyeY - 4);
+        ctx.lineTo(ex + 10, eyeY - 4);
       } else {
         ctx.arc(ex, eyeY - 1, rx + 0.5, Math.PI * 1.1, Math.PI * 1.9);
       }
@@ -712,6 +1165,17 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     } else if (expr === "serious") {
       ctx.moveTo(ex - 11, eyeY - 14);
       ctx.lineTo(ex + 11, eyeY - 14);
+    } else if (expr === "smug") {
+      if (sx > 0) {
+        ctx.moveTo(ex - 11, eyeY - 22);
+        ctx.quadraticCurveTo(ex, eyeY - 27, ex + 11, eyeY - 21);
+      } else {
+        ctx.moveTo(ex - 11, eyeY - 16);
+        ctx.lineTo(ex + 11, eyeY - 15);
+      }
+    } else if (expr === "tired") {
+      ctx.moveTo(ex - 11, eyeY - 15 - sx * 3);
+      ctx.lineTo(ex + 11, eyeY - 15 + sx * 3);
     } else {
       ctx.moveTo(ex - 11, eyeY - 19);
       ctx.lineTo(ex + 11, eyeY - 19);
@@ -786,6 +1250,16 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     ctx.beginPath();
     ctx.moveTo(mouthX - 11, mouthY + 2);
     ctx.lineTo(mouthX + 11, mouthY + 2);
+    ctx.stroke();
+  } else if (expr === "smug") {
+    ctx.beginPath();
+    ctx.moveTo(mouthX - 10, mouthY + 2);
+    ctx.quadraticCurveTo(mouthX + 2, mouthY + 4, mouthX + 13, mouthY - 5);
+    ctx.stroke();
+  } else if (expr === "tired") {
+    ctx.beginPath();
+    ctx.moveTo(mouthX - 8, mouthY + 3);
+    ctx.quadraticCurveTo(mouthX, mouthY + 1, mouthX + 8, mouthY + 4);
     ctx.stroke();
   } else {
     ctx.beginPath();
@@ -1181,8 +1655,8 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
   const y = headY + offsetY;
   ctx.beginPath();
   if (hairStyle === "bob") {
-    ctx.arc(0, y - 6, headR + 5, Math.PI * 1.02, Math.PI * 1.98);
-    ctx.quadraticCurveTo(headR + 3, y + 8, headR - 3, y + 20);
+    ctx.arc(0, y - 4, headR + 6, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.quadraticCurveTo(headR + 4, y + 10, headR - 2, y + 22);
     ctx.quadraticCurveTo(headR - 11, y + 4, headR * 0.72, y - 16);
     ctx.quadraticCurveTo(headR * 0.56, y - 12, headR * 0.44, y - 20);
     ctx.quadraticCurveTo(headR * 0.28, y - 12, headR * 0.16, y - 15);
@@ -1190,38 +1664,38 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
     ctx.lineTo(-headR * 0.08, y - 14);
     ctx.quadraticCurveTo(-headR * 0.24, y - 12, -headR * 0.42, y - 20);
     ctx.quadraticCurveTo(-headR * 0.56, y - 12, -headR * 0.72, y - 16);
-    ctx.quadraticCurveTo(-(headR - 11), y + 4, -(headR - 3), y + 20);
-    ctx.quadraticCurveTo(-(headR + 3), y + 8, -(headR + 5), y - 6);
+    ctx.quadraticCurveTo(-(headR - 11), y + 4, -(headR - 2), y + 22);
+    ctx.quadraticCurveTo(-(headR + 4), y + 10, -(headR + 6), y - 4);
   } else if (hairStyle === "long") {
-    ctx.arc(0, y - 6, headR + 5, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.arc(0, y - 4, headR + 6, Math.PI * 0.96, Math.PI * 2.04);
     ctx.quadraticCurveTo(headR * 0.7, y - 12, headR * 0.46, y - 17);
     ctx.quadraticCurveTo(headR * 0.22, y - 21, 0, y - 38);
     ctx.quadraticCurveTo(-headR * 0.22, y - 21, -headR * 0.46, y - 17);
-    ctx.quadraticCurveTo(-headR * 0.7, y - 12, -(headR + 5), y - 4);
+    ctx.quadraticCurveTo(-headR * 0.7, y - 12, -(headR + 6), y - 2);
   } else if (hairStyle === "ponytail" || hairStyle === "bun") {
-    ctx.arc(0, y - 6, headR + 4, Math.PI * 1.04, Math.PI * 1.96);
-    ctx.quadraticCurveTo(headR + 1, y + 10, headR - 8, y + 24);
+    ctx.arc(0, y - 4, headR + 5.5, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.quadraticCurveTo(headR + 2, y + 10, headR - 7, y + 24);
     ctx.quadraticCurveTo(headR - 11, y + 8, headR * 0.8, y - 14);
     ctx.quadraticCurveTo(headR * 0.42, y - 34, 0, y - 27);
     ctx.quadraticCurveTo(-headR * 0.42, y - 34, -headR * 0.8, y - 14);
-    ctx.quadraticCurveTo(-(headR - 11), y + 8, -(headR - 8), y + 24);
-    ctx.quadraticCurveTo(-(headR + 1), y + 10, -(headR + 4), y - 8);
+    ctx.quadraticCurveTo(-(headR - 11), y + 8, -(headR - 7), y + 24);
+    ctx.quadraticCurveTo(-(headR + 2), y + 10, -(headR + 5.5), y - 4);
   } else if (hairStyle === "spiky") {
-    ctx.moveTo(-(headR + 6), y - 4);
+    ctx.moveTo(-(headR + 6), y - 2);
     ctx.lineTo(-headR - 14, y - 18);
-    ctx.lineTo(-headR + 2, y - 22);
-    ctx.lineTo(-headR - 12, y - 38);
-    ctx.lineTo(-headR * 0.68, y - 30);
+    ctx.lineTo(-headR - 1, y - 24);
+    ctx.lineTo(-headR - 12, y - 40);
+    ctx.lineTo(-headR * 0.72, y - headR * 0.62);
     ctx.lineTo(-headR * 0.68, y - headR - 16);
-    ctx.lineTo(-headR * 0.28, y - headR + 2);
+    ctx.lineTo(-headR * 0.3, y - headR - 4);
     ctx.lineTo(-headR * 0.02, y - headR - 30);
-    ctx.lineTo(headR * 0.28, y - headR);
+    ctx.lineTo(headR * 0.3, y - headR - 4);
     ctx.lineTo(headR * 0.68, y - headR - 18);
-    ctx.lineTo(headR * 0.7, y - 30);
-    ctx.lineTo(headR + 12, y - 36);
-    ctx.lineTo(headR - 2, y - 20);
+    ctx.lineTo(headR * 0.72, y - headR * 0.62);
+    ctx.lineTo(headR + 12, y - 38);
+    ctx.lineTo(headR + 1, y - 22);
     ctx.lineTo(headR + 14, y - 16);
-    ctx.lineTo(headR + 6, y - 4);
+    ctx.lineTo(headR + 6, y - 2);
     ctx.lineTo(headR * 0.56, y - 17);
     ctx.lineTo(headR * 0.34, y - 4);
     ctx.lineTo(headR * 0.22, y - 18);
@@ -1231,11 +1705,11 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
     ctx.lineTo(-headR * 0.58, y - 17);
   } else {
     // short: clean asymmetric swept bangs + ear-sideburns + subtle crown tuft
-    ctx.moveTo(-(headR + 4), y - 6);
-    ctx.bezierCurveTo(-(headR + 6), y - headR * 0.68, -headR * 0.62, y - headR - 5, -headR * 0.08, y - headR - 4);
-    ctx.quadraticCurveTo(headR * 0.05, y - headR - 17, headR * 0.22, y - headR - 5);
-    ctx.bezierCurveTo(headR * 0.68, y - headR - 2, headR + 6, y - headR * 0.65, headR + 4, y - 6);
-    ctx.lineTo(headR - 2, y + 12);
+    ctx.moveTo(-(headR + 5.5), y - 4);
+    ctx.bezierCurveTo(-(headR + 7), y - headR * 0.72, -headR * 0.64, y - headR - 6, -headR * 0.08, y - headR - 5);
+    ctx.quadraticCurveTo(headR * 0.05, y - headR - 17, headR * 0.22, y - headR - 6);
+    ctx.bezierCurveTo(headR * 0.68, y - headR - 3, headR + 7, y - headR * 0.68, headR + 5.5, y - 4);
+    ctx.lineTo(headR - 1, y + 12);
     ctx.quadraticCurveTo(headR - 10, y + 2, headR * 0.78, y - 14);
     ctx.quadraticCurveTo(headR * 0.56, y - 6, headR * 0.42, y - 12);
     ctx.quadraticCurveTo(headR * 0.46, y - 20, headR * 0.26, y - 23);
@@ -1243,7 +1717,7 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
     ctx.quadraticCurveTo(-headR * 0.06, y - 18, -headR * 0.18, y - 24);
     ctx.quadraticCurveTo(-headR * 0.36, y - 8, -headR * 0.52, y - 11);
     ctx.quadraticCurveTo(-headR * 0.64, y - 18, -headR * 0.78, y - 14);
-    ctx.quadraticCurveTo(-(headR - 10), y + 2, -(headR - 2), y + 10);
+    ctx.quadraticCurveTo(-(headR - 10), y + 2, -(headR - 1), y + 10);
   }
   ctx.closePath();
 }
@@ -1343,11 +1817,19 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     }
     ctx.restore();
 
-    // 2. Front bangs silhouette
+    // 2. Snug base scalp cap so skin never peeks through spike/bang valleys or temples
     ctx.fillStyle = backHairFill;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 5;
     ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.arc(0, headY - 2, headR + 4.5, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.quadraticCurveTo(0, headY - 18, -(headR + 4.5), headY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Front bangs silhouette
     traceFrontBangsPath(ctx, hairStyle, headY, headR, 0);
     ctx.fill();
     ctx.stroke();
@@ -1716,6 +2198,61 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
   ctx.restore();
 }
 
+function computeApproachArmPose({ shX, shY, shoulderY, sideSign, armZ, isApproachRun, upperLen, lowerLen }) {
+  const bendDir = -sideSign;
+  if (armZ < 0) {
+    const backAmt = -armZ;
+    const handX = shX + sideSign * (isApproachRun ? 2 + 6 * backAmt : 4 + 4 * backAmt);
+    const handY = shoulderY + (isApproachRun ? 66 - 10 * backAmt : 94 - 22 * backAmt);
+    const lenScale = isApproachRun ? 0.88 - 0.36 * backAmt : 0.94 - 0.24 * backAmt;
+    const elbow = computeElbow2D(shX, shY, handX, handY, bendDir, upperLen * lenScale, lowerLen * lenScale);
+    return { hand: [handX, handY], elbow };
+  }
+  const fwdAmt = armZ;
+  const handX = shX + sideSign * (isApproachRun ? 2 - 14 * fwdAmt : 4 - 10 * fwdAmt);
+  const handY = shoulderY + (isApproachRun ? 66 - 24 * fwdAmt : 94 - 24 * fwdAmt);
+  const lenScale = isApproachRun ? 0.88 - 0.36 * fwdAmt : 0.94 - 0.22 * fwdAmt;
+  const elbow = computeElbow2D(shX, shY, handX, handY, bendDir, upperLen * lenScale, lowerLen * lenScale);
+  return { hand: [handX, handY], elbow };
+}
+
+function computeApproachLegPose({ side, legSpread, hipY, legZ, isApproachRun }) {
+  const hipX = side * legSpread * (isApproachRun ? 0.80 : 0.90);
+  const footX = hipX - side * (isApproachRun ? 3 : 2) * Math.abs(legZ);
+  if (legZ >= 0) {
+    const footLift = legZ * (isApproachRun ? 24 : 10);
+    const ankleY = -14 - footLift;
+    const kneeX = hipX + side * (isApproachRun ? 4 : 2) * legZ;
+    const kneeY = (hipY + ankleY) * 0.5 - legZ * (isApproachRun ? 20 : 12);
+    return {
+      hipX,
+      footX,
+      ankleY,
+      footLift,
+      tilt: -0.09 * legZ,
+      shoeScale: 1.0 + 0.12 * legZ,
+      knee: [kneeX, kneeY],
+      legZ,
+      order: legZ,
+    };
+  }
+  const backAmt = -legZ;
+  const footLift = backAmt * (isApproachRun ? 26 : 16);
+  const ankleY = -14 - footLift;
+  const kneeY = (hipY + ankleY) * 0.5 + backAmt * (isApproachRun ? 10 : 6);
+  return {
+    hipX,
+    footX,
+    ankleY,
+    footLift,
+    tilt: 0.12 * backAmt,
+    shoeScale: 1.0 + 0.10 * legZ,
+    knee: [hipX, kneeY],
+    legZ,
+    order: legZ,
+  };
+}
+
 /**
  * Draw a 2D cartoon character on ctx.
  * Returns projected bounding box { x, y, w, h } in canvas pixels.
@@ -1771,11 +2308,53 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     torsoLean = bend * 0.28;
   }
 
+  const isApproachRun = !isSitting && (action === "approach_run" || pose === "approach_run");
+  const isApproachWalk = !isSitting && !isApproachRun && (action === "approach_walk" || pose === "approach_walk");
+  const isApproach = isApproachRun || isApproachWalk;
+  const isRunning =
+    !isSitting &&
+    (pose === "running" || action === "running" || isApproachRun);
+  const isWalking =
+    !isSitting &&
+    !isRunning &&
+    (pose === "walking" ||
+      action === "walk" ||
+      (action === "walk_in" && p < 0.45) ||
+      isApproachWalk);
+
+  const useDepthArmSwing =
+    isApproach ||
+    (isRunning && !["hand_over", "open_door", "pick_up", "sit_talk"].includes(action));
   const breath = Math.sin(t * 2.2 + ph) * 3.5;
   const cheerBob = pose === "cheering" ? -Math.abs(Math.sin(t * 5.2 + ph)) * 22 : 0;
-  const walkPhase = pose === "walking" || (action === "walk_in" && p < 0.45) ? Math.sin(t * 7.5 + ph) : 0;
-  const walkBob = walkPhase ? -Math.abs(Math.cos(t * 7.5 + ph)) * 10 : 0;
+  const freq = isRunning ? 11.0 : 6.8;
+  const swing = useDepthArmSwing ? Math.sin(t * freq + ph) : 0;
+  const lArmZ = swing;
+  const rArmZ = -swing;
+  const lLegZ = -swing;
+  const rLegZ = swing;
+  const walkAngle = isApproachWalk ? t * freq + ph : t * 7.5 + ph;
+  const runAngle = t * 11 + ph;
+  const strideAngle = isRunning ? runAngle : walkAngle;
+  const walkPhase = isWalking ? Math.sin(walkAngle) : 0;
+  const runPhase = isRunning ? Math.sin(runAngle) : 0;
+  const strideWave = isApproach ? swing : (isRunning ? runPhase : walkPhase);
+  const walkBob = isRunning
+    ? -Math.abs(Math.cos(runAngle)) * 16
+    : isWalking
+      ? -Math.abs(Math.cos(walkAngle)) * 10
+      : 0;
   const shockShake = pose === "shocked" ? Math.sin(t * 32) * 5 : 0;
+
+  if (!isSitting && action !== "pick_up") {
+    if (isApproach) {
+      torsoLean = isApproachRun ? swing * 0.035 : swing * 0.018;
+    } else if (isRunning) {
+      torsoLean = 0.14 + Math.abs(runPhase) * 0.03;
+    } else if (isWalking) {
+      torsoLean = 0.035;
+    }
+  }
 
   const stroke = styleMode === "2d-atmos" ? "#0b0f19" : "#1c1917";
   const skin = body.skin || "#f5cfb0";
@@ -1793,10 +2372,11 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.translate(x + dx + shockShake, y + dy + cheerBob + walkBob);
   ctx.scale(hScale * flipX, hScale);
 
-  // Soft ground shadow
+  // Soft ground shadow (subtly shrinks when bouncing upward during stride)
+  const shadowPulse = 1 + walkBob / 160;
   ctx.fillStyle = styleMode === "2d-atmos" ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.2)";
   ctx.beginPath();
-  ctx.ellipse(0, 4, prof.torsoW * 0.68, 16, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 4, prof.torsoW * 0.68 * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const hipY = isSitting ? -105 : -158;
@@ -1804,8 +2384,168 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const shoulderY = hipY - torsoH + 18 + breath;
   const headR = 64 * Number(body.headScale ?? 1.0);
   const headY = shoulderY - 22 - headR;
+  const hairStyle = hair.style || "short";
+  const hairColor = hair.color || "#261914";
+  const backHairFill = isBackView && styleMode === "2d-atmos" ? "#0b101b" : hairColor;
 
-  // 1. Backpack behind torso
+  // 1. Legs & Shoes with 2-bone knee IK, foot lift, and shoe tilt
+  const legSpread = prof.torsoW * 0.28;
+  const legBase = isDress || bottom.style === "skirt" ? outfit.socks || skin : bottom.color || "#1e293b";
+  const legColor = isBackView && styleMode === "2d-atmos" ? "#0f172a" : legBase;
+  const shoeFill = isBackView && styleMode === "2d-atmos" ? "#0b0f19" : shoesColor;
+
+  if (isSitting) {
+    drawPolylineLimbCel(
+      ctx,
+      [[-legSpread, hipY], [-legSpread - 18, hipY + 48], [-legSpread - 12, -12]],
+      prof.legW,
+      legColor,
+      stroke,
+      effectiveRim,
+      shadowAlpha
+    );
+    drawPolylineLimbCel(
+      ctx,
+      [[legSpread, hipY], [legSpread + 18, hipY + 48], [legSpread + 12, -12]],
+      prof.legW,
+      legColor,
+      stroke,
+      effectiveRim,
+      shadowAlpha
+    );
+    // Seated knee crease shading
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    for (const kx of [-legSpread - 18, legSpread + 18]) {
+      ctx.beginPath();
+      ctx.arc(kx, hipY + 48, prof.legW * 0.36, -0.4, 0.8);
+      ctx.stroke();
+    }
+    drawShoe(ctx, -legSpread - 12, shoeFill, stroke, effectiveRim, 0, 0);
+    drawShoe(ctx, legSpread + 12, shoeFill, stroke, effectiveRim, 0, 0);
+  } else {
+    const thighLen = 76;
+    const calfLen = 74;
+    const legs = [-1, 1].map((side) => {
+      if (isApproach) {
+        return computeApproachLegPose({
+          side,
+          legSpread,
+          hipY,
+          legZ: side < 0 ? lLegZ : rLegZ,
+          isApproachRun,
+        });
+      }
+      if (!isWalking && !isRunning) {
+        const hx = side * legSpread;
+        return {
+          hipX: hx,
+          footX: hx,
+          ankleY: -14,
+          footLift: 0,
+          tilt: 0,
+          shoeScale: 1,
+          knee: [hx, (hipY - 14) / 2],
+          legZ: 0,
+          order: side,
+        };
+      }
+      const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
+      const s = Math.sin(theta);
+      const c = Math.cos(theta);
+      const hipX = side * legSpread * (isRunning ? 0.72 : 0.85);
+      const strideX = isRunning ? 36 : 26;
+      const liftMax = isRunning ? 40 : 18;
+      const forwardLift = c > 0 ? Math.pow(c, 0.85) * liftMax : 0;
+      const backKick =
+        isRunning && c <= 0 && s < -0.2
+          ? Math.pow(Math.min(1, (-s - 0.2) / 0.8), 1.15) * 16
+          : 0;
+      const footLift = Math.max(forwardLift, backKick);
+      const footX = hipX + s * strideX;
+      const ankleY = -14 - footLift;
+      const knee = computeElbow2D(hipX, hipY, footX, ankleY, -1, thighLen, calfLen);
+      const tilt =
+        backKick > forwardLift
+          ? 0.32 * (backKick / 16)
+          : -0.22 * (forwardLift / liftMax);
+      return {
+        hipX,
+        footX,
+        ankleY,
+        footLift,
+        tilt,
+        shoeScale: 1,
+        knee,
+        legZ: 0,
+        order: footLift + s * 2,
+      };
+    });
+
+    legs.sort((a, b) => a.order - b.order);
+    for (const leg of legs) {
+      const legBackAmt = isApproach && leg.legZ < 0 ? -leg.legZ : 0;
+      const legFwdAmt = isApproach && leg.legZ >= 0 ? leg.legZ : 0;
+      const curLegW = isApproach
+        ? prof.legW * (legBackAmt > 0 ? 1 - 0.08 * legBackAmt : 1 + 0.06 * legFwdAmt)
+        : prof.legW;
+      const curLegColor = legBackAmt > 0 ? darkenHexColor(legColor, 0.2 * legBackAmt) : legColor;
+      const curShoeFill = legBackAmt > 0 ? darkenHexColor(shoeFill, 0.2 * legBackAmt) : shoeFill;
+      const curLegShadow = legBackAmt > 0 ? shadowAlpha + 0.14 * legBackAmt : shadowAlpha;
+      const curLegRim = legBackAmt > 0.25 && !isBackView ? null : effectiveRim;
+
+      drawPolylineLimbCel(
+        ctx,
+        [[leg.hipX, hipY], leg.knee, [leg.footX, leg.ankleY]],
+        curLegW,
+        curLegColor,
+        stroke,
+        curLegRim,
+        curLegShadow
+      );
+      ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
+      ctx.beginPath();
+      ctx.ellipse(leg.hipX, hipY + 12, curLegW * 0.48, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+      ctx.beginPath();
+      ctx.ellipse(leg.knee[0] + 3, leg.knee[1] + 4, curLegW * 0.32, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(leg.knee[0] - 7, leg.knee[1] - 1);
+      ctx.quadraticCurveTo(leg.knee[0], leg.knee[1] + 3, leg.knee[0] + 7, leg.knee[1] - 1);
+      ctx.stroke();
+
+      drawShoe(ctx, leg.footX, curShoeFill, stroke, curLegRim, -leg.footLift, leg.tilt, leg.shoeScale);
+    }
+  }
+
+  // 2. Upper body (pivots cleanly at hipY so waist/backpack/hair stay attached during lean)
+  ctx.save();
+  ctx.translate(0, hipY);
+  ctx.rotate(torsoLean);
+  ctx.translate(0, -hipY);
+
+  const clothLag = -torsoLean * 26;
+  const clothSway = clothLag + strideWave * (isRunning ? 10 : isWalking ? 5.5 : 0);
+  const clothFlare = isRunning
+    ? 6 + Math.abs(runPhase) * 6
+    : isWalking
+      ? 2.5 + Math.abs(walkPhase) * 2.5
+      : 0;
+  const clothFlutter = isRunning
+    ? Math.sin(runAngle + 0.9) * 3.5
+    : isWalking
+      ? Math.sin(walkAngle + 0.9) * 1.8
+      : 0;
+
+  // Backpack behind torso
   const backpack = accessories.find((a) => a.type === "backpack");
   if (backpack) {
     ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0b101b" : (backpack.color || "#d97706");
@@ -1821,70 +2561,227 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     }
   }
 
-  // 2. Back hair layer for front view (long / bob / side-swept ponytail)
-  const hairStyle = hair.style || "short";
-  const hairColor = hair.color || "#261914";
-  const backHairFill = isBackView && styleMode === "2d-atmos" ? "#0b101b" : hairColor;
+  // Resolve arms before torso so backward-swinging approach arms (armZ < 0) render behind the body
+  const shL = -prof.torsoW / 2 + 3;
+  const shR = prof.torsoW / 2 - 3;
+  let lShY = shoulderY + 11;
+  let rShY = shoulderY + 11;
+  const upperLen = 50 + (prof.torsoW - 108) * 0.1;
+  const lowerLen = 48 + (prof.torsoW - 108) * 0.1;
+  const armReach = upperLen + lowerLen;
+  const armFill = isBackView && styleMode === "2d-atmos"
+    ? "#0f172a"
+    : (longSleeve ? top.color : skin);
+  const handFillBase = isBackView && styleMode === "2d-atmos" ? "#0b101b" : skin;
+
+  let armSpecs;
+  if (useDepthArmSwing) {
+    const buildApproachArm = (sideSign, shX, shY, armZ, hasHold) => {
+      const poseRes = computeApproachArmPose({
+        shX,
+        shY,
+        shoulderY,
+        sideSign,
+        armZ,
+        isApproachRun: isRunning,
+        upperLen,
+        lowerLen,
+      });
+      const isBackArm = armZ < 0;
+      const backAmt = isBackArm ? -armZ : 0;
+      const fwdAmt = isBackArm ? 0 : armZ;
+      const darkenAmount = isBackArm ? 0.22 * backAmt : 0;
+      return {
+        shX,
+        shY,
+        elbow: poseRes.elbow,
+        hand: poseRes.hand,
+        limbW: isBackArm ? prof.limbW * (1 - 0.12 * backAmt) : prof.limbW * (1 + 0.08 * fwdAmt),
+        handRadius: prof.limbW * 0.52 * (isBackArm ? 1 - 0.12 * backAmt : 1.0 + 0.16 * fwdAmt),
+        darkenAmount,
+        shadow: isBackArm ? shadowAlpha + 0.16 * backAmt : shadowAlpha,
+        rim: isBackArm && !isBackView && backAmt > 0.25 ? null : effectiveRim,
+        layer: isBackArm ? "before_torso" : "after_torso",
+        hasHold,
+      };
+    };
+    armSpecs = [
+      buildApproachArm(-1, shL, lShY, lArmZ, false),
+      buildApproachArm(1, shR, rShY, rArmZ, Boolean(hold)),
+    ];
+  } else {
+    const walkArmSwing = isWalking ? walkPhase * 16 : 0;
+    const walkArmX = isWalking ? walkPhase * 9 : 0;
+    let lHand = [shL - 10 - walkArmX, shoulderY + 105 + walkArmSwing];
+    let rHand = [shR + 10 + walkArmX, shoulderY + 105 - walkArmSwing];
+    let lBend = 1;
+    let rBend = -1;
+    let deferRightArm = false;
+
+    if (action === "hand_over") {
+      const ext = Math.min(1, p / 0.4);
+      rHand = [shR + 44 + ext * 34, shoulderY + 36 - ext * 16];
+      rBend = 1;
+    } else if (action === "open_door") {
+      const ext = Math.min(1, p / 0.5);
+      rHand = [shR + 40 + ext * 36, shoulderY + 20];
+      rBend = 1;
+    } else if (action === "hold" || (hold && !action && pose === "idle")) {
+      rHand = [shR + 42, shoulderY + 38 + Math.sin(t * 2.6 + ph) * 6];
+      rBend = 1;
+    } else if (action === "pick_up") {
+      const bend = Math.sin(Math.min(1, p * 1.35) * Math.PI);
+      rHand = [shR + 30, shoulderY + 55 + bend * 38];
+      rBend = 1;
+    } else if (action === "sit_talk") {
+      const g = Math.sin(t * 4.5 + ph) * 16;
+      lHand = [shL - 16, shoulderY + 54 - g * 0.6];
+      rHand = [shR + 28, shoulderY + 44 + g];
+      lBend = 1;
+      rBend = 1;
+    } else if (isRunning) {
+      const lPump = -runPhase;
+      const rPump = runPhase;
+      lHand = [shL - 3 + lPump * 20, shoulderY + 59 - lPump * 11];
+      lBend = 1;
+      if (hold) {
+        rHand = [shR + 34, shoulderY + 40 - rPump * 8];
+        rBend = 1;
+      } else {
+        rHand = [shR + 3 + rPump * 20, shoulderY + 59 - rPump * 11];
+        rBend = rHand[0] >= shR ? 1 : -1;
+      }
+    } else if (pose === "waving") {
+      const w = Math.sin(t * 7.5 + ph) * 22;
+      rShY = shoulderY + 5;
+      rHand = [shR + 41 + w, shoulderY - 49];
+      rBend = 1;
+    } else if (pose === "cheering") {
+      lShY = shoulderY + 5;
+      rShY = shoulderY + 5;
+      lHand = [shL - 32, shoulderY - 54];
+      rHand = [shR + 32, shoulderY - 54];
+      lBend = -1;
+      rBend = 1;
+    } else if (pose === "pointing") {
+      rHand = [shR + 78, shoulderY + 12];
+      rBend = 1;
+    } else if (pose === "thinking") {
+      rHand = [14, headY + headR * 0.92];
+      lHand = [shL + 15, shoulderY + 66];
+      lBend = 1;
+      rBend = 1;
+    } else if (pose === "shocked") {
+      lShY = shoulderY + 6;
+      rShY = shoulderY + 6;
+      lHand = [shL - 28, headY + 16];
+      rHand = [shR + 28, headY + 16];
+      lBend = -1;
+      rBend = 1;
+    } else if (pose === "scared" || action === "scared") {
+      const tr = Math.sin(t * 24 + ph) * 2.5;
+      lShY = shoulderY + 7;
+      rShY = shoulderY + 7;
+      lHand = [shL - 14 + tr, shoulderY - 38];
+      rHand = [shR + 14 - tr, shoulderY - 38];
+      lBend = -1;
+      rBend = 1;
+    } else if (pose === "shrug") {
+      lHand = [shL - 41, shoulderY + 34];
+      rHand = [shR + 41, shoulderY + 34];
+      lBend = -1;
+      rBend = 1;
+    } else if (pose === "arms_crossed") {
+      const reachX = Math.min(shR - shL - 24, armReach * 0.78);
+      lHand = [shL + reachX, shoulderY + 46];
+      rHand = [shR - reachX, shoulderY + 50];
+      lBend = 1;
+      rBend = -1;
+    } else if (pose === "facepalm") {
+      rShY = shoulderY + 5;
+      lHand = [shL - 10, shoulderY + 104];
+      rHand = [14, headY + 14];
+      lBend = 1;
+      rBend = 1;
+      deferRightArm = true;
+    }
+
+    const lElbow = computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen, lowerLen);
+    const rElbow = computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen, lowerLen);
+    armSpecs = [
+      {
+        shX: shL,
+        shY: lShY,
+        elbow: lElbow,
+        hand: lHand,
+        limbW: prof.limbW,
+        handRadius: prof.limbW * 0.52,
+        darkenAmount: 0,
+        shadow: shadowAlpha,
+        rim: effectiveRim,
+        layer: "after_torso",
+        hasHold: false,
+      },
+      {
+        shX: shR,
+        shY: rShY,
+        elbow: rElbow,
+        hand: rHand,
+        limbW: prof.limbW,
+        handRadius: prof.limbW * 0.52,
+        darkenAmount: 0,
+        shadow: shadowAlpha,
+        rim: effectiveRim,
+        layer: deferRightArm ? "after_head" : "after_torso",
+        hasHold: Boolean(hold),
+      },
+    ];
+  }
+
+  const renderArm = (arm) => {
+    const curArmFill = arm.darkenAmount > 0 && armFill ? darkenHexColor(armFill, arm.darkenAmount) : armFill;
+    const curHandFill = arm.darkenAmount > 0 ? darkenHexColor(handFillBase, arm.darkenAmount) : handFillBase;
+    drawArmSleeveAndCuff(
+      ctx,
+      arm.shX,
+      arm.shY,
+      arm.elbow[0],
+      arm.elbow[1],
+      arm.hand[0],
+      arm.hand[1],
+      arm.limbW,
+      prof.torsoW,
+      shoulderY,
+      top,
+      longSleeve,
+      isBackView,
+      styleMode,
+      stroke,
+      arm.rim,
+      arm.shadow,
+      curArmFill,
+      arm.darkenAmount
+    );
+    ctx.fillStyle = curHandFill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(arm.hand[0], arm.hand[1], arm.handRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (arm.hasHold && hold) {
+      drawHandItem(ctx, hold, arm.hand[0] + 6, arm.hand[1] - 4, stroke);
+    }
+  };
+
+  // Back hair layer for front view (long / bob / side-swept ponytail)
   if (!isBackView) {
     drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke });
   }
 
-  // 3. Legs & Shoes with knee & hem cel shading
-  const legSpread = prof.torsoW * 0.28;
-  const legSwing = walkPhase * 34;
-  const legBase = isDress || bottom.style === "skirt" ? outfit.socks || skin : bottom.color || "#1e293b";
-  const legColor = isBackView && styleMode === "2d-atmos" ? "#0f172a" : legBase;
-  if (isSitting) {
-    drawLimbCel(ctx, -legSpread, hipY, -legSpread - 18, hipY + 48, prof.legW, legColor, stroke, effectiveRim, shadowAlpha);
-    drawLimbCel(ctx, -legSpread - 18, hipY + 48, -legSpread - 12, -12, prof.legW * 0.92, legColor, stroke, effectiveRim, shadowAlpha);
-    drawLimbCel(ctx, legSpread, hipY, legSpread + 18, hipY + 48, prof.legW, legColor, stroke, effectiveRim, shadowAlpha);
-    drawLimbCel(ctx, legSpread + 18, hipY + 48, legSpread + 12, -12, prof.legW * 0.92, legColor, stroke, effectiveRim, shadowAlpha);
-    // Seated knee crease shading
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    for (const kx of [-legSpread - 18, legSpread + 18]) {
-      ctx.beginPath();
-      ctx.arc(kx, hipY + 48, prof.legW * 0.36, -0.4, 0.8);
-      ctx.stroke();
-    }
-  } else {
-    drawLimbCel(ctx, -legSpread, hipY, -legSpread - legSwing, -14, prof.legW, legColor, stroke, effectiveRim, shadowAlpha);
-    drawLimbCel(ctx, legSpread, hipY, legSpread + legSwing, -14, prof.legW, legColor, stroke, effectiveRim, shadowAlpha);
-    // Standing thigh hem cast shadow & knee cel shading/crease
-    const kneeY = (hipY - 14) / 2;
-    for (const [lx, fx] of [[-legSpread, -legSpread - legSwing], [legSpread, legSpread + legSwing]]) {
-      const kx = (lx + fx) / 2;
-      ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
-      ctx.beginPath();
-      ctx.ellipse(lx, hipY + 12, prof.legW * 0.48, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.beginPath();
-      ctx.ellipse(kx + 3, kneeY + 4, prof.legW * 0.32, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(kx - 7, kneeY - 1);
-      ctx.quadraticCurveTo(kx, kneeY + 3, kx + 7, kneeY - 1);
-      ctx.stroke();
-    }
+  for (const arm of armSpecs) {
+    if (arm.layer === "before_torso") renderArm(arm);
   }
-
-  const leftFootX = isSitting ? -legSpread - 12 : -legSpread - legSwing;
-  const rightFootX = isSitting ? legSpread + 12 : legSpread + legSwing;
-  const shoeFill = isBackView && styleMode === "2d-atmos" ? "#0b0f19" : shoesColor;
-  for (const fx of [leftFootX, rightFootX]) {
-    drawShoe(ctx, fx, shoeFill, stroke, effectiveRim);
-  }
-
-  // 4. Neck + Torso + Career Outfit Details
-  ctx.save();
-  ctx.rotate(torsoLean);
 
   // Neck column with crisp chin cast shadow
   const neckFill = isBackView ? (styleMode === "2d-atmos" ? "#0b101b" : skin) : skin;
@@ -1905,20 +2802,20 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 5;
-  roundRect(ctx, -prof.torsoW / 2, shoulderY - 6, prof.torsoW, torsoH, 22);
+  traceTorsoPath(ctx, prof.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare);
   ctx.fill();
 
   // Clipped torso cel-shading (key highlight, right/bottom shadow band, chin/collar cast shadow)
   ctx.save();
-  roundRect(ctx, -prof.torsoW / 2 + 2, shoulderY - 4, prof.torsoW - 4, torsoH - 4, 20);
+  traceTorsoPath(ctx, prof.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare);
   ctx.clip();
   ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
   roundRect(ctx, -prof.torsoW / 2 + 4, shoulderY - 2, prof.torsoW * 0.26, torsoH - 12, 12);
   ctx.fill();
   ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
-  roundRect(ctx, prof.torsoW * 0.16, shoulderY - 2, prof.torsoW * 0.36, torsoH + 4, 12);
+  roundRect(ctx, prof.torsoW * 0.16, shoulderY - 2, prof.torsoW * 0.42, torsoH + 8, 12);
   ctx.fill();
-  ctx.fillRect(-prof.torsoW / 2, hipY - 12, prof.torsoW, 18);
+  ctx.fillRect(-prof.torsoW, hipY - 12, prof.torsoW * 2, 24);
 
   if (!isBackView) {
     ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
@@ -1931,7 +2828,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   // Torso outline + rim highlight
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 5;
-  roundRect(ctx, -prof.torsoW / 2, shoulderY - 6, prof.torsoW, torsoH, 22);
+  traceTorsoPath(ctx, prof.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare);
   ctx.stroke();
 
   if (effectiveRim && !isBackView) {
@@ -1945,49 +2842,60 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   if (!isBackView) {
-    drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke });
+    drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway });
   } else {
     drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, stroke, rim: effectiveRim });
   }
 
-  // Skirt / Dress hem with pleats & hem shading
+  // Skirt / Dress hem with pleats, hem shading, and stride/lean follow-through
   if (bottom.style === "skirt" || isDress) {
     const skirtFill = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (isDress ? top.color : bottom.color);
+    const skirtDrop = isSitting ? 34 : 46;
+    const skSway = clothSway;
+    const skFlare = clothFlare;
+    const skBL = -prof.torsoW * 0.68 - skFlare + skSway;
+    const skBR = prof.torsoW * 0.68 + skFlare + skSway;
+    const skYL = hipY + skirtDrop - Math.max(0, skSway) * 0.16;
+    const skYR = hipY + skirtDrop - Math.max(0, -skSway) * 0.16;
+
+    const traceSkirt = () => {
+      ctx.beginPath();
+      ctx.moveTo(-prof.torsoW * 0.48, hipY - 12);
+      ctx.lineTo(prof.torsoW * 0.48, hipY - 12);
+      ctx.quadraticCurveTo(prof.torsoW * 0.6 + skSway * 0.35, hipY + skirtDrop * 0.45, skBR, skYR);
+      ctx.quadraticCurveTo(skSway, hipY + skirtDrop + 4 + clothFlutter, skBL, skYL);
+      ctx.quadraticCurveTo(-prof.torsoW * 0.6 + skSway * 0.35, hipY + skirtDrop * 0.45, -prof.torsoW * 0.48, hipY - 12);
+      ctx.closePath();
+    };
+
     ctx.fillStyle = skirtFill;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-prof.torsoW * 0.48, hipY - 12);
-    ctx.lineTo(prof.torsoW * 0.48, hipY - 12);
-    ctx.lineTo(prof.torsoW * 0.68, hipY + 46);
-    ctx.lineTo(-prof.torsoW * 0.68, hipY + 46);
-    ctx.closePath();
+    traceSkirt();
     ctx.fill();
 
     ctx.save();
     ctx.clip();
     ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
-    ctx.fillRect(-prof.torsoW * 0.7, hipY - 12, prof.torsoW * 1.4, 12);
-    ctx.fillRect(-prof.torsoW * 0.7, hipY + 34, prof.torsoW * 1.4, 14);
-    ctx.fillRect(prof.torsoW * 0.16, hipY - 12, prof.torsoW * 0.56, 62);
+    ctx.fillRect(-prof.torsoW, hipY - 12, prof.torsoW * 2, 12);
+    ctx.fillRect(-prof.torsoW, hipY + skirtDrop - 12, prof.torsoW * 2, 22);
+    ctx.fillRect(prof.torsoW * 0.16 + skSway * 0.3, hipY - 12, prof.torsoW * 0.9, skirtDrop + 24);
     ctx.strokeStyle = "rgba(15, 23, 42, 0.24)";
     ctx.lineWidth = 2.5;
     for (const px of [-prof.torsoW * 0.24, 0, prof.torsoW * 0.24]) {
       ctx.beginPath();
       ctx.moveTo(px * 0.75, hipY - 8);
-      ctx.lineTo(px * 1.15, hipY + 44);
+      ctx.quadraticCurveTo(px * 0.95 + skSway * 0.4, hipY + skirtDrop * 0.45, px * 1.15 + skSway * 0.85, hipY + skirtDrop - 2);
       ctx.stroke();
     }
     ctx.restore();
 
-    ctx.beginPath();
-    ctx.moveTo(-prof.torsoW * 0.48, hipY - 12);
-    ctx.lineTo(prof.torsoW * 0.48, hipY - 12);
-    ctx.lineTo(prof.torsoW * 0.68, hipY + 46);
-    ctx.lineTo(-prof.torsoW * 0.68, hipY + 46);
-    ctx.closePath();
+    traceSkirt();
     ctx.stroke();
   }
+
+  // Open coat / jacket / cardigan flaps swaying over hips or skirt
+  drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, styleMode, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter });
 
   // Torso accessories: scarf, stethoscope (front-only; back-view shows clean coat back)
   if (!isBackView) {
@@ -1999,7 +2907,22 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         roundRect(ctx, -38, shoulderY - 14, 76, 24, 10);
         ctx.fill();
         ctx.stroke();
-        roundRect(ctx, 8, shoulderY + 6, 22, 54, 8);
+        const tailSway = clothSway * 0.7;
+        if (Math.abs(tailSway) < 0.1) {
+          roundRect(ctx, 8, shoulderY + 6, 22, 54, 8);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(14, shoulderY + 6);
+          ctx.lineTo(24, shoulderY + 6);
+          ctx.quadraticCurveTo(30, shoulderY + 6, 30, shoulderY + 12);
+          ctx.quadraticCurveTo(30 + tailSway * 0.4, shoulderY + 34, 30 + tailSway, shoulderY + 52);
+          ctx.quadraticCurveTo(30 + tailSway, shoulderY + 60, 22 + tailSway, shoulderY + 60);
+          ctx.lineTo(16 + tailSway, shoulderY + 60);
+          ctx.quadraticCurveTo(8 + tailSway, shoulderY + 60, 8 + tailSway, shoulderY + 52);
+          ctx.quadraticCurveTo(8 + tailSway * 0.4, shoulderY + 34, 8, shoulderY + 12);
+          ctx.quadraticCurveTo(8, shoulderY + 6, 14, shoulderY + 6);
+          ctx.closePath();
+        }
         ctx.fill();
         ctx.stroke();
       } else if (acc.type === "stethoscope") {
@@ -2017,71 +2940,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     }
   }
 
-  // 5. Arms (pose + action aware) + sleeves & cuffs
-  const shL = -prof.torsoW / 2 - 4;
-  const shR = prof.torsoW / 2 + 4;
-  const armFill = isBackView && styleMode === "2d-atmos"
-    ? "#0f172a"
-    : (longSleeve ? top.color : skin);
-  let lHand = [shL - 18, shoulderY + 95 + walkPhase * 18];
-  let rHand = [shR + 18, shoulderY + 95 - walkPhase * 18];
-
-  if (action === "hand_over") {
-    const ext = Math.min(1, p / 0.4);
-    rHand = [shR + 55 + ext * 48, shoulderY + 40 - ext * 16];
-  } else if (action === "open_door") {
-    const ext = Math.min(1, p / 0.5);
-    rHand = [shR + 48 + ext * 44, shoulderY + 22];
-  } else if (action === "hold" || (hold && !action && pose === "idle")) {
-    rHand = [shR + 46, shoulderY + 38 + Math.sin(t * 2.6 + ph) * 6];
-  } else if (action === "pick_up") {
-    const bend = Math.sin(Math.min(1, p * 1.35) * Math.PI);
-    rHand = [shR + 36, shoulderY + 55 + bend * 52];
-  } else if (action === "sit_talk") {
-    const g = Math.sin(t * 4.5 + ph) * 18;
-    lHand = [shL - 16, shoulderY + 54 - g * 0.6];
-    rHand = [shR + 28, shoulderY + 44 + g];
-  } else if (pose === "waving") {
-    const w = Math.sin(t * 7.5 + ph) * 24;
-    rHand = [shR + 48 + w, shoulderY - 54];
-  } else if (pose === "cheering") {
-    lHand = [shL - 36, shoulderY - 62];
-    rHand = [shR + 36, shoulderY - 62];
-  } else if (pose === "pointing") {
-    rHand = [shR + 88, shoulderY + 12];
-  } else if (pose === "thinking") {
-    rHand = [18, headY + headR * 0.72];
-    lHand = [shL + 10, shoulderY + 62];
-  } else if (pose === "shocked") {
-    lHand = [shL - 32, headY + 12];
-    rHand = [shR + 32, headY + 12];
-  } else if (pose === "scared" || action === "scared") {
-    const tr = Math.sin(t * 24 + ph) * 2.5;
-    lHand = [shL - 12 + tr, shoulderY + 26];
-    rHand = [shR + 12 - tr, shoulderY + 26];
-  } else if (pose === "shrug") {
-    lHand = [shL - 38, shoulderY + 36];
-    rHand = [shR + 38, shoulderY + 36];
-  }
-
-  drawLimbCel(ctx, shL, shoulderY + 10, lHand[0], lHand[1], prof.limbW, armFill, stroke, effectiveRim, shadowAlpha);
-  drawLimbCel(ctx, shR, shoulderY + 10, rHand[0], rHand[1], prof.limbW, armFill, stroke, effectiveRim, shadowAlpha);
-  drawArmSleeveAndCuff(ctx, shL, shoulderY + 10, lHand[0], lHand[1], prof.limbW, top, longSleeve, isBackView, styleMode, stroke, effectiveRim);
-  drawArmSleeveAndCuff(ctx, shR, shoulderY + 10, rHand[0], rHand[1], prof.limbW, top, longSleeve, isBackView, styleMode, stroke, effectiveRim);
-
-  // Hands
-  ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0b101b" : skin;
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 4;
-  for (const hPt of [lHand, rHand]) {
-    ctx.beginPath();
-    ctx.arc(hPt[0], hPt[1], prof.limbW * 0.52, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  if (hold) {
-    drawHandItem(ctx, hold, rHand[0] + 6, rHand[1] - 4, stroke);
+  // 3. Forward / resting arms with 2-bone elbow IK & seamless sleeves/cuffs
+  for (const arm of armSpecs) {
+    if (arm.layer === "after_torso") renderArm(arm);
   }
 
   // 6. Head + Ears + Expressive Face + Hair + Hats
@@ -2137,6 +2998,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   // Front hair bangs + strands + highlights (or back-view hair silhouettes & accessories)
   drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode });
+
+  for (const arm of armSpecs) {
+    if (arm.layer === "after_head") renderArm(arm);
+  }
 
   // Head accessories: glasses, mustache (front only), hats
   for (const acc of accessories) {

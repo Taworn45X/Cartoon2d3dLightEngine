@@ -44,7 +44,7 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "style": { "type": "string", "enum": ["short", "bob", "long", "ponytail", "bun", "spiky"] },
+              "style": { "type": "string", "enum": ["short", "bob", "long", "ponytail", "bun", "spiky", "bald", "wolf_cut", "curtain", "messy_curl", "twin_tails"] },
               "color": { "type": "string", "minLength": 1 }
             }
           },
@@ -143,7 +143,7 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "style": { "type": "string", "enum": ["short", "bob", "long", "ponytail", "bun", "spiky", "bald"] },
+                    "style": { "type": "string", "enum": ["short", "bob", "long", "ponytail", "bun", "spiky", "bald", "wolf_cut", "curtain", "messy_curl", "twin_tails"] },
                     "color": { "type": "string", "minLength": 1 }
                   }
                 },
@@ -160,6 +160,8 @@
                   }
                 },
                 "pose": { "type": "string" },
+                "expression": { "type": "string", "enum": ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"] },
+                "faceStyle": { "type": "string", "enum": ["3d", "decal"] },
                 "action": { "type": "string" },
                 "hold": { "type": "string" },
                 "object": { "type": "string" },
@@ -212,6 +214,7 @@
                   }
                 },
                 "talking": { "type": "boolean" },
+                "silhouette": { "type": "boolean" },
                 "at": { "type": "string", "enum": ["center", "left", "right", "top", "bottom"], "default": "center" },
                 "layer": { "type": "string", "enum": ["background", "midground", "foreground"] },
                 "facing": { "type": "string", "enum": ["front", "back", "left", "right", "three-quarter-left", "three-quarter-right"] },

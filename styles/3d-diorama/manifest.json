@@ -7,7 +7,10 @@
     "calm",
     "playful",
     "warm",
-    "clinical"
+    "clinical",
+    "tense",
+    "horror",
+    "urgent"
   ],
   "scenes": [
     "room",
@@ -57,6 +60,7 @@
     "helicopter-flyover",
     "city-pan-in",
     "wide-establish",
+    "close-up",
     "close-left",
     "close-right",
     "over-shoulder-left",
@@ -124,7 +128,8 @@
     "studio_soft",
     "noir_rim",
     "warm_desk",
-    "cold_corridor"
+    "cold_corridor",
+    "dim-backlit"
   ],
   "poses": [
     "idle",
@@ -132,19 +137,44 @@
     "thinking",
     "shocked",
     "walking",
+    "running",
     "sitting",
     "waving",
     "cheering",
     "sad",
     "scared",
+    "shrug",
+    "arms_crossed",
+    "facepalm",
     "hide_behind",
     "punch_flurry",
     "mor_lam_dance",
     "fon_dance"
   ],
+  "expressions": [
+    "neutral",
+    "happy",
+    "sad",
+    "angry",
+    "surprised",
+    "scared",
+    "curious",
+    "serious",
+    "smug",
+    "tired",
+    "shock",
+    "pop",
+    "whistle",
+    "side",
+    "cry",
+    "cool",
+    "sleepy"
+  ],
   "actions": [
     "walk",
     "walk_in",
+    "approach_walk",
+    "approach_run",
     "pick_up",
     "hold",
     "hand_over",
@@ -186,6 +216,10 @@
     "ghost-orbs",
     "lightning",
     "smoke-exhaust",
-    "confetti"
+    "confetti",
+    "embers",
+    "speed-lines",
+    "spotlight",
+    "vignette-pulse"
   ]
 }

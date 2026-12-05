@@ -1,0 +1,139 @@
+{
+  "meta": {
+    "title": "Showcase Hair FaceDecal Approach 3D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "dread",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "alley",
+      "mood": "dread",
+      "lighting": "dim-backlit",
+      "camera": "static",
+      "effects": [
+        "fog-heavy",
+        "rain"
+      ],
+      "t": "เงาดำวิ่งพุ่งมาจากปลายซอย",
+      "say": "เงาดำวิ่งพุ่งมาจากปลายซอย",
+      "actors": [
+        {
+          "cast": "ton",
+          "hair": {
+            "style": "wolf_cut",
+            "color": "#1c1917"
+          },
+          "action": "approach_run",
+          "silhouette": true,
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "lighting": "warm_desk",
+      "camera": "close-up",
+      "effects": [
+        "warm-dust"
+      ],
+      "t": "หน้า Decal สไตล์ Roblox Short",
+      "say": "หน้าดีแคลสไตล์โรบล็อกซ์ชอร์ต",
+      "actors": [
+        {
+          "cast": "ton",
+          "hair": {
+            "style": "curtain",
+            "color": "#5b3a24"
+          },
+          "faceStyle": "decal",
+          "expression": "smug",
+          "pose": "arms_crossed",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "park",
+      "mood": "playful",
+      "lighting": "sunset",
+      "camera": "close-up",
+      "effects": [
+        "sparkles"
+      ],
+      "t": "ทรงทวินเทลกับหน้าตกใจ",
+      "say": "ทรงทวินเทลกับหน้าตกใจ",
+      "actors": [
+        {
+          "cast": "ton",
+          "hair": {
+            "style": "twin_tails",
+            "color": "#db2777"
+          },
+          "faceStyle": "decal",
+          "expression": "shock",
+          "pose": "shrug",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "s4",
+      "scene": "room",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "close-up",
+      "effects": [],
+      "t": "ทรงหยักศกกับหน้าสามมิติ",
+      "say": "ทรงหยักศกกับหน้าสามมิติ",
+      "actors": [
+        {
+          "cast": "ton",
+          "hair": {
+            "style": "messy_curl",
+            "color": "#78350f"
+          },
+          "expression": "happy",
+          "pose": "waving",
+          "at": "center"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_alley": "1.0.0#1ce86be99b00ee5a",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1",
+      "scene_park": "1.0.0#1a0edd58ebc031f2",
+      "scene_room": "1.0.0#eccfebb58e3c3d5b"
+    }
+  }
+}

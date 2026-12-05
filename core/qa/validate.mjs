@@ -381,6 +381,12 @@ export function validateStoryboard(input, options = {}) {
             if (actor.pose !== undefined && manifest && Array.isArray(manifest.poses) && !manifest.poses.includes(actor.pose)) {
               errors.push(`${ap}.pose: "${actor.pose}" is not valid.${closestMatch(actor.pose, manifest.poses)} Allowed: ${manifest.poses.join(", ")}`);
             }
+            if (actor.expression !== undefined) {
+              const VALID_EXPRESSIONS = manifest?.expressions || ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"];
+              if (!VALID_EXPRESSIONS.includes(actor.expression)) {
+                errors.push(`${ap}.expression: "${actor.expression}" is not valid.${closestMatch(actor.expression, VALID_EXPRESSIONS)} Allowed: ${VALID_EXPRESSIONS.join(", ")}`);
+              }
+            }
             if (actor.action !== undefined && manifest && Array.isArray(manifest.actions) && !manifest.actions.includes(actor.action)) {
               errors.push(`${ap}.action: "${actor.action}" is not valid.${closestMatch(actor.action, manifest.actions)} Allowed: ${manifest.actions.join(", ")}`);
             }

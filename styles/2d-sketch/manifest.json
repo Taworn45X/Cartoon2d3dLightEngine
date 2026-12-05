@@ -141,7 +141,8 @@
     "warm_desk",
     "cold_corridor",
     "emergency-red",
-    "streetlight"
+    "streetlight",
+    "dim-backlit"
   ],
   "poses": [
     "idle",
@@ -150,18 +151,35 @@
     "shocked",
     "shrug",
     "walking",
+    "running",
     "sitting",
     "waving",
     "cheering",
     "sad",
     "scared",
+    "arms_crossed",
+    "facepalm",
     "punch_flurry",
     "mor_lam_dance",
     "fon_dance"
   ],
+  "expressions": [
+    "neutral",
+    "happy",
+    "sad",
+    "angry",
+    "surprised",
+    "scared",
+    "curious",
+    "serious",
+    "smug",
+    "tired"
+  ],
   "actions": [
     "walk",
     "walk_in",
+    "approach_walk",
+    "approach_run",
     "pick_up",
     "hold",
     "hand_over",
@@ -203,6 +221,10 @@
     "ghost-orbs",
     "lightning",
     "smoke-exhaust",
-    "confetti"
+    "confetti",
+    "embers",
+    "speed-lines",
+    "spotlight",
+    "vignette-pulse"
   ]
 }

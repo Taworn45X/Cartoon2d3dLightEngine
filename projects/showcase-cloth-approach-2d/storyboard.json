@@ -1,0 +1,99 @@
+{
+  "meta": {
+    "title": "Showcase Cloth Approach 2D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-atmos",
+  "mood": "dread",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "alley",
+      "mood": "dread",
+      "lighting": "dim-backlit",
+      "camera": "static",
+      "effects": [
+        "fog-heavy",
+        "rain"
+      ],
+      "t": "เงาดำวิ่งมาจากไกลๆ",
+      "say": "เงาดำวิ่งมาจากไกลๆ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "approach_run",
+          "silhouette": true,
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "cafe_shop",
+      "mood": "warm",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "effects": [
+        "warm-dust"
+      ],
+      "t": "แขนเสื้อขยับเชื่อมไหล่",
+      "say": "แขนเสื้อขยับเชื่อมไหล่",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "waving",
+          "expression": "happy",
+          "at": "center"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "street",
+      "mood": "tense",
+      "lighting": "streetlight",
+      "camera": "static",
+      "effects": [],
+      "t": "ท่าวิ่งเข่าพับ",
+      "say": "ท่าวิ่งเข่าพับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "running",
+          "expression": "scared",
+          "at": "center"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_alley": "1.0.0#1ce86be99b00ee5a",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1",
+      "scene_street": "1.0.0#6c66f6cbdcd8621b"
+    }
+  }
+}

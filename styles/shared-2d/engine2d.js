@@ -309,17 +309,35 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
         : { look: null };
       const placement = resolveCanvasCoords(actor, idx, actorSpecs.length, true);
       const actorId = actor.id || actor._id || actor.cast || `actor-${idx}`;
+
+      let drawY = placement.y;
+      let drawScale = placement.scale;
+      let drawPose = actor.pose || shot.pose || "idle";
+
+      if (actor.action === "approach_walk" || actor.action === "approach_run") {
+        const start = Number(actor.actionStart ?? 0);
+        const end = Math.max(start + 0.001, Number(actor.actionEnd ?? 1));
+        const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
+        const ease = u * u * (3 - 2 * u);
+        drawScale = 0.24 + (placement.scale - 0.24) * ease;
+        drawY = placement.y - 190 * (1 - ease);
+        if (progress >= start && progress < end) {
+          drawPose = actor.action === "approach_run" ? "running" : "walking";
+        }
+      }
+
       drawList.push({
         kind: "actor",
         id: actorId,
         layerRank: placement.layerRank,
-        y: placement.y,
+        y: drawY,
         draw: () =>
           drawCharacter2D(ctx, lookRes.look, {
             x: placement.x,
-            y: placement.y,
-            scale: placement.scale,
-            pose: actor.pose || shot.pose || "idle",
+            y: drawY,
+            scale: drawScale,
+            pose: drawPose,
+            expression: actor.expression || null,
             action: actor.action || null,
             hold: actor.hold || null,
             lookAt: actor.lookAt || null,
