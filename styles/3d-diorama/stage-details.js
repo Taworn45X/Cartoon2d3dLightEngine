@@ -6,6 +6,10 @@
  * Safely degrades to solid colors in headless Node tests where `document` is undefined.
  */
 
+import { decorateHomeStages3D } from "./stage-details-home.js";
+import { decoratePublicStages3D } from "./stage-details-public.js";
+import { decorateOutdoorStages3D } from "./stage-details-outdoor.js";
+
 const signTexCache = new Map();
 
 function makeSignTexture(THREE, key, w, h, drawFn) {
@@ -258,5 +262,10 @@ export function decorateStage3D(THREE, stageGroup, name) {
     }
     addPottedPlant(THREE, stageGroup, 2.2, 0, -1.8, 1.8);
     stageGroup.add(shop, awning, shopWin);
+  } else {
+    const helpers = { makeSignTexture, addPottedPlant, addWindowWithCurtains, addBookshelf };
+    if (decorateHomeStages3D(THREE, stageGroup, name, helpers)) return;
+    if (decoratePublicStages3D(THREE, stageGroup, name, helpers)) return;
+    decorateOutdoorStages3D(THREE, stageGroup, name, helpers);
   }
 }

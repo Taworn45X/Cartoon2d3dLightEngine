@@ -20,6 +20,7 @@ test("walk -> pick_up -> hand_over transfers item from table to actor A to actor
       {
         id: "mint",
         cast: "mint",
+        holdHand: "left",
         sequence: [
           { action: "walk", from: [-1.1, 0.9], to: [-0.25, 0.55], start: 0.0, end: 0.28 },
           { action: "pick_up", object: "gift1", start: 0.28, end: 0.52, transferAt: 0.42 },
@@ -47,9 +48,11 @@ test("walk -> pick_up -> hand_over transfers item from table to actor A to actor
 
   const at05 = evaluateShotInteractions(shot, propPlacements, actorBase, 0.5);
   assert.equal(at05.itemStates.get("gift1").owner, "mint");
+  assert.equal(at05.itemStates.get("gift1").attachedHand, "left");
 
   const at09 = evaluateShotInteractions(shot, propPlacements, actorBase, 0.9);
   assert.equal(at09.itemStates.get("gift1").owner, "ton");
+  assert.equal(at09.itemStates.get("gift1").attachedHand, "right");
   assert.ok(Math.abs(at09.actorStates.get("mint").x - 0.15) < 0.001);
 
   // Determinism check: seek backward from 0.9 -> 0.1 must reproduce exact same result

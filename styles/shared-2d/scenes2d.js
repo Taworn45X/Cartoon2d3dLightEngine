@@ -5,6 +5,8 @@
  * bottom subtitle safe lane (y >= 1340).
  */
 
+import { drawExtraScene2D } from "./scenes2d-extra.js";
+
 export const CANVAS_W = 1080;
 export const CANVAS_H = 1920;
 export const FLOOR_Y = 1330;
@@ -332,6 +334,7 @@ function drawWelcomeSign(ctx, title, subtitle, stroke, dark) {
  * Draw full 1080x1920 2D scene background for any of the 37+ supported scenes.
  */
 export function drawScene2D(ctx, sceneName = "room", opts = {}) {
+  if (drawExtraScene2D(ctx, sceneName, opts)) return;
   const { styleMode = "2d-sketch", mood = "calm", t = 0, seed = 1, doorOpen = 0 } = opts;
   const pal = getPalette(mood, styleMode);
   const dark = styleMode === "2d-atmos" || ["dread", "horror", "hollow", "cold", "neon", "ominous"].includes(mood);

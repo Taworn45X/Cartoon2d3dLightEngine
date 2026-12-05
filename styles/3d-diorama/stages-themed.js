@@ -8,11 +8,11 @@ export const THEMED_STAGE_CONFIGS = Object.freeze({
   // Horror & Enclosed Tension
   haunted_corridor: { fov: 44, basePos: [0, 1.58, 6.8], baseTarget: [0, 0.72, -2.5], subjectOrigin: [0, 0, 0], grounded: true, outdoor: false },
   elevator_interior: { fov: 46, basePos: [0, 1.55, 4.7], baseTarget: [0, 0.75, -0.5], subjectOrigin: [0, 0, 0], grounded: true, outdoor: false },
-  haunted_house_isaan: { fov: 44, basePos: [0, 1.72, 7.6], baseTarget: [0, 0.85, -1.5], subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
+  haunted_house_isaan: { fov: 44, basePos: [0, 1.72, 7.6], baseTarget: [0, 0.85, -1.5], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
 
   // Isaan / Rural Thailand
-  isaan_rice_field: { fov: 45, basePos: [0, 1.82, 7.8], baseTarget: [0, 0.75, -1.8], subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
-  isaan_road: { fov: 45, basePos: [0, 1.8, 7.8], baseTarget: [0, 0.78, -2.5], subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
+  isaan_rice_field: { fov: 45, basePos: [0, 1.82, 7.8], baseTarget: [0, 0.75, -1.8], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
+  isaan_road: { fov: 45, basePos: [0, 1.8, 7.8], baseTarget: [0, 0.78, -2.5], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
   isaan_welcome_sign: { fov: 46, basePos: [0, 1.95, 8.6], baseTarget: [0, 1.35, -3.0], subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
 
   // Modern City & Aerial Flyover

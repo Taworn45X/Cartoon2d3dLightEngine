@@ -146,6 +146,7 @@ export const STAGE_CONFIGS = Object.freeze({
     outdoor: false,
   },
   corridor: {
+    widePullback: 5.6,
     fov: 40,
     basePos: [0, 1.55, 6.9],
     baseTarget: [0, 0.52, -0.6],
@@ -226,6 +227,7 @@ export const STAGE_CONFIGS = Object.freeze({
     outdoor: false,
   },
   rooftop: {
+    widePullback: 5.6,
     fov: 40,
     basePos: [0, 1.68, 7.4],
     baseTarget: [0, 0.5, -0.2],
@@ -234,6 +236,7 @@ export const STAGE_CONFIGS = Object.freeze({
     outdoor: true,
   },
   town_square: {
+    widePullback: 5.6,
     fov: 40,
     basePos: [0, 1.72, 7.7],
     baseTarget: [0, 0.5, -0.2],
@@ -432,22 +435,23 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     wainscot.position.set(0, 1.35, -4.27);
     stageGroup.add(floor, backWall, leftWall, rightWall, baseboard, wainscot);
   } else if (name === "corridor") {
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.4, 24), floorMat);
+    floorMat.userData.surfaceKind = "tile";
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.4, 36), floorMat);
     floor.position.set(0, -0.2, -4);
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 24), wallMat);
-    leftWall.position.set(-2.8, 3.3, -4);
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 24), wallMat);
-    rightWall.position.set(2.8, 3.3, -4);
-    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.3, 24), wallMat);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 36), wallMat);
+    leftWall.position.set(-3.6, 3.3, -4);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 36), wallMat);
+    rightWall.position.set(3.6, 3.3, -4);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.3, 36), wallMat);
     ceiling.position.set(0, 6.4, -4);
     stageGroup.add(floor, leftWall, rightWall, ceiling);
 
-    for (let z = 2; z >= -12; z -= 3.2) {
+    for (let z = 2; z >= -21; z -= 3.2) {
       const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 6.4, 0.32), trimMat);
-      ribL.position.set(-2.5, 3.1, z);
+      ribL.position.set(-3.3, 3.1, z);
       const ribR = ribL.clone();
-      ribR.position.x = 2.5;
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 0.32), trimMat);
+      ribR.position.x = 3.3;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.24, 0.32), trimMat);
       beam.position.set(0, 6.15, z);
       stageGroup.add(ribL, ribR, beam);
     }
@@ -690,11 +694,12 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     stageGroup.add(floor, backWall, backsplash, kCounter, kTop, upperCab, fridge, leftWall, rightWall);
   } else if (name === "rooftop") {
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.86 });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(12, 0.5, 10), concreteMat);
-    deck.position.set(0, -0.25, 0);
-    const parapetBack = new THREE.Mesh(new THREE.BoxGeometry(12, 0.88, 0.35), trimMat);
+    concreteMat.userData.surfaceKind = "plaster";
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(19, 0.5, 21), concreteMat);
+    deck.position.set(0, -0.25, 5.8);
+    const parapetBack = new THREE.Mesh(new THREE.BoxGeometry(19, 0.88, 0.35), trimMat);
     parapetBack.position.set(0, 0.44, -4.4);
-    const coping = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.1, 0.45), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 }));
+    const coping = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.1, 0.45), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 }));
     coping.position.set(0, 0.92, -4.4);
     const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.95, 1.0), trimMat);
     hvac.position.set(-3.2, 0.48, -3.1);
@@ -702,10 +707,12 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
   } else if (name === "town_square") {
     const plazaMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 });
     const tileMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78 });
-    const floor = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.4, 40), plazaMat);
+    plazaMat.userData.surfaceKind = "tile";
+    tileMat.userData.surfaceKind = "tile";
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 0.4, 40), plazaMat);
     floor.position.set(0, -0.2, 0);
-    const centerRing = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.1, 36), tileMat);
-    centerRing.position.set(0, 0.05, 0.2);
+    const centerRing = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.012, 36), tileMat);
+    centerRing.position.set(0, -0.003, 0.2);
     stageGroup.add(floor, centerRing);
   } else if (buildExtraStageGeometry(THREE, stageGroup, name)) {
     // Geometry populated by stages-extra.js
@@ -1108,7 +1115,7 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
       // Wide establishing shot showing lived-in place + furniture + full cast
       x = bx + (ease - 0.5) * 0.45;
       y = by + 0.42;
-      z = bz + 1.95 - ease * 0.35;
+      z = bz + (railConfig.widePullback ?? 1.95) - ease * 0.35;
       return {
         position: [x, y, z],
         target: [tx, ty + 0.25, tz - 0.8],

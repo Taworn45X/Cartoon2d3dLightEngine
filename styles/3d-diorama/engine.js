@@ -17,7 +17,7 @@ import {
 import { buildPresetProp, animateCharacterPose } from "./props3d.js";
 import { buildCharacter3D, buildHandProp, characterCacheStats } from "./character3d.js";
 import { enhanceGroupMaterials } from "./textures3d.js";
-import { evaluateShotInteractions, buildShotEndSnapshot, resolveShotInputs } from "./interactions.js";
+import { evaluateShotInteractions, buildShotEndSnapshot, getActorHoldHand, resolveShotInputs } from "./interactions.js";
 import {
   indexCatalog,
   resolveCharacterLook,
@@ -239,7 +239,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       pose: actor.pose || shot?.pose || "idle",
       action: actor.action || null,
       hold: actor.hold || null,
-      holdHand: actor.holdHand || (placement.x > 0.55 ? "left" : "right"),
+      holdHand: getActorHoldHand(actor, placement.x),
       indicator: actor.indicator || null,
       lookAt: actor.lookAt || null,
       enterFrom: actor.enterFrom || null,
@@ -528,7 +528,8 @@ export function seek(t, shot, ctx = {}) {
         if (!itemObj) continue;
         if (itState.owner && item.actorObjects.has(itState.owner)) {
           const ownerObj = item.actorObjects.get(itState.owner);
-          const socket = ownerObj.userData?.rig?.rightHandSocket;
+          const rig = ownerObj.userData?.rig;
+          const socket = itState.attachedHand === "left" ? rig?.leftHandSocket : rig?.rightHandSocket;
           if (socket) {
             if (itemObj.parent !== socket) socket.add(itemObj);
             itemObj.position.set(0, 0, 0);

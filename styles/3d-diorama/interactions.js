@@ -45,6 +45,10 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, v));
 }
 
+export function getActorHoldHand(actor, x) {
+  return actor?.holdHand || (actor?.hold && x > 0.55 ? "left" : "right");
+}
+
 function smoothstep(v) {
   const c = clamp01(v);
   return c * c * (3 - 2 * c);
@@ -500,7 +504,6 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         owner: prevIt.owner,
         restPos: [...prevIt.restPos],
         worldPos: [...prevIt.restPos],
-        attachedHand: prevIt.owner ? "right" : null,
         scale: prevIt.scale,
       });
     }
@@ -527,7 +530,6 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       owner: item.owner || null,
       restPos: [x, y, z],
       worldPos: [x, y, z],
-      attachedHand: item.owner ? "right" : null,
       scale: Number(item.scale ?? 1.15),
     });
   }
@@ -630,7 +632,6 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         }
       }
       it.owner = ev.actorId;
-      it.attachedHand = "right";
     } else if (ev.kind === "hand_over") {
       if (it.owner !== ev.actorId) {
         preconditionErrors.push({
@@ -672,7 +673,6 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         }
       }
       it.owner = ev.targetId;
-      it.attachedHand = "right";
     } else if (ev.kind === "put_down") {
       if (it.owner !== ev.actorId) {
         preconditionErrors.push({
@@ -712,7 +712,6 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         }
       }
       it.owner = null;
-      it.attachedHand = null;
       it.restPos = targetPos;
       it.worldPos = [...targetPos];
     }
@@ -770,6 +769,10 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
     }
   }
 
+  for (const item of itemStates.values()) {
+    const base = actorBasePlacements.get(item.owner);
+    item.attachedHand = item.owner ? getActorHoldHand(base?.actor, base?.x) : null;
+  }
   return { actorStates, doorAngles, itemStates, preconditionErrors };
 }
 
