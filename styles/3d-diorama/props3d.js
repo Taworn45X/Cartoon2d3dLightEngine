@@ -1081,53 +1081,95 @@ function buildDekWaenMoto(THREE, opts = {}) {
 }
 
 function buildCivicCar(THREE, opts = {}) {
-  // Lowered sporty Honda Civic Type-R style sedan with big GT rear spoiler
+  // Sculpted sporty Honda Civic Type-R style fastback sedan (sloped hood/windshield, grille, mirrors, rims)
   const g = new THREE.Group();
-  const bodyMat = stdMat(THREE, { color: opts.color ?? 0xdc2626, roughness: 0.24, metalness: 0.48 });
-  const carbonMat = stdMat(THREE, { color: 0x111827, roughness: 0.45, metalness: 0.35 });
+  const bodyMat = stdMat(THREE, { color: opts.color ?? 0xdc2626, roughness: 0.22, metalness: 0.48 });
+  const darkTrimMat = stdMat(THREE, { color: 0x111827, roughness: 0.42, metalness: 0.35 });
+  const grilleMat = stdMat(THREE, { color: 0x1e293b, roughness: 0.55, metalness: 0.25 });
+  const chromeMat = stdMat(THREE, { color: 0xe2e8f0, roughness: 0.18, metalness: 0.88 });
+  const plateMat = stdMat(THREE, { color: 0xf8fafc, roughness: 0.55 });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
-    roughness: 0.12,
+    roughness: 0.1,
     metalness: 0.65,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.34,
     depthWrite: false,
   });
-  const rimRed = stdMat(THREE, { color: 0xef4444, roughness: 0.3, metalness: 0.65 });
-  const ledHead = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 1.6 });
+  const rimRed = stdMat(THREE, { color: 0xef4444, roughness: 0.28, metalness: 0.65 });
+  const ledHead = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 1.5 });
   const ledTail = new THREE.MeshStandardMaterial({ color: 0xff2e2e, emissive: 0xef4444, emissiveIntensity: 1.6 });
 
-  // Sleek lowered body + carbon front lip & side skirts
-  addBox(THREE, g, 1.56, 0.46, 3.35, bodyMat, 0, 0.44, 0);
-  addBox(THREE, g, 1.62, 0.12, 3.45, carbonMat, 0, 0.22, 0);
-  // Tinted translucent sporty fastback cabin + pillars + steering wheel (driver visible inside)
-  addBox(THREE, g, 1.38, 0.54, 1.68, glassMat, 0, 0.94, -0.1);
-  addBox(THREE, g, 1.32, 0.07, 1.32, bodyMat, 0, 1.24, -0.14);
-  for (const [px, pz] of [[-0.64, 0.56], [0.64, 0.56], [-0.64, -0.78], [0.64, -0.78]]) {
-    addBox(THREE, g, 0.07, 0.56, 0.08, carbonMat, px, 0.95, pz);
+  // Sculpted lower chassis + carbon front splitter, side skirts & rear diffuser
+  addBox(THREE, g, 1.62, 0.4, 3.32, bodyMat, 0, 0.42, 0);
+  addBox(THREE, g, 1.66, 0.11, 3.46, darkTrimMat, 0, 0.21, 0);
+  // Sloped aerodynamic hood & nose bumper (breaks boxiness!)
+  addBox(THREE, g, 1.54, 0.14, 1.15, bodyMat, 0, 0.62, 1.06, 0.09, 0, 0);
+  addBox(THREE, g, 1.58, 0.28, 0.26, bodyMat, 0, 0.38, 1.64, -0.14, 0, 0);
+  // Recessed honeycomb front grille + chrome badge + front license plate
+  addBox(THREE, g, 1.04, 0.16, 0.08, grilleMat, 0, 0.48, 1.72);
+  addBox(THREE, g, 0.92, 0.13, 0.08, darkTrimMat, 0, 0.28, 1.74);
+  addBox(THREE, g, 0.14, 0.11, 0.09, chromeMat, 0, 0.49, 1.74);
+  addBox(THREE, g, 0.42, 0.13, 0.04, plateMat, 0, 0.28, 1.78);
+
+  // Rear decklid + sculpted rear bumper + twin chrome exhaust tips
+  addBox(THREE, g, 1.54, 0.16, 0.72, bodyMat, 0, 0.64, -1.26, -0.06, 0, 0);
+  for (const ex of [-0.28, 0.28]) {
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 10), chromeMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(ex, 0.22, -1.74);
+    g.add(tip);
   }
-  const wheelSteering = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 8, 16), carbonMat);
-  wheelSteering.position.set(-0.28, 0.78, 0.42);
+
+  // Sloped windshield, fastback rear glass, sleek roof & angled A/C-pillars (driver clearly visible)
+  addBox(THREE, g, 1.34, 0.07, 1.18, bodyMat, 0, 1.24, -0.16);
+  // Sloped front windshield glass + angled A-pillars
+  addBox(THREE, g, 1.32, 0.05, 0.78, glassMat, 0, 0.95, 0.58, 0.78, 0, 0);
+  for (const px of [-0.66, 0.66]) {
+    addBox(THREE, g, 0.07, 0.76, 0.08, darkTrimMat, px, 0.95, 0.58, -0.58, 0, 0);
+    // Angled rear C-pillars
+    addBox(THREE, g, 0.08, 0.78, 0.09, bodyMat, px, 0.95, -0.92, 0.62, 0, 0);
+    // Side window glass + side mirrors + door handles
+    addBox(THREE, g, 0.04, 0.48, 1.18, glassMat, px, 0.95, -0.16);
+    addBox(THREE, g, 0.22, 0.11, 0.14, bodyMat, px + Math.sign(px) * 0.14, 0.76, 0.52);
+    addBox(THREE, g, 0.04, 0.05, 0.18, darkTrimMat, px + Math.sign(px) * 0.16, 0.54, 0.08);
+  }
+  // Sloped rear fastback window
+  addBox(THREE, g, 1.32, 0.05, 0.78, glassMat, 0, 0.95, -0.92, -0.82, 0, 0);
+
+  // Dashboard + steering wheel inside cabin
+  addBox(THREE, g, 1.34, 0.2, 0.36, darkTrimMat, 0, 0.72, 0.54);
+  const wheelSteering = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 8, 16), darkTrimMat);
+  wheelSteering.position.set(-0.28, 0.8, 0.38);
   wheelSteering.rotation.x = 0.45;
   g.add(wheelSteering);
-  // Iconic big Type-R GT Wing rear spoiler!
-  addBox(THREE, g, 0.08, 0.36, 0.18, carbonMat, -0.58, 0.84, -1.48);
-  addBox(THREE, g, 0.08, 0.36, 0.18, carbonMat, 0.58, 0.84, -1.48);
-  addBox(THREE, g, 1.64, 0.08, 0.32, bodyMat, 0, 1.04, -1.52, 0.12, 0, 0);
-  // Aggressive LED headlights & full-width rear taillight bar
-  addBox(THREE, g, 0.36, 0.1, 0.06, ledHead, -0.52, 0.52, 1.69);
-  addBox(THREE, g, 0.36, 0.1, 0.06, ledHead, 0.52, 0.52, 1.69);
-  addBox(THREE, g, 1.44, 0.11, 0.06, ledTail, 0, 0.55, -1.69);
-  // 4 deep-dish black wheels with red racing calipers/rims
+
+  // Iconic Type-R GT Wing rear spoiler with endplates
+  addBox(THREE, g, 0.07, 0.34, 0.18, darkTrimMat, -0.56, 0.86, -1.48);
+  addBox(THREE, g, 0.07, 0.34, 0.18, darkTrimMat, 0.56, 0.86, -1.48);
+  addBox(THREE, g, 1.64, 0.07, 0.3, bodyMat, 0, 1.04, -1.52, 0.1, 0, 0);
+  addBox(THREE, g, 0.04, 0.22, 0.36, darkTrimMat, -0.82, 1.04, -1.52);
+  addBox(THREE, g, 0.04, 0.22, 0.36, darkTrimMat, 0.82, 1.04, -1.52);
+
+  // Sleek angled LED headlights & full-width rear taillight bar
+  addBox(THREE, g, 0.38, 0.1, 0.08, ledHead, -0.56, 0.53, 1.69, 0, -0.18, 0);
+  addBox(THREE, g, 0.38, 0.1, 0.08, ledHead, 0.56, 0.53, 1.69, 0, 0.18, 0);
+  addBox(THREE, g, 1.46, 0.11, 0.07, ledTail, 0, 0.58, -1.67);
+
+  // 4 deep-dish black tires with metallic alloy rims & red racing ring
   const wheels = [];
-  for (const [wx, wz] of [[-0.8, 1.05], [0.8, 1.05], [-0.8, -1.05], [0.8, -1.05]]) {
+  for (const [wx, wz] of [[-0.82, 1.06], [0.82, 1.06], [-0.82, -1.06], [0.82, -1.06]]) {
+    // Fender arch flare above each wheel
+    addBox(THREE, g, 0.14, 0.18, 0.72, bodyMat, wx * 0.96, 0.56, wz);
     const wheelGroup = new THREE.Group();
     wheelGroup.position.set(wx, 0.32, wz);
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 14), carbonMat);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 16), darkTrimMat);
     tire.rotation.z = Math.PI / 2;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.26, 12), rimRed);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.26, 12), chromeMat);
     rim.rotation.z = Math.PI / 2;
-    wheelGroup.add(tire, rim);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.28, 10), rimRed);
+    hub.rotation.z = Math.PI / 2;
+    wheelGroup.add(tire, rim, hub);
     g.add(wheelGroup);
     wheels.push(wheelGroup);
   }

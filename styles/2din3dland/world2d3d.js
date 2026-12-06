@@ -18,6 +18,16 @@
 
 import { inferGroundKind, getWideGroundTexture, applyToonInkOutlines } from "./paint2d3d.js";
 
+export const CHAR_SCALE_REF = Object.freeze({
+  heightM: 1.65,        // Visual height of our 2D billboard cartoon character
+  shoulderWidthM: 0.72, // Stylized cartoon head/shoulder width
+  doorMinH: 2.18,       // Comfortable door height (~1.32x character height)
+  doorMinW: 1.12,       // Comfortable door width (~1.55x character width)
+  stiltClearanceM: 2.25,// Walkable under-house stilt headroom (ใต้ถุนสูง)
+  tableH: 0.86,
+  chairSeatH: 0.54,
+});
+
 export const WORLD_ZONES = Object.freeze({
   coreWidthM: 20,
   coreLengthM: 60,
@@ -687,13 +697,13 @@ export function buildRuralHouse(THREE, matCache, variant, scale = 1, heightStret
   };
 
   const addMiniJar = (jx, jz, s = 1) => {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * s, 0.16 * s, 0.56 * s, 9), jarMat);
-    body.position.set(jx, 0.28 * s, jz);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.23 * s, 0.22 * s, 0.12 * s, 9), jarBandMat);
-    band.position.set(jx, 0.32 * s, jz);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * s, 0.22 * s, 0.82 * s, 10), jarMat);
+    body.position.set(jx, 0.41 * s, jz);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33 * s, 0.31 * s, 0.16 * s, 10), jarBandMat);
+    band.position.set(jx, 0.48 * s, jz);
     band.userData.noInk = true;
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.18 * s, 0.04 * s, 8), woodTrim);
-    lid.position.set(jx, 0.58 * s, jz);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * s, 0.24 * s, 0.05 * s, 9), woodTrim);
+    lid.position.set(jx, 0.84 * s, jz);
     g.add(body, band, lid);
   };
 
@@ -795,83 +805,83 @@ export function buildRuralHouse(THREE, matCache, variant, scale = 1, heightStret
 
     addPitchedGableRoof(4.35, 3.3, upperY + 2.17, -0.05, 1.15, 0.54, 0.58);
   } else {
-    // Variant A: Classic Isaan Elevated Wooden Stilt House (บ้านไม้ยกใต้ถุนสูง)
-    const deckY = 1.78;
-    for (const sx of [-1.95, 0, 1.95]) {
-      for (const sz of [-1.3, 1.3]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, deckY, 7), woodDark);
+    // Variant A: Classic Isaan Elevated Wooden Stilt House calibrated to CHAR_SCALE_REF (walkable 2.25m stilt clearance!)
+    const deckY = CHAR_SCALE_REF.stiltClearanceM;
+    for (const sx of [-2.25, 0, 2.25]) {
+      for (const sz of [-1.5, 1.5]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, deckY, 7), woodDark);
         post.position.set(sx, deckY * 0.5, sz);
         g.add(post);
-        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.12, 7), footMat);
-        pad.position.set(sx, 0.06, sz);
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.14, 7), footMat);
+        pad.position.set(sx, 0.07, sz);
         g.add(pad);
       }
     }
-    addBox(4.1, 0.1, 0.1, woodDark, 0, 0.95, -1.3);
-    addBox(4.1, 0.1, 0.1, woodDark, 0, 0.95, 1.3);
+    addBox(4.7, 0.11, 0.11, woodDark, 0, 1.15, -1.5);
+    addBox(4.7, 0.11, 0.11, woodDark, 0, 1.15, 1.5);
 
-    // Lived-in under-house space (ใต้ถุน): bamboo bench (แคร่ไม้ไผ่), dragon jars (โอ่งมังกร), warm hanging bulb
-    addBox(1.55, 0.07, 0.85, bambooMat, -0.95, 0.44, 0.35);
-    for (const lx of [-1.62, -0.28]) {
-      for (const lz of [0.02, 0.68]) {
-        addBox(0.06, 0.44, 0.06, woodDark, lx, 0.22, lz);
+    // Lived-in under-house space (ใต้ถุน): bamboo bench (แคร่ไม้ไผ่ 0.54m seat height) + waist-high dragon jars
+    addBox(1.85, 0.08, 0.95, bambooMat, -1.1, CHAR_SCALE_REF.chairSeatH, 0.45);
+    for (const lx of [-1.9, -0.3]) {
+      for (const lz of [0.06, 0.84]) {
+        addBox(0.07, CHAR_SCALE_REF.chairSeatH, 0.07, woodDark, lx, CHAR_SCALE_REF.chairSeatH * 0.5, lz);
       }
     }
-    addMiniJar(1.65, 1.05, 1.08);
-    addMiniJar(2.12, 0.62, 0.88);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 6), bulbMat);
-    bulb.position.set(-0.35, deckY - 0.16, 0.45);
+    addMiniJar(1.85, 1.18, 1.05);
+    addMiniJar(2.45, 0.72, 0.9);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 6), bulbMat);
+    bulb.position.set(-0.35, deckY - 0.18, 0.45);
     bulb.userData.noInk = true;
     g.add(bulb);
 
     // Raised timber deck + front veranda (ชานบ้าน) + balustrade posts & handrail
-    addBox(4.65, 0.16, 3.4, woodDark, 0, deckY, 0);
-    addBox(4.55, 0.07, 0.08, woodMain, 0, deckY + 0.7, 1.62);
-    for (let rx = -2.1; rx <= 2.11; rx += 0.6) {
-      if (Math.abs(rx - 0.85) < 0.48) continue;
-      addBox(0.06, 0.66, 0.06, woodDark, rx, deckY + 0.35, 1.62);
+    addBox(5.3, 0.18, 3.85, woodDark, 0, deckY, 0);
+    addBox(5.2, 0.08, 0.09, woodMain, 0, deckY + 0.85, 1.84);
+    for (let rx = -2.4; rx <= 2.41; rx += 0.6) {
+      if (Math.abs(rx - 0.95) < 0.62) continue;
+      addBox(0.07, 0.82, 0.07, woodDark, rx, deckY + 0.42, 1.84);
     }
 
-    // Main timber house cabin + corner posts + horizontal trim + windows
-    const cabinW = 4.2;
-    const cabinH = 2.12;
-    const cabinD = 2.4;
-    const cabinZ = -0.3;
-    addBox(cabinW, cabinH, cabinD, woodMain, 0, deckY + 0.08 + cabinH * 0.5, cabinZ);
-    addBox(cabinW + 0.1, 0.08, cabinD + 0.08, woodDark, 0, deckY + 0.08 + cabinH, cabinZ);
+    // Main timber house cabin calibrated for 2.18m door & comfortable headroom
+    const cabinW = 4.8;
+    const cabinH = 2.55;
+    const cabinD = 2.7;
+    const cabinZ = -0.35;
+    addBox(cabinW, cabinH, cabinD, woodMain, 0, deckY + 0.09 + cabinH * 0.5, cabinZ);
+    addBox(cabinW + 0.12, 0.09, cabinD + 0.1, woodDark, 0, deckY + 0.09 + cabinH, cabinZ);
     for (const cx of [-cabinW * 0.5, cabinW * 0.5]) {
       for (const cz of [cabinZ - cabinD * 0.5, cabinZ + cabinD * 0.5]) {
-        addBox(0.11, cabinH + 0.08, 0.11, woodDark, cx, deckY + 0.08 + cabinH * 0.5, cz);
+        addBox(0.13, cabinH + 0.08, 0.13, woodDark, cx, deckY + 0.09 + cabinH * 0.5, cz);
       }
     }
-    addBox(0.9, 1.78, 0.08, woodDark, 0.85, deckY + 0.97, cabinZ + cabinD * 0.5 + 0.02);
-    addBox(0.76, 1.68, 0.09, woodTrim, 0.85, deckY + 0.95, cabinZ + cabinD * 0.5 + 0.04);
-    addShutteredWindow(-1.25, deckY + 1.22, cabinZ + cabinD * 0.5 + 0.03, true, 0);
-    addShutteredWindow(-0.18, deckY + 1.22, cabinZ + cabinD * 0.5 + 0.03, true, 0);
-    addShutteredWindow(cabinW * 0.5 + 0.03, deckY + 1.22, cabinZ, true, Math.PI / 2);
-    addShutteredWindow(-cabinW * 0.5 - 0.03, deckY + 1.22, cabinZ, false, -Math.PI / 2);
+    // Character-calibrated front door (1.12m wide x 2.18m tall!)
+    addBox(CHAR_SCALE_REF.doorMinW + 0.12, CHAR_SCALE_REF.doorMinH + 0.08, 0.09, woodDark, 0.95, deckY + 0.09 + CHAR_SCALE_REF.doorMinH * 0.5, cabinZ + cabinD * 0.5 + 0.02);
+    addBox(CHAR_SCALE_REF.doorMinW, CHAR_SCALE_REF.doorMinH, 0.1, woodTrim, 0.95, deckY + 0.09 + CHAR_SCALE_REF.doorMinH * 0.5 - 0.02, cabinZ + cabinD * 0.5 + 0.04);
+    addShutteredWindow(-1.45, deckY + 1.42, cabinZ + cabinD * 0.5 + 0.03, true, 0);
+    addShutteredWindow(-0.25, deckY + 1.42, cabinZ + cabinD * 0.5 + 0.03, true, 0);
+    addShutteredWindow(cabinW * 0.5 + 0.03, deckY + 1.42, cabinZ, true, Math.PI / 2);
+    addShutteredWindow(-cabinW * 0.5 - 0.03, deckY + 1.42, cabinZ, false, -Math.PI / 2);
 
-    addPitchedGableRoof(cabinW, cabinD, deckY + 0.08 + cabinH, cabinZ, 1.1, 0.54, 0.64);
+    addPitchedGableRoof(cabinW, cabinD, deckY + 0.09 + cabinH, cabinZ, 1.32, 0.58, 0.72);
 
-    // Aligned wooden staircase + stair handrail
-    const stX = 0.85;
-    const topZ = 1.65;
-    const botZ = 2.75;
+    // Wide character-calibrated wooden staircase (0.95m wide) descending from 2.25m deck to ground
+    const stX = 0.95;
+    const topZ = 1.88;
+    const botZ = 3.25;
     const runZ = botZ - topZ;
     const riseY = deckY;
     const stringerLen = Math.hypot(runZ, riseY);
     const stairAngle = -Math.atan2(runZ, riseY);
     const midZ = (topZ + botZ) * 0.5;
     const midY = riseY * 0.5;
-    addBox(0.08, stringerLen, 0.12, woodDark, stX - 0.36, midY, midZ, stairAngle, 0, 0);
-    addBox(0.08, stringerLen, 0.12, woodDark, stX + 0.36, midY, midZ, stairAngle, 0, 0);
-    // Stair handrail on right side
-    addBox(0.05, stringerLen, 0.05, woodMain, stX + 0.36, midY + 0.66, midZ, stairAngle, 0, 0);
-    addBox(0.05, 0.66, 0.05, woodDark, stX + 0.36, 0.33, botZ);
-    const stepCount = 6;
+    addBox(0.09, stringerLen, 0.14, woodDark, stX - 0.46, midY, midZ, stairAngle, 0, 0);
+    addBox(0.09, stringerLen, 0.14, woodDark, stX + 0.46, midY, midZ, stairAngle, 0, 0);
+    addBox(0.06, stringerLen, 0.06, woodMain, stX + 0.46, midY + 0.78, midZ, stairAngle, 0, 0);
+    addBox(0.06, 0.78, 0.06, woodDark, stX + 0.46, 0.39, botZ);
+    const stepCount = 7;
     for (let s = 1; s <= stepCount; s++) {
       const f = s / (stepCount + 1);
-      addBox(0.76, 0.06, 0.22, woodMain, stX, riseY * f, botZ - runZ * f);
+      addBox(0.96, 0.07, 0.25, woodMain, stX, riseY * f, botZ - runZ * f);
     }
   }
 
@@ -1192,21 +1202,21 @@ export function buildYasothonCafe(THREE, matCache, variant = 0, scale = 1, heigh
 
   // Outdoor sidewalk bistro table + 2 chairs + A-frame chalkboard menu + potted plant!
   const patioZ = frontZ + 0.92;
-  // Round wooden bistro table
-  const tTop = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 12), woodMat);
-  tTop.position.set(-0.95, 0.82, patioZ);
-  const tLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.72, 8), steelMat);
-  tLeg.position.set(-0.95, 0.44, patioZ);
-  const tBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.04, 10), steelMat);
-  tBase.position.set(-0.95, 0.14, patioZ);
+  // Round wooden bistro table calibrated to CHAR_SCALE_REF
+  const tTop = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.06, 12), woodMat);
+  tTop.position.set(-1.02, CHAR_SCALE_REF.tableH, patioZ);
+  const tLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, CHAR_SCALE_REF.tableH - 0.1, 8), steelMat);
+  tLeg.position.set(-1.02, (CHAR_SCALE_REF.tableH - 0.1) * 0.5 + 0.08, patioZ);
+  const tBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.05, 10), steelMat);
+  tBase.position.set(-1.02, 0.14, patioZ);
   g.add(tTop, tLeg, tBase);
   // 2 cafe chairs flanking table
   for (const side of [-1, 1]) {
-    const cx = -0.95 + side * 0.56;
-    addBox(0.38, 0.05, 0.38, woodMat, cx, 0.52, patioZ);
-    addBox(0.05, 0.42, 0.38, woodMat, cx + side * 0.18, 0.74, patioZ);
-    addBox(0.04, 0.4, 0.04, steelMat, cx - 0.15, 0.32, patioZ - 0.15);
-    addBox(0.04, 0.4, 0.04, steelMat, cx + 0.15, 0.32, patioZ + 0.15);
+    const cx = -1.02 + side * 0.68;
+    addBox(0.46, 0.06, 0.46, woodMat, cx, CHAR_SCALE_REF.chairSeatH, patioZ);
+    addBox(0.06, 0.48, 0.46, woodMat, cx + side * 0.21, CHAR_SCALE_REF.chairSeatH + 0.26, patioZ);
+    addBox(0.045, CHAR_SCALE_REF.chairSeatH - 0.1, 0.045, steelMat, cx - 0.18, CHAR_SCALE_REF.chairSeatH * 0.5 + 0.05, patioZ - 0.18);
+    addBox(0.045, CHAR_SCALE_REF.chairSeatH - 0.1, 0.045, steelMat, cx + 0.18, CHAR_SCALE_REF.chairSeatH * 0.5 + 0.05, patioZ + 0.18);
   }
   // A-frame chalkboard menu stand on right patio
   addBox(0.48, 0.86, 0.05, steelMat, 1.85, 0.52, patioZ + 0.12, -0.18, -0.25, 0);
@@ -1366,87 +1376,85 @@ export function buildThiangNaHut(THREE, matCache, variant = 0, scale = 1) {
     return m;
   };
 
-  const deckY = 1.45;
-  const hutW = 3.2;
-  const hutD = 2.6;
+  const deckY = 1.92;
+  const hutW = 3.85;
+  const hutD = 3.15;
 
-  // 6 natural hardwood stilts resting on flat field stones
-  for (const sx of [-1.45, 0, 1.45]) {
-    for (const sz of [-1.1, 1.1]) {
-      const h = sz < 0 ? deckY + 1.85 : deckY + 1.85;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.1, h, 7), postMat);
+  // 6 natural hardwood stilts resting on flat field stones (calibrated to CHAR_SCALE_REF)
+  for (const sx of [-1.75, 0, 1.75]) {
+    for (const sz of [-1.32, 1.32]) {
+      const h = deckY + 2.25;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.115, h, 7), postMat);
       post.position.set(sx, h * 0.5, sz);
       g.add(post);
-      const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.1, 6), stoneMat);
-      stone.position.set(sx, 0.05, sz);
+      const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.12, 6), stoneMat);
+      stone.position.set(sx, 0.06, sz);
       g.add(stone);
     }
   }
 
   // Raised bamboo floor beams + slatted bamboo floor deck (พื้นฟากไม้ไผ่)
-  addBox(hutW + 0.35, 0.1, 0.12, postMat, 0, deckY - 0.04, -1.1);
-  addBox(hutW + 0.35, 0.1, 0.12, postMat, 0, deckY - 0.04, 1.1);
-  for (let i = 0; i < 11; i++) {
-    const pz = -1.2 + i * 0.24;
-    addBox(hutW + 0.3, 0.05, 0.19, bambooMat, 0, deckY + 0.04, pz);
+  addBox(hutW + 0.4, 0.12, 0.14, postMat, 0, deckY - 0.05, -1.32);
+  addBox(hutW + 0.4, 0.12, 0.14, postMat, 0, deckY - 0.05, 1.32);
+  for (let i = 0; i < 12; i++) {
+    const pz = -1.42 + i * 0.26;
+    addBox(hutW + 0.36, 0.06, 0.2, bambooMat, 0, deckY + 0.04, pz);
   }
   // Low bamboo railing along left & back veranda
-  addBox(hutW + 0.2, 0.06, 0.06, bambooMat, 0, deckY + 0.58, -1.12);
-  addBox(0.06, 0.06, hutD, bambooMat, -1.48, deckY + 0.58, 0);
+  addBox(hutW + 0.24, 0.07, 0.07, bambooMat, 0, deckY + 0.72, -1.34);
+  addBox(0.07, 0.07, hutD, bambooMat, -1.78, deckY + 0.72, 0);
 
-  // Breathable woven bamboo walls (ฝาขัดแตะ) on back + left half + propped-open right shutter
-  const wallH = 1.72;
-  addBox(hutW, wallH, 0.07, wovenMat, 0, deckY + 0.08 + wallH * 0.5, -1.12);
-  addBox(0.07, wallH, hutD * 0.65, wovenMat, -1.48, deckY + 0.08 + wallH * 0.5, -0.35);
-  addBox(0.07, wallH * 0.45, hutD * 0.65, wovenMat, 1.48, deckY + 0.08 + wallH * 0.22, -0.35);
+  // Breathable woven bamboo walls (ฝาขัดแตะ) — 2.15m tall for comfortable standing headroom!
+  const wallH = 2.15;
+  addBox(hutW, wallH, 0.08, wovenMat, 0, deckY + 0.08 + wallH * 0.5, -1.34);
+  addBox(0.08, wallH, hutD * 0.65, wovenMat, -1.78, deckY + 0.08 + wallH * 0.5, -0.42);
+  addBox(0.08, wallH * 0.45, hutD * 0.65, wovenMat, 1.78, deckY + 0.08 + wallH * 0.22, -0.42);
   // Propped-open woven shutter awning on right side with bamboo prop stick
-  addBox(0.06, 0.95, 1.25, wovenMat, 1.88, deckY + 1.42, -0.35, 0, 0, 0.85);
-  addBox(0.04, 0.9, 0.04, bambooMat, 1.86, deckY + 0.96, -0.35, 0, 0, -0.35);
+  addBox(0.07, 1.15, 1.48, wovenMat, 2.26, deckY + 1.72, -0.42, 0, 0, 0.85);
+  addBox(0.045, 1.05, 0.045, bambooMat, 2.24, deckY + 1.18, -0.42, 0, 0, -0.35);
 
-  // Steep layered thatch grass gable roof (หลังคามุงแฝก/หญ้าคา) — steep ~38 deg pitch!
-  const roofBaseY = deckY + 1.82;
-  const gableH = 1.18;
+  // Steep layered thatch grass gable roof (หลังคามุงแฝก/หญ้าคา)
+  const roofBaseY = deckY + 2.22;
+  const gableH = 1.42;
   const gableMesh = new THREE.Mesh(makeGableShapeGeo(THREE, hutD, gableH, hutW - 0.04), wovenMat);
   gableMesh.position.set(0, roofBaseY, 0);
   g.add(gableMesh);
 
-  const halfRun = hutD * 0.5 + 0.72;
+  const halfRun = hutD * 0.5 + 0.82;
   const slopeAngle = Math.atan2(gableH, hutD * 0.5);
   const slopeLen = halfRun / Math.cos(slopeAngle);
-  const roofW = hutW + 1.15;
-  const midY = roofBaseY + gableH - (halfRun * 0.5) * Math.tan(slopeAngle) + 0.06;
-  // Thick chunky thatch slabs (0.18m thick for authentic organic straw bulk!)
-  addBox(roofW, 0.18, slopeLen, thatchMat, 0, midY, -halfRun * 0.5, -slopeAngle, 0, 0);
-  addBox(roofW, 0.18, slopeLen, thatchMat, 0, midY, halfRun * 0.5, slopeAngle, 0, 0);
-  // Bamboo ridge pole tying the thatch crest
-  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, roofW + 0.18, 7), bambooMat);
+  const roofW = hutW + 1.35;
+  const midY = roofBaseY + gableH - (halfRun * 0.5) * Math.tan(slopeAngle) + 0.07;
+  addBox(roofW, 0.2, slopeLen, thatchMat, 0, midY, -halfRun * 0.5, -slopeAngle, 0, 0);
+  addBox(roofW, 0.2, slopeLen, thatchMat, 0, midY, halfRun * 0.5, slopeAngle, 0, 0);
+  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, roofW + 0.2, 7), bambooMat);
   ridge.rotation.z = Math.PI / 2;
-  ridge.position.set(0, roofBaseY + gableH + 0.12, 0);
+  ridge.position.set(0, roofBaseY + gableH + 0.14, 0);
   g.add(ridge);
 
-  // Leaning bamboo ladder on front-right from ground (z=2.05) up to deck (z=1.22, y=deckY)
-  const ladX = 0.75;
-  const lRun = 2.05 - 1.22;
+  // Wide character-calibrated bamboo ladder (0.82m wide!) from ground (z=2.45) up to deck (z=1.45, y=deckY)
+  const ladX = 0.85;
+  const lRun = 2.45 - 1.45;
   const lLen = Math.hypot(lRun, deckY);
   const lAngle = -Math.atan2(lRun, deckY);
-  for (const dx of [-0.26, 0.26]) {
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, lLen, 6), bambooMat);
-    rail.position.set(ladX + dx, deckY * 0.5, (2.05 + 1.22) * 0.5);
+  for (const dx of [-0.39, 0.39]) {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, lLen, 6), bambooMat);
+    rail.position.set(ladX + dx, deckY * 0.5, (2.45 + 1.45) * 0.5);
     rail.rotation.x = lAngle;
     g.add(rail);
   }
-  for (let r = 1; r <= 5; r++) {
-    const f = r / 6;
-    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.56, 6), bambooMat);
+  for (let r = 1; r <= 6; r++) {
+    const f = r / 7;
+    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.82, 6), bambooMat);
     rung.rotation.z = Math.PI / 2;
-    rung.position.set(ladX, deckY * f, 2.05 - lRun * f);
+    rung.position.set(ladX, deckY * f, 2.45 - lRun * f);
     g.add(rung);
   }
 
-  // Shaded under-hut hammock (เปลญวน) slung between front-left & back-center stilts + clay water jar
-  addBox(1.55, 0.08, 0.52, clothMat, -0.72, 0.58, 0.0, 0, 0.35, 0);
-  const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.14, 0.52, 8), jarMat);
-  jar.position.set(1.32, 0.26, 0.65);
+  // Shaded under-hut hammock (เปลญวน) + waist-high clay water jar
+  addBox(1.85, 0.09, 0.62, clothMat, -0.85, 0.68, 0.0, 0, 0.35, 0);
+  const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.72, 9), jarMat);
+  jar.position.set(1.55, 0.36, 0.75);
   g.add(jar);
 
   g.scale.setScalar(scale);
@@ -1706,7 +1714,7 @@ function addRoadWithTJunction(THREE, parent, matCache, theme, rng, guard, opts =
 
   const length = zStart - tJunctionZ;
   const centerZ = (zStart + tJunctionZ) * 0.5;
-  const roadMat = isRural
+  const roadMat = theme === "rural_isaan"
     ? makeMat(THREE, matCache, color, { roughness: 0.94, texKind: "red_dirt_road" })
     : makeMat(THREE, matCache, color, { roughness: 0.9, texKind: "asphalt_isaan" });
 
@@ -1717,19 +1725,25 @@ function addRoadWithTJunction(THREE, parent, matCache, theme, rng, guard, opts =
   mainRoad.userData.noInk = true;
   parent.add(mainRoad);
 
-  const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(88, width + 0.6), roadMat);
-  crossRoad.rotation.x = -Math.PI / 2;
-  crossRoad.position.set(0, y + 0.001, tJunctionZ);
-  crossRoad.receiveShadow = true;
-  crossRoad.userData.noInk = true;
-  parent.add(crossRoad);
+  const crossRoadMat = theme === "rural_isaan"
+    ? makeMat(THREE, matCache, 0x334155, { roughness: 0.9, texKind: "asphalt_isaan" })
+    : roadMat;
+  // For highway_road, let the road continue straight into the flat Yasothon paddy horizon (no abrupt T-junction cutoff!)
+  if (theme !== "highway_road") {
+    const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(88, width + 0.6), crossRoadMat);
+    crossRoad.rotation.x = -Math.PI / 2;
+    crossRoad.position.set(0, y + 0.001, tJunctionZ);
+    crossRoad.receiveShadow = true;
+    crossRoad.userData.noInk = true;
+    parent.add(crossRoad);
+  }
 
-  // 2.6m sidewalk / shoulder setbacks on both sides
+  // Sidewalk / gravel shoulder setbacks on both sides (narrower muted gravel for highway_road so it never looks pasted-on)
   if (shoulderColor) {
-    const shW = WORLD_ZONES.sidewalkSetbackM;
+    const shW = theme === "highway_road" ? 1.15 : WORLD_ZONES.sidewalkSetbackM;
     const shMat = makeMat(THREE, matCache, shoulderColor, {
       roughness: 0.94,
-      texKind: theme === "urban_town" ? "plaster" : "laterite_shoulder",
+      texKind: theme === "urban_town" ? "plaster" : theme === "highway_road" ? "asphalt_isaan" : "laterite_shoulder",
     });
     for (const side of [-1, 1]) {
       const sh = new THREE.Mesh(new THREE.PlaneGeometry(shW, length), shMat);
@@ -1739,59 +1753,93 @@ function addRoadWithTJunction(THREE, parent, matCache, theme, rng, guard, opts =
       sh.userData.noInk = true;
       parent.add(sh);
     }
-    const crossSh = new THREE.Mesh(new THREE.PlaneGeometry(90, width + shW * 2), shMat);
-    crossSh.rotation.x = -Math.PI / 2;
-    crossSh.position.set(0, y - 0.003, tJunctionZ);
-    crossSh.receiveShadow = true;
-    crossSh.userData.noInk = true;
-    parent.add(crossSh);
+    if (theme !== "highway_road") {
+      const crossSh = new THREE.Mesh(new THREE.PlaneGeometry(90, width + shW * 2), shMat);
+      crossSh.rotation.x = -Math.PI / 2;
+      crossSh.position.set(0, y - 0.003, tJunctionZ);
+      crossSh.receiveShadow = true;
+      crossSh.userData.noInk = true;
+      parent.add(crossSh);
+    }
   }
 
-  if (dashed) {
+  if (dashed || theme === "rural_isaan") {
     const dashMat = makeMat(THREE, matCache, 0xfacc15, { roughness: 0.8 });
-    for (let z = tJunctionZ + 6.0; z <= zStart - 2; z += 4.2) {
-      if (z > -5.5 && z < 5.5) continue;
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.0), dashMat);
-      dash.rotation.x = -Math.PI / 2;
-      dash.position.set(0, y + 0.004, z);
-      dash.userData.noInk = true;
-      parent.add(dash);
+    if (dashed) {
+      for (let z = tJunctionZ + 6.0; z <= zStart - 2; z += 4.2) {
+        if (z > -5.5 && z < 5.5) continue;
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.0), dashMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(0, y + 0.004, z);
+        dash.userData.noInk = true;
+        parent.add(dash);
+      }
     }
-    for (let x = -38; x <= 38; x += 4.6) {
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.18), dashMat);
-      dash.rotation.x = -Math.PI / 2;
-      dash.position.set(x, y + 0.004, tJunctionZ);
-      dash.userData.noInk = true;
-      parent.add(dash);
+    if (theme !== "highway_road") {
+      for (let x = -38; x <= 38; x += 4.6) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.18), dashMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(x, y + 0.004, tJunctionZ);
+        dash.userData.noInk = true;
+        parent.add(dash);
+      }
     }
   }
 
-  // T-Junction End-Cap placed safely beyond 3.0m junction clear radius (z = -51.5..-55m)
+  // T-Junction End-Cap: keep highway_road & rural_isaan road centers OPEN to the horizon/main road (no houses blocking the highway!)
   const capZ = tJunctionZ - 8.2;
-  const junctionSign = buildRoadSign(THREE, matCache, theme === "highway_road");
-  if (guard.tryReserve("t-junction-sign", 0, tJunctionZ - 6.2, 1.1, 0.4, { allowOnRoad: true, padding: 1.5 })) {
-    junctionSign.position.set(0, 0, tJunctionZ - 6.2);
-    parent.add(junctionSign);
+  if (theme === "urban_town") {
+    const junctionSign = buildRoadSign(THREE, matCache, false);
+    if (guard.tryReserve("t-junction-sign", 0, tJunctionZ - 6.2, 1.1, 0.4, { allowOnRoad: true, padding: 1.5 })) {
+      junctionSign.position.set(0, 0, tJunctionZ - 6.2);
+      parent.add(junctionSign);
+    }
   }
 
-  const capXs = [-21, -13, -5.2, 5.2, 13, 21];
+  const capXs = theme === "urban_town"
+    ? [-21, -13, -5.2, 5.2, 13, 21]
+    : theme === "highway_road"
+      ? [-24, -15, 15, 24]
+      : [-22, -13, 13, 22];
   capXs.forEach((cx, idx) => {
     const cz = capZ - (idx % 2) * 2.4;
-    if (!guard.tryReserve(`t-cap-bldg-${idx}`, cx, cz, 2.3, 2.0, { allowOnRoad: true, padding: 1.65 })) return;
-    const sc = 1.05 + (rng() - 0.5) * 0.28;
-    const hs = 0.92 + rng() * 0.24;
+    if (!guard.tryReserve(`t-cap-bldg-${idx}`, cx, cz, 2.5, 2.2, { allowOnRoad: true, padding: 1.65 })) return;
+    const sc = 1.0 + (rng() - 0.5) * 0.16;
+    const hs = 0.94 + rng() * 0.16;
     const bldg =
       theme === "urban_town"
-        ? buildShophouse(THREE, matCache, idx + 2, idx % 2 === 0 ? 3 : 2, sc, hs)
-        : buildRuralHouse(THREE, matCache, idx + 1, sc * 1.1, hs);
+        ? (idx % 3 === 0
+            ? buildYasothonCafe(THREE, matCache, idx, sc, hs)
+            : idx % 3 === 1
+              ? buildYasothonOldTownHouse(THREE, matCache, idx, sc, hs)
+              : buildShophouse(THREE, matCache, idx + 2, idx % 2 === 0 ? 3 : 2, sc, hs))
+        : buildRuralHouse(THREE, matCache, idx + 1, sc, hs);
     bldg.position.set(cx, 0, cz);
-    bldg.rotation.y = (rng() - 0.5) * 0.2;
+    bldg.rotation.y = (rng() - 0.5) * 0.14;
     parent.add(bldg);
   });
 
-  // Mid-ground transition hedges & trees behind T-junction buildings to hide ground-to-mountain seam
+  // Highway white-and-black roadside guide posts (หลักนำทางขาว-ดำ) placed cleanly beyond the guardrail stretch
+  if (theme === "highway_road") {
+    const whiteMat = makeMat(THREE, matCache, 0xf8fafc, { roughness: 0.72 });
+    const blackMat = makeMat(THREE, matCache, 0x1e293b, { roughness: 0.78 });
+    for (let z = -24; z >= tJunctionZ + 6; z -= 6.5) {
+      for (const side of [-1, 1]) {
+        const gx = side * (width * 0.5 + 0.82);
+        const pWhite = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.14), whiteMat);
+        pWhite.position.set(gx, 0.36, z);
+        const pBand = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.18, 0.15), blackMat);
+        pBand.position.set(gx, 0.56, z);
+        pBand.userData.noInk = true;
+        parent.add(pWhite, pBand);
+      }
+    }
+  }
+
+  // Mid-ground transition hedges & trees behind T-junction buildings (keep highway_road center open!)
   for (let i = 0; i < 14; i++) {
     const tx = -30 + i * 4.6 + (rng() - 0.5) * 1.2;
+    if (theme === "highway_road" && Math.abs(tx) < 10.5) continue;
     const tz = capZ - 5.2 - rng() * 4.5;
     if (!guard.tryReserve(`t-cap-tree-${i}`, tx, tz, 1.3, 1.3, { allowOnRoad: true, padding: 1.5 })) continue;
     const tree = buildLowPolyTree(THREE, matCache, i, 1.15 + rng() * 0.45, 0.9 + rng() * 0.25);
@@ -1801,35 +1849,46 @@ function addRoadWithTJunction(THREE, parent, matCache, theme, rng, guard, opts =
   }
 }
 
-function addRicePaddiesAndPonds(THREE, parent, matCache, rng) {
-  const paddyColors = [0x65a30d, 0x4d7c0f, 0x84cc16, 0x739c2b];
-  const bundMat = makeMat(THREE, matCache, 0x785a3a, { roughness: 0.95 });
-  const waterMat = makeMat(THREE, matCache, 0x38bdf8, { roughness: 0.22, metalness: 0.12, opacity: 0.78 });
-
+function addRicePaddiesAndPonds(THREE, parent, matCache, rng, guard) {
   const patches = [
-    { x: -22, z: -12, w: 14, d: 11 },
-    { x: 22, z: -13, w: 14, d: 11 },
-    { x: -24, z: -28, w: 16, d: 12 },
-    { x: 24, z: -29, w: 16, d: 12 },
-    { x: -20, z: 4, w: 12, d: 10 },
-    { x: 20, z: 4, w: 12, d: 10 },
+    { x: -18.5, z: -13, w: 12.5, d: 10.5, golden: false },
+    { x: 18.5, z: -14, w: 12.5, d: 10.5, golden: true },
+    { x: -20.5, z: -27, w: 14.0, d: 11.0, golden: true },
+    { x: 20.5, z: -28, w: 14.0, d: 11.0, golden: false },
   ];
 
   patches.forEach((p, i) => {
-    const isPond = i === 1 || i === 4;
-    const mat = isPond ? waterMat : makeMat(THREE, matCache, paddyColors[i % paddyColors.length], { roughness: 0.92 });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.d), mat);
-    plane.rotation.x = -Math.PI / 2;
-    plane.position.set(p.x + (rng() - 0.5) * 1.5, -0.016, p.z);
-    plane.receiveShadow = true;
-    plane.userData.noInk = true;
-    parent.add(plane);
-
-    const bund = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.4, 0.14, 0.34), bundMat);
-    bund.position.set(p.x, 0.03, p.z + p.d * 0.5);
-    bund.userData.noInk = true;
-    parent.add(bund);
+    const plot = buildIsaanRicePaddyPlot(THREE, matCache, { w: p.w, d: p.d, golden: p.golden });
+    plot.position.set(p.x, -0.02, p.z);
+    parent.add(plot);
   });
+
+  // Place character-calibrated Thiang Na huts (เถียงนา) overlooking the rice paddies + sandstone outcrops
+  const hutSlots = [
+    { x: -12.6, z: -18.5, ry: 0.45, v: 0 },
+    { x: 12.8, z: -20.5, ry: -0.45, v: 1 },
+  ];
+  for (const h of hutSlots) {
+    if (!guard || guard.tryReserve(`thiang-na-${h.v}`, h.x, h.z, 2.3, 2.0, { kind: "building" })) {
+      const hut = buildThiangNaHut(THREE, matCache, h.v, 1.0);
+      hut.position.set(h.x, 0, h.z);
+      hut.rotation.y = h.ry;
+      parent.add(hut);
+    }
+  }
+
+  const rockSlots = [
+    { x: -10.8, z: -9.5, s: 0.72, v: 0 },
+    { x: 11.2, z: -11.8, s: 0.68, v: 1 },
+    { x: -11.5, z: -29.5, s: 0.85, v: 2 },
+  ];
+  for (const r of rockSlots) {
+    if (!guard || guard.tryReserve(`sandstone-${r.v}`, r.x, r.z, 1.4 * r.s, 1.2 * r.s, { kind: "rock" })) {
+      const rock = buildSandstoneRockCluster(THREE, matCache, r.v, r.s);
+      rock.position.set(r.x, 0, r.z);
+      parent.add(rock);
+    }
+  }
 }
 
 /**
@@ -1841,22 +1900,26 @@ function addMidGroundTransition(THREE, transitionGroup, matCache, theme, rng) {
   for (let i = 0; i < 18; i++) {
     const u = i / 17;
     const angle = -Math.PI * 0.72 + u * Math.PI * 1.44;
-    const dist = 44 + (i % 3) * 5.5;
+    const dist = 46 + (i % 3) * 6.5;
     const x = Math.sin(angle) * dist;
     const z = -Math.cos(angle) * dist;
     if (z > 14 && Math.abs(x) < 20) continue;
+    // Keep highway & rural village center vistas open (never drop trees/hedges on road vanishing point)
+    if (!isUrban && Math.abs(x) < 12.5) continue;
 
-    if (i % 3 === 0) {
+    if (isUrban && i % 3 === 0) {
       const hedge = buildHedgeRow(THREE, matCache, 7.5, i);
       hedge.position.set(x, 0, z);
       hedge.rotation.y = angle + Math.PI * 0.5;
       transitionGroup.add(hedge);
-    } else if (i % 3 === 1) {
+    } else if (isUrban && i % 3 === 1) {
       const fence = buildFenceSegment(THREE, matCache, 7.0, isUrban);
       fence.position.set(x, 0, z);
       fence.rotation.y = angle + Math.PI * 0.5;
       transitionGroup.add(fence);
     } else {
+      // Rural/highway Yasothon countryside: natural scattered broadleaf/palm trees (NO boxy European hedges!)
+      if (!isUrban && i % 2 === 1) continue;
       const tree = buildLowPolyTree(THREE, matCache, i, 1.05 + rng() * 0.35, 0.85 + rng() * 0.2);
       tree.position.set(x, 0, z);
       tree.rotation.y = rng() * Math.PI * 2;
@@ -1908,28 +1971,53 @@ function buildMountainRidgeStrip(THREE, mat, radius, baseH, ampH, phase, arcStar
 }
 
 function addZone3Horizon(THREE, horizonGroup, matCache, theme, rng) {
-  const nearColor = theme === "urban_town" ? 0x475569 : theme === "highway_road" ? 0x3b6344 : 0x38663d;
-  const farColor = theme === "urban_town" ? 0x64748b : theme === "highway_road" ? 0x547864 : 0x507d5c;
+  // Authentic Yasothon / Khorat Plateau flat horizon: NO tall mountain walls!
+  // Instead, render low distant treeline silhouettes (แนวป่าหัวไร่ปลายนา, 2.5–4.8m tall) + open Isaan sky.
+  const nearColor = theme === "urban_town" ? 0x52637a : theme === "highway_road" ? 0x3b633c : 0x38663d;
+  const farColor = theme === "urban_town" ? 0x6b7c93 : theme === "highway_road" ? 0x4f7854 : 0x4b7852;
 
   const nearMat = new THREE.MeshStandardMaterial({ color: nearColor, roughness: 0.96, side: THREE.DoubleSide });
   const farMat = new THREE.MeshStandardMaterial({ color: farColor, roughness: 0.98, side: THREE.DoubleSide });
 
   horizonGroup.add(
-    buildMountainRidgeStrip(THREE, nearMat, 76, 11.5, 9.5, 0.7, -Math.PI * 0.78, Math.PI * 0.78, 56),
-    buildMountainRidgeStrip(THREE, farMat, 116, 20.0, 14.5, 2.3, -Math.PI * 0.82, Math.PI * 0.82, 56)
+    buildMountainRidgeStrip(THREE, nearMat, 88, 2.8, 1.8, 0.7, -Math.PI * 0.78, Math.PI * 0.78, 64),
+    buildMountainRidgeStrip(THREE, farMat, 126, 4.2, 2.2, 2.3, -Math.PI * 0.82, Math.PI * 0.82, 64)
   );
 
+  // For rural/highway Yasothon landscapes, add distant Thiang Na huts (เถียงนา) on the far rice paddies
+  if (theme !== "urban_town") {
+    const farHuts = [
+      { x: -16, z: -62, ry: 0.35 },
+      { x: 18, z: -68, ry: -0.4 },
+      { x: 2.5, z: -74, ry: 0.15 },
+    ];
+    for (let i = 0; i < farHuts.length; i++) {
+      const fh = farHuts[i];
+      if (theme === "highway_road" && Math.abs(fh.x) < 12) continue;
+      const hut = buildThiangNaHut(THREE, matCache, i, 1.0);
+      hut.position.set(fh.x, 0, fh.z);
+      hut.rotation.y = fh.ry;
+      horizonGroup.add(hut);
+    }
+  }
+
   if (theme === "urban_town") {
-    const towerMat = makeMat(THREE, matCache, 0x64748b, { roughness: 0.88 });
-    const towerMat2 = makeMat(THREE, matCache, 0x475569, { roughness: 0.88 });
+    const towerMat = makeMat(THREE, matCache, 0x7c8aa0, { roughness: 0.9 });
+    const towerMat2 = makeMat(THREE, matCache, 0x64748b, { roughness: 0.9 });
     for (let i = -8; i <= 8; i++) {
-      const tx = i * 8.6 + (rng() - 0.5) * 2.2;
-      const tz = -72 - (Math.abs(i) % 3) * 11;
-      const tw = 5.0 + rng() * 3.4;
-      const th = 18 + rng() * 20;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw), i % 2 === 0 ? towerMat : towerMat2);
+      // Keep center directly behind clocktower lower/stepped so no giant solid wall blocks the sky
+      const centerFactor = Math.abs(i) <= 1 ? 0.62 : 1.0;
+      const tx = i * 8.6 + (rng() - 0.5) * 2.0;
+      const tz = -76 - (Math.abs(i) % 3) * 10;
+      const tw = 4.6 + rng() * 2.8;
+      const th = (9.5 + rng() * 10.5) * centerFactor;
+      const mat = i % 2 === 0 ? towerMat : towerMat2;
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw), mat);
       tower.position.set(tx, th * 0.5, tz);
-      horizonGroup.add(tower);
+      // Stepped rooftop mechanical penthouse for authentic skyline silhouette
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(tw * 0.62, 1.8, tw * 0.62), mat);
+      crown.position.set(tx, th + 0.9, tz);
+      horizonGroup.add(tower, crown);
     }
   }
 }
@@ -2018,38 +2106,52 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
     hasTJunction = true;
     addRoadWithTJunction(THREE, bufferGroup, matCache, theme, rng, guard, {
       width: roadW,
-      color: isRural ? 0x8f5936 : 0x334155,
-      shoulderColor: isUrban ? 0x94a3b8 : isRural ? 0x6f4d2d : 0x9c5a32,
+      color: isRural ? 0x9b5a34 : 0x334155,
+      shoulderColor: isUrban ? 0x94a3b8 : isRural ? 0x6f4d2d : 0x5c5852,
       dashed: !isRural,
     });
 
     if (!isUrban) {
-      addRicePaddiesAndPonds(THREE, bufferGroup, matCache, rng);
+      addRicePaddiesAndPonds(THREE, bufferGroup, matCache, rng, guard);
     }
 
-    // Utility poles with strict 1.65m buffer & sidewalk setback (|x| = roadHalfW + 2.6m)
+    // Utility poles with strict 1.65m buffer & sidewalk setback (skip highway_road where stage owns clean right-verge poles)
     const poleX = roadW * 0.5 + WORLD_ZONES.sidewalkSetbackM + 0.4;
-    for (let z = -10; z >= -36; z -= 8.5) {
-      for (const side of [-1, 1]) {
-        placeGuarded(
-          `pole-${side}-${z}`,
-          buildUtilityPole(THREE, matCache, side),
-          side * poleX,
-          z,
-          0.45,
-          0.45,
-          0,
-          { kind: "pole" }
-        );
+    if (theme !== "highway_road") {
+      for (let z = -10; z >= -36; z -= 8.5) {
+        for (const side of [-1, 1]) {
+          placeGuarded(
+            `pole-${side}-${z}`,
+            buildUtilityPole(THREE, matCache, side, side === 1 && Math.abs(Math.round(z)) % 17 < 9),
+            side * poleX,
+            z,
+            0.45,
+            0.45,
+            0,
+            { kind: "pole" }
+          );
+        }
       }
     }
-    placeGuarded("sign-l", buildRoadSign(THREE, matCache, theme === "highway_road"), -(poleX + 0.2), -14.5, 1.05, 0.35, 0.12, { kind: "sign" });
-    placeGuarded("sign-r", buildRoadSign(THREE, matCache, true), poleX + 0.2, -23.0, 1.05, 0.35, -0.12, { kind: "sign" });
+    // Avoid duplicating stage's foreground left sign; place far roadside directional sign cleanly on right
+    placeGuarded(
+      "sign-r",
+      buildRoadSign(THREE, matCache, theme === "highway_road", theme === "highway_road" ? "สามแยกข้างหน้า|ลดความเร็ว" : "ย่านเมืองเก่า|บ้านสิงห์ท่า"),
+      poleX + 0.35,
+      -26.0,
+      1.1,
+      0.35,
+      -0.14,
+      { kind: "sign" }
+    );
 
     // Zone 2 Camera Buffer: Kitbashed buildings placed with 2.5m+ setback beyond poles & 1.65m inter-building buffer
+    // For highway_road, push rural houses far into distant farm clusters (|x| >= 22) so open Yasothon rice paddies dominate!
+    const bldgSetback = theme === "highway_road" ? 15.5 : 4.8;
     for (const side of [-1, 1]) {
       for (let z = 6; z >= -36; z -= 8.4) {
-        const innerX = side * (poleX + 4.8) + (rng() - 0.5) * 1.0;
+        if (theme === "highway_road" && Math.abs(Math.round(z)) % 3 !== 0) continue;
+        const innerX = side * (poleX + bldgSetback) + (rng() - 0.5) * 1.0;
         const sc = 0.92 + rng() * 0.18;
         const hs = 0.94 + rng() * 0.14;
         // Align naturally toward the street with subtle organic ±6 deg variation (never chaotic spin)

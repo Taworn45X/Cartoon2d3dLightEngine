@@ -359,7 +359,7 @@ export function addSingleArmLamp(K, g, x, z, side = 1, { height = 5.2, armLen = 
     ? K.mat("lampDead", { color: 0x3f3f46, roughness: 0.5 })
     : K.glow(`lampBulb${color}`, color, 2.2);
   box(K, g, 0.42, 0.04, 0.18, bulb, hx, height + 0.25, z);
-  if (!broken) addLightCone(K, g, hx, height + 0.22, z, { radius: coneRadius, color, light });
+  if (!broken && coneRadius > 0) addLightCone(K, g, hx, height + 0.22, z, { radius: coneRadius, color, light });
   return [hx, height + 0.25, z];
 }
 

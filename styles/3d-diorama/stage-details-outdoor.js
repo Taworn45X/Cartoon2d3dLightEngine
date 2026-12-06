@@ -1158,13 +1158,12 @@ function decorateBeach(THREE, stageGroup, helpers) {
 
 function decorateIsaanRoad(THREE, stageGroup) {
   const K = makeKit(THREE, 102);
-  addKmStone(K, stageGroup, 2.68, -1.25, -0.2, { route: "2", place: "ขอนแก่น", km: "12" });
-  addCurveWarningSign(K, stageGroup, -5.45, -5.2, 0.12, { dir: "right", label: "โค้งอันตราย" });
-  addSingleArmLamp(K, stageGroup, -5.55, -2.2, 1, { height: 5.2, armLen: 1.4, light: true, coneRadius: 1.85 });
-  addSingleArmLamp(K, stageGroup, 5.55, -9.0, -1, { height: 5.2, armLen: 1.4, light: true, coneRadius: 1.85 });
-  addSingleArmLamp(K, stageGroup, -5.55, -16.5, 1, { height: 5.2, armLen: 1.4, broken: true });
-  scatterGrass(K, stageGroup, -4.5, -2.6, -14, 1.5, 22, { h: 0.36, color: 0x4d7c0f });
-  scatterGrass(K, stageGroup, 2.6, 4.5, -14, 1.5, 22, { h: 0.36, color: 0x4d7c0f });
+  // Place Thai km stone & warning sign cleanly on the right grassy verge (lamps are mounted on the right utility poles)
+  addKmStone(K, stageGroup, 5.65, -3.8, -0.18, { route: "23", place: "ยโสธร", km: "12" });
+  addCurveWarningSign(K, stageGroup, 5.65, -22.5, -0.15, { dir: "right", label: "ทางแยกข้างหน้า" });
+  // Roadside grass tufts strictly on outer grassy verge (|x| >= 5.7, never on asphalt or gravel shoulder)
+  scatterGrass(K, stageGroup, -8.0, -5.7, -28, 2.5, 18, { h: 0.34, color: 0x4d7c0f });
+  scatterGrass(K, stageGroup, 5.7, 8.0, -28, 2.5, 18, { h: 0.34, color: 0x4d7c0f });
 }
 
 function decorateIsaanRiceField(THREE, stageGroup) {
