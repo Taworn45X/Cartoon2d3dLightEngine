@@ -1527,8 +1527,13 @@ function buildAccessories(THREE, rig, look, prof) {
       rig.torso.add(part(THREE, boxGeo(THREE, 0.022, 0.16, 0.022), tubeMat, 0.11, 0.36, d / 2 + 0.02));
       rig.torso.add(part(THREE, cylGeo(THREE, 0.042, 0.042, 0.022, 14), metalMat, -0.11, 0.25, d / 2 + 0.025).rotateX(Math.PI / 2));
     } else if (acc.type === "backpack") {
+      const strapMat = mat(THREE, shade(acc.color || "#d97706", -0.24), { roughness: 0.72 });
       rig.torso.add(part(THREE, boxGeo(THREE, 0.34, 0.36, 0.16), m, 0, 0.24, -d / 2 - 0.08));
       rig.torso.add(part(THREE, boxGeo(THREE, 0.26, 0.16, 0.05), mat(THREE, shade(acc.color || "#d97706", -0.15)), 0, 0.18, -d / 2 - 0.17));
+      for (const sx of [-1, 1]) {
+        rig.torso.add(part(THREE, boxGeo(THREE, 0.046, 0.34, 0.022), strapMat, sx * 0.125, 0.29, d / 2 + 0.012));
+        rig.torso.add(part(THREE, boxGeo(THREE, 0.046, 0.026, d + 0.04), strapMat, sx * 0.125, 0.472, 0));
+      }
     } else if (acc.type === "scarf") {
       const scarf = part(THREE, torGeo(THREE, 0.14, 0.045, 10, 20), m, 0, 0.47, 0);
       scarf.rotation.x = Math.PI / 2;
@@ -1689,10 +1694,41 @@ export function buildHandProp(THREE, propName) {
 
 export const buildHandItem = buildHandProp;
 
+function smooth01(v) {
+  const c = Math.max(0, Math.min(1, v));
+  return c * c * (3 - 2 * c);
+}
+
 /** Mirrors interactions.getSwordLungeWeight for rigs animated without an evaluated state. */
 function swordLungeEnvelope(u) {
-  const sm = (v) => { const c = Math.max(0, Math.min(1, v)); return c * c * (3 - 2 * c); };
-  return sm((u - 0.26) / 0.08) * (1 - sm((u - 0.72) / 0.14));
+  return smooth01((u - 0.26) / 0.08) * (1 - smooth01((u - 0.72) / 0.14));
+}
+
+function applyCarryBackpackArms(rig, bob = 0) {
+  rig.leftShoulder.rotation.set(-0.34 + bob, 0.36, -0.14);
+  rig.rightShoulder.rotation.set(-0.34 - bob, -0.36, 0.14);
+  rig.leftElbow.rotation.set(-1.82, 0, 0);
+  rig.rightElbow.rotation.set(-1.82, 0, 0);
+}
+
+function applyHoldHandsArms(rig, holdSide, innerSwing = 0, holdingSomething = false, holdHand = "right", outerSwing = 0) {
+  const isLeft = holdSide === "left";
+  const innerShoulder = isLeft ? rig.leftShoulder : rig.rightShoulder;
+  const innerElbow = isLeft ? rig.leftElbow : rig.rightElbow;
+  const outerShoulder = isLeft ? rig.rightShoulder : rig.leftShoulder;
+  const outerElbow = isLeft ? rig.rightElbow : rig.leftElbow;
+  const innerSign = isLeft ? -1 : 1;
+
+  innerShoulder.rotation.set(-0.34 + innerSwing, 0, innerSign * 0.56);
+  innerElbow.rotation.set(-0.26, 0, 0);
+
+  if (holdingSomething && holdHand !== holdSide) {
+    outerShoulder.rotation.set(-0.95, innerSign * 0.1, -innerSign * 0.12);
+    outerElbow.rotation.set(-0.7, 0, 0);
+  } else {
+    outerShoulder.rotation.set(outerSwing, 0, -innerSign * 0.09);
+    outerElbow.rotation.set(-0.18, 0, 0);
+  }
 }
 
 /**
@@ -1996,6 +2032,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     rig.heldProp.visible = !released;
   }
   let swordBladeAngle = null;
+  let strikeWeaponAngle = null;
 
   const breath = Math.sin(t * 2.1 + ph) * 0.02;
 
@@ -2016,11 +2053,23 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
         leftShoulder.rotation.x = -s * 0.5;
         rightShoulder.rotation.x = holdingSomething ? -0.95 : s * 0.5;
         if (holdingSomething) rightElbow.rotation.set(-0.65, 0, 0);
+        if (pose === "carry_backpack") {
+          torso.rotation.x = 0.08;
+          applyCarryBackpackArms(rig, Math.sin(stridePhase * Math.PI * 2) * 0.04);
+        } else if (pose === "hold_hands") {
+          applyHoldHandsArms(rig, evalState.holdHandSide || "right", s * 0.08, holdingSomething, group.userData.holdHand, -s * 0.45);
+        }
       } else {
         torso.rotation.x = breath;
         if (holdingSomething) {
           rightShoulder.rotation.set(-0.95, -0.1, 0.12);
           rightElbow.rotation.set(-0.7, 0, 0);
+        }
+        if (pose === "carry_backpack") {
+          torso.rotation.x = 0.06 + breath;
+          applyCarryBackpackArms(rig, Math.sin(t * 2.4 + ph) * 0.03);
+        } else if (pose === "hold_hands") {
+          applyHoldHandsArms(rig, evalState.holdHandSide || "right", Math.sin(t * 2.2 + ph) * 0.03, holdingSomething, group.userData.holdHand, 0);
         }
       }
     } else {
@@ -2360,6 +2409,296 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
       rightElbow.rotation.set(-0.12 - 0.53 * recU, 0, 0);
       swordBladeAngle = THRUST + (GUARD - THRUST) * recU;
     }
+  } else if (action === "splash_throw") {
+    // Arm sweeps forward splashing liquid from held cup (cup stays in hand!)
+    if (p < 0.28) {
+      const wind = Math.sin((p / 0.28) * Math.PI * 0.5);
+      torso.rotation.set(-0.08 * wind, -0.36 * wind, 0);
+      head.rotation.set(0.03 * wind, 0.28 * wind, 0);
+      rightShoulder.rotation.set(-0.55 - 0.65 * wind, 0.34 * wind, 0.42 * wind);
+      rightElbow.rotation.set(-1.18 - 0.18 * wind, 0, 0);
+      leftShoulder.rotation.set(-0.35 * wind, 0.12 * wind, -0.2 * wind);
+      leftElbow.rotation.set(-0.45 * wind, 0, 0);
+    } else if (p < 0.65) {
+      const whip = smooth01((p - 0.28) / 0.24);
+      torso.rotation.set(-0.08 + 0.36 * whip, -0.36 + 0.78 * whip, 0);
+      head.rotation.set(0.03, 0.28 - 0.32 * whip, 0);
+      rightShoulder.rotation.set(-1.20 - 0.42 * whip, 0.34 - 0.62 * whip, 0.42 - 0.32 * whip);
+      rightElbow.rotation.set(-1.36 + 1.14 * whip, 0, 0);
+      leftShoulder.rotation.set(-0.35 + 0.55 * whip, 0.12 * (1 - whip), -0.24);
+      leftElbow.rotation.set(-0.45, 0, 0);
+      leftHip.rotation.x = -0.18 * whip;
+      leftKnee.rotation.x = 0.26 * whip;
+      rightHip.rotation.x = 0.18 * whip;
+    } else {
+      const rec = smooth01((p - 0.65) / 0.35);
+      torso.rotation.set(0.28 * (1 - rec) + breath * rec, 0.42 * (1 - rec), 0);
+      head.rotation.set(0, -0.04 * (1 - rec), 0);
+      rightShoulder.rotation.set(-1.62 + 0.64 * rec, -0.28 + 0.16 * rec, 0.1 + 0.02 * rec);
+      rightElbow.rotation.set(-0.22 - 0.5 * rec, 0, 0);
+      leftShoulder.rotation.set(0.2 * (1 - rec), 0, -0.24 + 0.15 * rec);
+      leftElbow.rotation.set(-0.45 + 0.31 * rec, 0, 0);
+      leftHip.rotation.x = -0.18 * (1 - rec);
+      leftKnee.rotation.x = 0.26 * (1 - rec);
+      rightHip.rotation.x = 0.18 * (1 - rec);
+    }
+  } else if (action === "staff_strike") {
+    // Heavy overhead/diagonal strike with wooden_staff / thai_sword / frying_pan
+    const GUARD = 0.48;
+    const RAISED = -0.68;
+    const STRIKE = 1.72;
+    if (p < 0.35) {
+      const wind = Math.sin((p / 0.35) * Math.PI * 0.5);
+      hips.position.y = 0.62 - 0.02 * wind;
+      torso.rotation.set(-0.18 * wind, -0.45 * wind, -0.12 * wind);
+      head.rotation.set(-0.08 * wind, 0.32 * wind, 0);
+      rightShoulder.rotation.set(-0.95 - 1.65 * wind, -0.25 * wind, 0.55 * wind);
+      rightElbow.rotation.set(-0.65 + 0.25 * wind, 0, 0);
+      leftShoulder.rotation.set(-1.15 * wind, 0.35 * wind, -0.25 * wind);
+      leftElbow.rotation.set(-0.75 * wind, 0, 0);
+      leftHip.rotation.x = -0.2 * wind;
+      leftKnee.rotation.x = 0.3 * wind;
+      rightHip.rotation.x = 0.25 * wind;
+      strikeWeaponAngle = GUARD + (RAISED - GUARD) * wind;
+    } else if (p < 0.5) {
+      const chop = smooth01((p - 0.35) / 0.11);
+      hips.position.y = 0.6 - 0.08 * chop;
+      torso.rotation.set(-0.18 + 0.52 * chop, -0.45 + 0.85 * chop, -0.12 + 0.28 * chop);
+      head.rotation.set(-0.08 + 0.16 * chop, 0.32 - 0.36 * chop, 0);
+      rightShoulder.rotation.set(-2.6 + 1.25 * chop, -0.25 + 0.32 * chop, 0.55 - 0.82 * chop);
+      rightElbow.rotation.set(-0.4 + 0.26 * chop, 0, 0);
+      leftShoulder.rotation.set(-1.15 + 0.35 * chop, 0.35 - 0.1 * chop, -0.25 - 0.15 * chop);
+      leftElbow.rotation.set(-0.75 - 0.1 * chop, 0, 0);
+      leftHip.rotation.x = -0.2 - 0.42 * chop;
+      leftKnee.rotation.x = 0.3 + 0.45 * chop;
+      rightHip.rotation.x = 0.25 + 0.2 * chop;
+      strikeWeaponAngle = RAISED + (STRIKE - RAISED) * chop;
+    } else if (p < 0.72) {
+      const impU = (p - 0.5) / 0.22;
+      const vib = Math.sin(t * 48 + ph) * 0.04 * (1 - impU);
+      hips.position.y = 0.52;
+      torso.rotation.set(0.34 + vib * 0.4, 0.4 + vib * 0.5, 0.16 + vib * 0.3);
+      head.rotation.set(0.08, -0.04, 0);
+      rightShoulder.rotation.set(-1.35 + vib, 0.07, -0.27);
+      rightElbow.rotation.set(-0.14, 0, 0);
+      leftShoulder.rotation.set(-0.8, 0.25, -0.4);
+      leftElbow.rotation.set(-0.85, 0, 0);
+      leftHip.rotation.x = -0.62;
+      leftKnee.rotation.x = 0.75;
+      rightHip.rotation.x = 0.45;
+      strikeWeaponAngle = STRIKE + vib * 0.45;
+    } else {
+      const rec = smooth01((p - 0.72) / 0.28);
+      hips.position.y = 0.52 + 0.1 * rec;
+      torso.rotation.set(0.34 * (1 - rec) + 0.06 * rec, 0.4 * (1 - rec), 0.16 * (1 - rec));
+      rightShoulder.rotation.set(-1.35 + 0.4 * rec, 0.07 * (1 - rec), -0.27 + 0.36 * rec);
+      rightElbow.rotation.set(-0.14 - 0.51 * rec, 0, 0);
+      leftShoulder.rotation.set(-0.8 * (1 - rec), 0.25 * (1 - rec), -0.4 + 0.3 * rec);
+      leftElbow.rotation.set(-0.85 + 0.71 * rec, 0, 0);
+      leftHip.rotation.x = -0.62 * (1 - rec);
+      leftKnee.rotation.x = 0.75 * (1 - rec);
+      rightHip.rotation.x = 0.45 * (1 - rec);
+      strikeWeaponAngle = STRIKE + (GUARD - STRIKE) * rec;
+    }
+  } else if (action === "carry_backpack" || (!action && pose === "carry_backpack")) {
+    if (evalState?.isWalking) {
+      const stridePhase = evalState.strideDist / (0.36 * bodyHeight);
+      const s = Math.sin(stridePhase * Math.PI);
+      const c = Math.cos(stridePhase * Math.PI);
+      hips.position.y = 0.62 + Math.abs(s) * 0.035;
+      torso.rotation.set(0.08, s * 0.06, 0);
+      leftHip.rotation.x = s * 0.58;
+      rightHip.rotation.x = -s * 0.58;
+      leftKnee.rotation.x = Math.max(0, -c) * 0.62;
+      rightKnee.rotation.x = Math.max(0, c) * 0.62;
+      applyCarryBackpackArms(rig, Math.sin(stridePhase * Math.PI * 2) * 0.04);
+    } else {
+      torso.rotation.x = 0.06 + breath;
+      head.rotation.set(0, Math.sin(t * 0.9 + ph) * 0.08, 0);
+      applyCarryBackpackArms(rig, Math.sin(t * 2.4 + ph) * 0.03);
+    }
+  } else if (action === "lift_heavy" || (!action && pose === "lift_heavy")) {
+    const u = action === "lift_heavy" ? p : 1;
+    if (u < 0.35) {
+      const crouch = smooth01(u / 0.35);
+      hips.position.y = 0.62 - 0.24 * crouch;
+      leftHip.rotation.set(-0.85 * crouch, 0, -0.14 * crouch);
+      rightHip.rotation.set(-0.85 * crouch, 0, 0.14 * crouch);
+      leftKnee.rotation.x = 1.38 * crouch;
+      rightKnee.rotation.x = 1.38 * crouch;
+      torso.rotation.x = 0.44 * crouch;
+      head.rotation.x = -0.22 * crouch;
+      leftShoulder.rotation.set(-0.95 * crouch, 0.18 * crouch, -0.14);
+      rightShoulder.rotation.set(-0.95 * crouch, -0.18 * crouch, 0.14);
+      leftElbow.rotation.set(-0.35 * crouch, 0, 0);
+      rightElbow.rotation.set(-0.35 * crouch, 0, 0);
+    } else if (u < 0.75) {
+      const lift = smooth01((u - 0.35) / 0.4);
+      const strain = Math.sin(t * 28 + ph) * 0.025 * Math.sin(lift * Math.PI);
+      hips.position.y = 0.38 + 0.22 * lift;
+      leftHip.rotation.set(-0.85 + 0.63 * lift, 0, -0.14);
+      rightHip.rotation.set(-0.85 + 0.63 * lift, 0, 0.14);
+      leftKnee.rotation.x = 1.38 - 0.98 * lift;
+      rightKnee.rotation.x = 1.38 - 0.98 * lift;
+      torso.rotation.set(0.44 - 0.56 * lift, strain, strain * 0.6);
+      head.rotation.set(-0.22 + 0.14 * lift, 0, strain);
+      leftShoulder.rotation.set(-0.95 - 0.25 * lift, 0.18 + 0.1 * lift, -0.14 + strain);
+      rightShoulder.rotation.set(-0.95 - 0.25 * lift, -0.18 - 0.1 * lift, 0.14 - strain);
+      leftElbow.rotation.set(-0.35 - 0.85 * lift, 0, 0);
+      rightElbow.rotation.set(-0.35 - 0.85 * lift, 0, 0);
+    } else {
+      const heft = Math.sin(t * 3.8 + ph) * 0.02;
+      const tremor = Math.sin(t * 22 + ph) * 0.01;
+      hips.position.y = 0.6 + heft * 0.4;
+      leftHip.rotation.set(-0.22, 0, -0.14);
+      rightHip.rotation.set(-0.22, 0, 0.14);
+      leftKnee.rotation.x = 0.4;
+      rightKnee.rotation.x = 0.4;
+      torso.rotation.set(-0.12 + heft, 0, tremor);
+      head.rotation.set(-0.08 + heft * 0.5, 0, 0);
+      leftShoulder.rotation.set(-1.2 + heft, 0.28, -0.14);
+      rightShoulder.rotation.set(-1.2 + heft, -0.28, 0.14);
+      leftElbow.rotation.set(-1.2, 0, 0);
+      rightElbow.rotation.set(-1.2, 0, 0);
+    }
+  } else if (action === "hold_hands" || (!action && pose === "hold_hands")) {
+    const holdSide = evalState?.holdHandSide || "right";
+    if (evalState?.isWalking) {
+      const stridePhase = evalState.strideDist / (0.36 * bodyHeight);
+      const s = Math.sin(stridePhase * Math.PI);
+      const c = Math.cos(stridePhase * Math.PI);
+      hips.position.y = 0.62 + Math.abs(s) * 0.035;
+      torso.rotation.y = s * 0.06;
+      leftHip.rotation.x = s * 0.56;
+      rightHip.rotation.x = -s * 0.56;
+      leftKnee.rotation.x = Math.max(0, -c) * 0.6;
+      rightKnee.rotation.x = Math.max(0, c) * 0.6;
+      applyHoldHandsArms(rig, holdSide, s * 0.08, holdingSomething, group.userData.holdHand, -s * 0.45);
+    } else {
+      torso.rotation.x = breath;
+      applyHoldHandsArms(rig, holdSide, Math.sin(t * 2.2 + ph) * 0.03, holdingSomething, group.userData.holdHand, 0);
+    }
+  } else if (action === "drag_actor") {
+    const tug = Math.sin(t * 5.2 + ph) * 0.05;
+    if (evalState?.isWalking) {
+      const stridePhase = evalState.strideDist / (0.32 * bodyHeight);
+      const s = Math.sin(stridePhase * Math.PI);
+      const c = Math.cos(stridePhase * Math.PI);
+      hips.position.y = 0.56 + Math.abs(s) * 0.03;
+      torso.rotation.set(0.36, -0.22 + s * 0.08, 0.05);
+      head.rotation.set(-0.14, 0.25, 0);
+      leftHip.rotation.x = -0.15 + s * 0.52;
+      rightHip.rotation.x = -0.15 - s * 0.52;
+      leftKnee.rotation.x = 0.36 + Math.max(0, -c) * 0.55;
+      rightKnee.rotation.x = 0.36 + Math.max(0, c) * 0.55;
+      rightShoulder.rotation.set(0.68 + s * 0.1, -0.2, 0.24);
+      rightElbow.rotation.set(-0.42, 0, 0);
+      leftShoulder.rotation.set(-0.55 - s * 0.28, 0.12, -0.18);
+      leftElbow.rotation.set(-0.92, 0, 0);
+    } else {
+      hips.position.y = 0.56 + Math.abs(tug) * 0.2;
+      torso.rotation.set(0.36 + tug, -0.24, 0.06);
+      head.rotation.set(-0.14, 0.28, 0);
+      leftHip.rotation.x = -0.35;
+      leftKnee.rotation.x = 0.55;
+      rightHip.rotation.x = 0.28;
+      rightKnee.rotation.x = 0.22;
+      rightShoulder.rotation.set(0.65 + tug * 1.4, -0.22, 0.24);
+      rightElbow.rotation.set(-0.45, 0, 0);
+      leftShoulder.rotation.set(-0.55 - tug, 0.12, -0.18);
+      leftElbow.rotation.set(-0.95, 0, 0);
+    }
+  } else if (action === "dragged" || (!action && pose === "dragged")) {
+    const moving = evalState ? evalState.strideDist > 0.01 : action === "dragged";
+    const phase = evalState?.strideDist
+      ? (evalState.strideDist / (0.28 * bodyHeight)) * Math.PI
+      : t * 6.5 + ph;
+    const stumble = moving ? Math.sin(phase) : Math.sin(t * 3.4 + ph) * 0.25;
+    hips.position.y = 0.52 + Math.abs(stumble) * 0.025;
+    torso.rotation.set(-0.32, stumble * 0.14, stumble * 0.06);
+    head.rotation.set(0.14, Math.sin(t * 7 + ph) * 0.16, -0.08);
+    rightShoulder.rotation.set(-1.35, -0.15, 0.18);
+    rightElbow.rotation.set(-0.22, 0, 0);
+    leftShoulder.rotation.set(-0.55, 0.1, -0.48 + stumble * 0.18);
+    leftElbow.rotation.set(-0.85, 0, 0);
+    leftHip.rotation.x = -0.38 + stumble * 0.28;
+    rightHip.rotation.x = -0.45 - stumble * 0.24;
+    leftKnee.rotation.x = 0.42 + Math.max(0, -stumble) * 0.36;
+    rightKnee.rotation.x = 0.36 + Math.max(0, stumble) * 0.36;
+  } else if (action === "shove") {
+    if (p < 0.25) {
+      const wind = Math.sin((p / 0.25) * Math.PI * 0.5);
+      torso.rotation.x = -0.14 * wind;
+      leftShoulder.rotation.set(-0.75 * wind, 0.15 * wind, -0.25 * wind);
+      rightShoulder.rotation.set(-0.75 * wind, -0.15 * wind, 0.25 * wind);
+      leftElbow.rotation.set(-1.55 * wind, 0, 0);
+      rightElbow.rotation.set(-1.55 * wind, 0, 0);
+    } else if (p < 0.6) {
+      const thrust = smooth01((p - 0.25) / 0.18);
+      hips.position.y = 0.62 - 0.04 * thrust;
+      torso.rotation.x = -0.14 + 0.42 * thrust;
+      head.rotation.x = -0.08 * thrust;
+      leftHip.rotation.x = -0.34 * thrust;
+      leftKnee.rotation.x = 0.48 * thrust;
+      rightHip.rotation.x = 0.28 * thrust;
+      rightKnee.rotation.x = 0.12 * thrust;
+      leftShoulder.rotation.set(-0.75 - 0.85 * thrust, 0.15 - 0.12 * thrust, -0.25 + 0.18 * thrust);
+      rightShoulder.rotation.set(-0.75 - 0.85 * thrust, -0.15 + 0.12 * thrust, 0.25 - 0.18 * thrust);
+      leftElbow.rotation.set(-1.55 + 1.47 * thrust, 0, 0);
+      rightElbow.rotation.set(-1.55 + 1.47 * thrust, 0, 0);
+    } else {
+      const rec = smooth01((p - 0.6) / 0.4);
+      hips.position.y = 0.58 + 0.04 * rec;
+      torso.rotation.x = 0.28 * (1 - rec) + breath * rec;
+      leftHip.rotation.x = -0.34 * (1 - rec);
+      leftKnee.rotation.x = 0.48 * (1 - rec);
+      rightHip.rotation.x = 0.28 * (1 - rec);
+      rightKnee.rotation.x = 0.12 * (1 - rec);
+      leftShoulder.rotation.set(-1.6 * (1 - rec), 0.03 * (1 - rec), -0.07 - 0.02 * rec);
+      rightShoulder.rotation.set(-1.6 * (1 - rec), -0.03 * (1 - rec), 0.07 + 0.02 * rec);
+      leftElbow.rotation.set(-0.08 - 0.06 * rec, 0, 0);
+      rightElbow.rotation.set(-0.08 - 0.06 * rec, 0, 0);
+    }
+  } else if (action === "pushed" || (!action && pose === "pushed")) {
+    const u = action === "pushed" ? p : 0.55;
+    const jolt = Math.sin(Math.min(1, u / 0.35) * Math.PI * 0.5) * (1 - 0.32 * smooth01((u - 0.6) / 0.4));
+    const step = Math.sin(u * Math.PI * 2.5) * (1 - u * 0.4);
+    hips.position.y = 0.62 - 0.06 * jolt;
+    scaleRoot.rotation.x = -0.18 * jolt;
+    torso.rotation.set(-0.28 * jolt, step * 0.16, step * 0.08);
+    head.rotation.set(-0.24 * jolt, -step * 0.18, 0);
+    leftShoulder.rotation.set(-0.95 * jolt, 0.2, -0.85 * jolt - 0.1);
+    rightShoulder.rotation.set(-0.95 * jolt, -0.2, 0.85 * jolt + 0.1);
+    leftElbow.rotation.set(-0.65 * jolt, 0, 0);
+    rightElbow.rotation.set(-0.65 * jolt, 0, 0);
+    leftHip.rotation.x = -0.32 * jolt + step * 0.35;
+    rightHip.rotation.x = -0.15 * jolt - step * 0.35;
+    leftKnee.rotation.x = 0.42 * jolt + Math.max(0, step) * 0.25;
+    rightKnee.rotation.x = 0.38 * jolt + Math.max(0, -step) * 0.25;
+  } else if (action === "hit_launch" || (!action && pose === "hit_launch")) {
+    const isActive = action === "hit_launch";
+    const u = isActive ? p : 1;
+    const tiltU = smooth01(Math.min(1, u / 0.85));
+    const airborne = isActive ? Math.sin(u * Math.PI) : 0;
+    const impactShake = isActive && u >= 0.84 && u < 0.98
+      ? Math.sin(t * 54 + ph) * 0.045 * (1 - (u - 0.84) / 0.14)
+      : 0;
+    if (!evalState && isActive) {
+      scaleRoot.position.y = 4 * 0.85 * u * (1 - u);
+    }
+    scaleRoot.rotation.x = -1.48 * tiltU;
+    scaleRoot.rotation.z = impactShake + 0.07 * tiltU;
+    hips.position.y = 0.62 - 0.42 * tiltU;
+    torso.rotation.set(-0.26 * airborne - 0.12 * tiltU, 0, impactShake);
+    head.rotation.set(-0.34 * tiltU, impactShake * 1.6, 0.06 * tiltU);
+    leftShoulder.rotation.set(-1.35 * tiltU - 0.35 * airborne, 0.18 * tiltU, -0.88 * tiltU - 0.35 * airborne);
+    rightShoulder.rotation.set(-1.28 * tiltU - 0.35 * airborne, -0.18 * tiltU, 0.88 * tiltU + 0.35 * airborne);
+    leftElbow.rotation.set(-0.52 * tiltU, 0, 0);
+    rightElbow.rotation.set(-0.58 * tiltU, 0, 0);
+    leftHip.rotation.set(-0.36 * tiltU - 0.38 * airborne, 0, -0.16 * tiltU);
+    rightHip.rotation.set(-0.24 * tiltU + 0.25 * airborne, 0, 0.18 * tiltU);
+    leftKnee.rotation.x = 0.44 * tiltU + 0.48 * airborne;
+    rightKnee.rotation.x = 0.32 * tiltU + 0.28 * airborne;
   } else if (action === "cast_spell") {
     const ramp = Math.sin(Math.min(1, p / 0.24) * Math.PI * 0.5);
     const fade = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1;
@@ -2412,6 +2751,9 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     rightShoulder.rotation.set(holdingSomething ? -1.05 + s * 0.25 : pump, 0, 0.08 + 0.06 * effort);
     leftElbow.rotation.set(-0.08 - (1.07 + Math.max(0, -s) * 0.25) * effort, 0, 0);
     rightElbow.rotation.set(holdingSomething ? -0.85 : -0.08 - (1.07 + Math.max(0, s) * 0.25) * effort, 0, 0);
+    if (pose === "carry_backpack") {
+      applyCarryBackpackArms(rig, Math.sin(runStep.angle * 2) * 0.04 * effort);
+    }
   } else {
     // 2. Standard poses
     switch (pose) {
@@ -2534,9 +2876,11 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
 
   // Item actions were authored for the right arm; reflect their joint rotations
   // across the sagittal plane when the selected socket is on the left.
-  const itemAction = ["pick_up", "put_down", "hold", "hand_over", "receive", "drop_spill", "throw_at", "sword_clash"].includes(action);
-  const carryPose = holdingSomething && ((!action && pose === "idle") ||
-    ["walk", "walk_in", "turn_to", "look_at", "sit_talk", "stand_up", "zombie_walk", "sneak"].includes(action));
+  const itemAction = ["pick_up", "put_down", "hold", "hand_over", "receive", "drop_spill", "throw_at", "splash_throw", "sword_clash", "staff_strike"].includes(action);
+  const carryPose = holdingSomething && pose !== "carry_backpack" && pose !== "hold_hands" && (
+    (!action && pose === "idle") ||
+    ["walk", "walk_in", "turn_to", "look_at", "sit_talk", "stand_up", "zombie_walk", "sneak"].includes(action)
+  );
   if (group.userData.holdHand === "left" && (itemAction || carryPose)) {
     for (const [left, right] of [[leftShoulder, rightShoulder], [leftElbow, rightElbow]]) {
       const { x, y, z } = left.rotation;
@@ -2546,10 +2890,16 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   }
   // Let the wrist counter the elbow bend to keep cups and other upright items readable,
   // while letting dynamic slash/throw actions swing naturally with the forearm.
+  const panOffset = group.userData.hold === "frying_pan" ? -Math.PI * 0.5 : 0;
   for (const [socket, shoulder, elbow] of [[rig.leftHandSocket, leftShoulder, leftElbow], [rig.rightHandSocket, rightShoulder, rightElbow]]) {
     if (action === "sword_clash" && swordBladeAngle !== null) {
       // Solve the wrist so the blade points along the authored direction regardless of arm pose
       socket.rotation.x = swordBladeAngle - (shoulder.rotation.x + elbow.rotation.x);
+    } else if (action === "staff_strike" && strikeWeaponAngle !== null) {
+      socket.rotation.x = (strikeWeaponAngle + panOffset) - (shoulder.rotation.x + elbow.rotation.x);
+    } else if (action === "splash_throw") {
+      const tip = p >= 0.28 && p <= 0.7 ? Math.sin(((p - 0.28) / 0.42) * Math.PI) * 0.48 : 0;
+      socket.rotation.x = Math.min(1.55, Math.max(-0.45, -(shoulder.rotation.x + elbow.rotation.x) * 0.85 + tip));
     } else if (action === "throw_at") {
       socket.rotation.x = 0.05;
     } else {
@@ -2611,16 +2961,18 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   const explicitExpr = opts.expression || rig.expression || group.userData.expression || null;
   const expr = explicitExpr || (
     hit > 0.2 ? "surprised"
+    : (pose === "hit_launch" || action === "hit_launch") ? (p > 0.72 ? "scared" : "surprised")
     : (pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down") ? (p > 0.55 ? "scared" : "surprised")
+    : (pose === "pushed" || action === "pushed") ? "surprised"
     : (pose === "ride_moto" || action === "ride_moto" || pose === "drive_car" || action === "drive_car") ? "cool"
     : (pose === "shocked" || action === "shocked" || (action === "drop_spill" && p > 0.15)) ? "surprised"
-    : (pose === "scared" || action === "scared" || pose === "hide_behind") ? "scared"
-    : (action === "sword_clash" || action === "throw_at") ? "angry"
-    : (action === "cast_spell" || action === "sneak" || pose === "sneak") ? "serious"
+    : (pose === "scared" || action === "scared" || pose === "hide_behind" || pose === "dragged" || action === "dragged") ? "scared"
+    : (action === "sword_clash" || action === "throw_at" || action === "splash_throw" || action === "staff_strike" || action === "shove") ? "angry"
+    : (action === "cast_spell" || action === "sneak" || pose === "sneak" || action === "lift_heavy" || pose === "lift_heavy" || action === "drag_actor") ? "serious"
     : (action === "zombie_walk" || pose === "zombie_walk") ? "tired"
     : pose === "sad" ? "sad"
     : (pose === "thinking" || pose === "pointing") ? "curious"
-    : (pose === "cheering" || pose === "waving") ? "happy"
+    : (pose === "cheering" || pose === "waving" || pose === "hold_hands" || action === "hold_hands" || pose === "carry_backpack" || action === "carry_backpack") ? "happy"
     : "neutral"
   );
 

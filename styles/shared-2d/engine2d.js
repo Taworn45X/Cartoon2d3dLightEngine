@@ -31,13 +31,49 @@ import {
 } from "./craft2d.js";
 
 const CHARACTER_PROP_TYPES = new Set(["character", "person", "stickman"]);
-const VFX_ACTIONS = new Set(["drop_spill", "throw_at", "sword_clash", "cast_spell"]);
+const KEEP_AFTER_POSE_ACTIONS = new Set([
+  "drop_spill",
+  "knockback",
+  "fall_down",
+  "hit_launch",
+  "ride_moto",
+  "drive_car",
+]);
+const KEEP_AFTER_VFX_ACTIONS = new Set(["drop_spill"]);
+const VFX_ACTIONS = new Set([
+  "drop_spill",
+  "throw_at",
+  "splash_throw",
+  "sword_clash",
+  "staff_strike",
+  "cast_spell",
+  "shove",
+]);
 const DIRECTIONAL_TARGET_ACTIONS = new Set([
   "throw_at",
+  "splash_throw",
   "sword_clash",
+  "staff_strike",
   "cast_spell",
   "hand_over",
   "open_door",
+  "shove",
+]);
+const TARGET_FACING_REACTIONS = new Set([
+  "knockback",
+  "fall_down",
+  "pushed",
+  "hit_launch",
+  "dragged",
+]);
+const LOCOMOTION_MOVE_ACTIONS = new Set([
+  "walk",
+  "zombie_walk",
+  "sneak",
+  "carry_backpack",
+  "hold_hands",
+  "drag_actor",
+  "dragged",
 ]);
 const KNOWN_HAND_ITEMS = new Set([
   "magnifier",
@@ -93,12 +129,13 @@ function resolveActorTimeline(actor, shotPose, progress) {
     const end = Math.max(start + 0.001, Number(actor.actionEnd ?? defaultEnd));
     const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
     const inWin = progress >= start && progress <= end;
-    const keepAfter = ["drop_spill", "knockback", "fall_down", "ride_moto", "drive_car"].includes(actor.action) && progress > end;
-    const active = inWin || keepAfter;
+    const keepPoseAfter = KEEP_AFTER_POSE_ACTIONS.has(actor.action) && progress > end;
+    const keepVfxAfter = KEEP_AFTER_VFX_ACTIONS.has(actor.action) && progress > end;
+    const active = inWin || keepPoseAfter;
     return {
       pose: basePose,
       action: active ? actor.action : null,
-      actionProgress: keepAfter ? 1 : u,
+      actionProgress: keepPoseAfter ? 1 : u,
       target: actor.target || null,
       seatOn: actor.seatOn || null,
       object: actor.object || null,
@@ -107,16 +144,20 @@ function resolveActorTimeline(actor, shotPose, progress) {
       start,
       end,
       vfxSteps:
-        VFX_ACTIONS.has(actor.action) && (inWin || keepAfter)
+        VFX_ACTIONS.has(actor.action) && (inWin || keepVfxAfter)
           ? [
               {
                 action: actor.action,
-                u: keepAfter ? 1 : u,
+                u: keepVfxAfter ? 1 : u,
+                start,
+                end,
                 target: actor.target || null,
                 object: actor.object || null,
                 hold: actor.hold || null,
+                from: actor.from || null,
                 to: actor.to || null,
                 placePos: actor.placePos || null,
+                spillColor: actor.spillColor || null,
               },
             ]
           : [],
@@ -124,7 +165,8 @@ function resolveActorTimeline(actor, shotPose, progress) {
   }
 
   if (Array.isArray(actor.sequence) && actor.sequence.length > 0) {
-    let activeStep = null;
+    let inWinStep = null;
+    let lastCompletedStep = null;
     const vfxSteps = [];
     for (const st of actor.sequence) {
       if (!st || !st.action) continue;
@@ -132,21 +174,30 @@ function resolveActorTimeline(actor, shotPose, progress) {
       const end = Math.max(start + 0.001, Number(st.end ?? 1));
       const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
       const inWin = progress >= start && progress <= end;
-      const keepAfter = ["drop_spill", "knockback", "fall_down", "ride_moto", "drive_car"].includes(st.action) && progress > end;
-      if (inWin) activeStep = { ...st, start, end, u };
-      else if (!activeStep && keepAfter) activeStep = { ...st, start, end, u: 1 };
-      if (VFX_ACTIONS.has(st.action) && (inWin || keepAfter)) {
+      const keepPoseAfter = KEEP_AFTER_POSE_ACTIONS.has(st.action) && progress > end;
+      const keepVfxAfter = KEEP_AFTER_VFX_ACTIONS.has(st.action) && progress > end;
+      if (inWin) {
+        inWinStep = { ...st, start, end, u };
+      } else if (progress > end) {
+        lastCompletedStep = { ...st, start, end, u: 1, keepPoseAfter };
+      }
+      if (VFX_ACTIONS.has(st.action) && (inWin || keepVfxAfter)) {
         vfxSteps.push({
           action: st.action,
-          u: keepAfter ? 1 : u,
+          u: keepVfxAfter ? 1 : u,
+          start,
+          end,
           target: st.target || actor.target || null,
           object: st.object || actor.object || null,
           hold: st.hold || actor.hold || null,
+          from: st.from || actor.from || null,
           to: st.to || actor.to || null,
           placePos: st.placePos || actor.placePos || null,
+          spillColor: st.spillColor || actor.spillColor || null,
         });
       }
     }
+    const activeStep = inWinStep || (lastCompletedStep?.keepPoseAfter ? lastCompletedStep : null);
     if (activeStep) {
       return {
         pose: activeStep.pose || basePose,
@@ -854,6 +905,268 @@ function drawCastSpellVfx(ctx, vfx) {
   ctx.restore();
 }
 
+function drawSplashThrowVfx(ctx, vfx) {
+  const { startX, startY, endX, endY, scale, u, pal, stroke, seed } = vfx;
+  if (u < 0.16 || u > 0.96) return;
+
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist = Math.max(40 * scale, Math.hypot(dx, dy));
+  const baseAngle = Math.atan2(dy, dx);
+
+  ctx.save();
+
+  // 1. Sweeping fan sheet of liquid arcing out of the cup
+  if (u >= 0.18 && u <= 0.56) {
+    const sweepU = (u - 0.18) / 0.38;
+    const fade = 1 - Math.pow(sweepU, 1.6);
+    const reach = dist * Math.min(0.82, 0.25 + sweepU * 0.9);
+    const spread = 0.28 + sweepU * 0.12;
+    ctx.save();
+    ctx.globalAlpha *= fade * 0.72;
+    ctx.fillStyle = pal.fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(
+      startX + Math.cos(baseAngle - spread * 0.65) * reach * 0.6,
+      startY + Math.sin(baseAngle - spread * 0.65) * reach * 0.6,
+      startX + Math.cos(baseAngle - spread) * reach,
+      startY + Math.sin(baseAngle - spread) * reach + 18 * scale * sweepU
+    );
+    ctx.quadraticCurveTo(
+      startX + Math.cos(baseAngle) * reach * 1.12,
+      startY + Math.sin(baseAngle) * reach * 1.12 + 22 * scale * sweepU,
+      startX + Math.cos(baseAngle + spread) * reach,
+      startY + Math.sin(baseAngle + spread) * reach + 24 * scale * sweepU
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = pal.shine;
+    ctx.lineWidth = Math.max(1.5, 3.2 * scale);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(startX + Math.cos(baseAngle) * 14 * scale, startY + Math.sin(baseAngle) * 14 * scale);
+    ctx.quadraticCurveTo(
+      startX + Math.cos(baseAngle - 0.08) * reach * 0.55,
+      startY + Math.sin(baseAngle - 0.08) * reach * 0.55,
+      startX + Math.cos(baseAngle - spread * 0.45) * reach * 0.88,
+      startY + Math.sin(baseAngle - spread * 0.45) * reach * 0.88 + 14 * scale * sweepU
+    );
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Fan of cel-shaded liquid droplets spraying toward target
+  if (u >= 0.2 && u <= 0.92) {
+    const spraySpan = (u - 0.2) / 0.72;
+    for (let i = 0; i < 16; i++) {
+      const localU = Math.max(0, Math.min(1, spraySpan * 1.38 - (i % 4) * 0.07));
+      if (localU <= 0 || localU >= 1) continue;
+      const spread = (i / 15 - 0.5) * 0.74 + (seededUnit(seed + i * 17) - 0.5) * 0.08;
+      const spdMult = 0.72 + seededUnit(seed + i * 29) * 0.46;
+      const ang = baseAngle + spread;
+      const d = dist * localU * spdMult;
+      const grav = 46 * scale * localU * localU;
+      const px = startX + Math.cos(ang) * d;
+      const py = startY + Math.sin(ang) * d + grav;
+      const rx = (6.5 + seededUnit(seed + i * 41) * 4.5) * scale * (1 - localU * 0.22);
+      const ry = rx * 0.52;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(ang);
+      ctx.fillStyle = pal.fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(1.4, 2.2 * scale);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.shine;
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.2, -ry * 0.2, Math.max(1, rx * 0.38), Math.max(0.8, ry * 0.34), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 3. Target impact splash beads & ring
+  if (u >= 0.52) {
+    const impU = Math.max(0, Math.min(1, (u - 0.52) / 0.44));
+    const fade = 1 - Math.pow(impU, 1.5);
+    ctx.save();
+    ctx.globalAlpha *= fade;
+    ctx.strokeStyle = pal.shine;
+    ctx.lineWidth = Math.max(1.8, (4.2 - 2.2 * impU) * scale);
+    ctx.beginPath();
+    ctx.arc(endX, endY, (18 + 52 * impU) * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + seededUnit(seed + i * 19) * 0.35;
+      const r = (14 + 62 * impU) * scale;
+      const bx = endX + Math.cos(ang) * r;
+      const by = endY + Math.sin(ang) * r + 24 * impU * impU * scale;
+      ctx.fillStyle = pal.fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(1.4, 2 * scale);
+      ctx.beginPath();
+      ctx.arc(bx, by, Math.max(2, (5.5 - impU * 2.5) * scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawStaffStrikeVfx(ctx, vfx) {
+  const { cx, cy, targetX, targetY, groundY, scale, dir, u, item, stroke, seed } = vfx;
+  if (u < 0.28 || u > 0.96) return;
+
+  ctx.save();
+  const isSteel = item === "thai_sword";
+  const rimCol = isSteel ? "rgba(56, 189, 248, 0.62)" : "rgba(251, 191, 36, 0.72)";
+
+  // 1. Heavy overhead-to-diagonal downward strike crescent
+  if (u >= 0.28 && u <= 0.66) {
+    const slashU = Math.min(1, (u - 0.28) / 0.18);
+    const fadeSlash = u > 0.48 ? Math.max(0, 1 - (u - 0.48) / 0.18) : 1;
+    const rad = (112 + 24 * slashU) * scale;
+    const arcCx = cx + dir * 24 * scale;
+    const arcCy = cy - 28 * scale;
+    const angle = dir > 0 ? -0.22 : Math.PI + 0.22;
+    ctx.save();
+    ctx.globalAlpha *= fadeSlash;
+    drawSlashCrescent(ctx, arcCx, arcCy, rad, angle, 2.1 * slashU, 26 * scale, rimCol);
+    ctx.restore();
+  }
+
+  // 2. Shockwave burst on target upon heavy impact
+  if (u >= 0.42) {
+    const impU = Math.max(0, Math.min(1, (u - 0.42) / 0.54));
+    const ease = 1 - Math.pow(1 - impU, 2.2);
+    const fade = 1 - Math.pow(impU, 1.45);
+    ctx.save();
+    ctx.globalAlpha *= fade;
+
+    // Ground elliptical shockwave ring
+    const gx = targetX;
+    const gy = groundY ?? targetY + 180 * scale;
+    const gRx = (28 + 118 * ease) * scale;
+    const gRy = gRx * 0.3;
+    ctx.strokeStyle = "rgba(254, 240, 138, 0.85)";
+    ctx.lineWidth = Math.max(2, (6.5 - 3.5 * impU) * scale);
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, gRx, gRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.translate(targetX, targetY);
+
+    // Impact flash wash
+    const flashR = Math.max(4, (54 + 66 * ease) * scale);
+    const flashGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, flashR);
+    flashGrad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+    flashGrad.addColorStop(0.4, "rgba(254, 240, 138, 0.72)");
+    flashGrad.addColorStop(0.75, "rgba(249, 115, 22, 0.28)");
+    flashGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+    ctx.fillStyle = flashGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, flashR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dual expanding circular shockwave rings
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.lineWidth = Math.max(2, (7 - 4.2 * impU) * scale);
+    ctx.beginPath();
+    ctx.arc(0, 0, (24 + 108 * ease) * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = isSteel ? "rgba(56, 189, 248, 0.85)" : "rgba(251, 146, 60, 0.85)";
+    ctx.lineWidth = Math.max(1.8, (4.5 - 2.5 * impU) * scale);
+    ctx.beginPath();
+    ctx.arc(0, 0, (14 + 72 * ease) * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp cel-shaded starburst
+    const rOuter = (36 + 56 * ease) * scale * (1 - impU * 0.35);
+    const rInner = rOuter * 0.38;
+    ctx.fillStyle = "#fde047";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(2, 3 * scale);
+    ctx.beginPath();
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const r = i % 2 === 0 ? rOuter : rInner;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Radial flying impact sparks
+    ctx.lineCap = "round";
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + (seededUnit(seed + i * 11) - 0.5) * 0.3;
+      const d0 = (26 + 76 * ease) * scale;
+      const d1 = d0 + (22 - 10 * impU) * scale;
+      ctx.strokeStyle = i % 2 === 0 ? "#fef08a" : "#fb923c";
+      ctx.lineWidth = Math.max(2, (5 - 2.6 * impU) * scale);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * d0, Math.sin(ang) * d0);
+      ctx.lineTo(Math.cos(ang) * d1, Math.sin(ang) * d1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawShoveVfx(ctx, vfx) {
+  const { cx, cy, scale, dir, u, stroke } = vfx;
+  if (u < 0.28 || u > 0.78) return;
+  const impU = (u - 0.28) / 0.5;
+  const fade = 1 - Math.pow(impU, 1.5);
+  ctx.save();
+  ctx.globalAlpha *= fade;
+  ctx.translate(cx, cy);
+
+  // Expanding air-wave shock arcs radiating forward
+  ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) {
+    const r = (22 + i * 16 + 44 * impU) * scale;
+    ctx.strokeStyle = i === 0 ? "#ffffff" : "rgba(226, 232, 240, 0.75)";
+    ctx.lineWidth = Math.max(1.8, (4.5 - i * 0.8 - 2 * impU) * scale);
+    ctx.beginPath();
+    const arcStart = dir > 0 ? -0.65 : Math.PI - 0.65;
+    ctx.arc(0, 0, r, arcStart, arcStart + 1.3);
+    ctx.stroke();
+  }
+
+  // Crisp comic force lines
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = Math.max(1.8, 3 * scale);
+  for (const vy of [-24, 0, 24]) {
+    const x0 = dir * (12 + 24 * impU) * scale;
+    const x1 = x0 + dir * (28 - 10 * impU) * scale;
+    ctx.beginPath();
+    ctx.moveTo(x0, vy * scale);
+    ctx.lineTo(x1, vy * 1.15 * scale);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 const LAYER_ORDER = Object.freeze({
   background: 0,
   midground: 1,
@@ -1122,6 +1435,8 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
       const tl = resolveActorTimeline(a, shot.pose, progress);
       if (tl.action === "sword_clash" || tl.action === "cast_spell") {
         impactActions.push({ action: tl.action, u: tl.actionProgress });
+      } else if (tl.action === "staff_strike") {
+        impactActions.push({ action: "sword_clash", u: tl.actionProgress });
       }
     }
     const cam = evaluateCameraTransform(camera, progress, t, { impactActions });
@@ -1231,147 +1546,311 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
       });
     }
 
-    const preparedActors = actorSpecs.map((actor, idx) => {
+    const baseActors = actorSpecs.map((actor, idx) => {
       const lookRes = catalog && (actor.cast || actor.character)
         ? resolveCharacterLook(catalog, actor, castMap)
         : { look: null };
       const placement = resolveCanvasCoords(actor, idx, actorSpecs.length, true);
       const actorId = actor.id || actor._id || actor.cast || `actor-${idx}`;
-      const timeline = resolveActorTimeline(actor, shot.pose, progress);
-
-      let drawX = placement.x;
-      let drawY = placement.y;
-      let drawScale = placement.scale;
-      let drawPose = timeline.pose;
-      let drawAction = timeline.action;
-      let actionProgress = timeline.actionProgress;
-      let runDirection = 1;
-      let inVehicle = null;
-      let overrideLayerRank = placement.layerRank;
-      let sortY = null;
-
-      if (drawAction === "ride_moto" || drawAction === "drive_car" || (!drawAction && (drawPose === "ride_moto" || drawPose === "drive_car"))) {
-        const isMoto = drawAction === "ride_moto" || (!drawAction && drawPose === "ride_moto");
-        const vehTargetId = timeline.target || timeline.seatOn || null;
-        let vehEntry = vehTargetId ? envPropsById.get(vehTargetId) || null : null;
-        if (!vehEntry) {
-          vehEntry = envPropEntries.find((e) =>
-            isMoto
-              ? e.propType === "dek_waen_moto"
-              : e.propType === "civic_car" || e.propType === "racing_pickup" || e.propType === "car"
-          ) || null;
-        }
-        if (vehEntry) {
-          if (Array.isArray(timeline.from) || Array.isArray(timeline.to)) {
-            const start = timeline.start;
-            const end = timeline.end;
-            const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
-            const ease = u * u * (3 - 2 * u);
-            const startX = Array.isArray(timeline.from) ? 540 + Number(timeline.from[0] ?? 0) * 175 : vehEntry.placement.x;
-            const endX = Array.isArray(timeline.to) ? 540 + Number(timeline.to[0] ?? 0) * 175 : vehEntry.placement.x;
-            vehEntry.x = Math.max(100, Math.min(CANVAS_W - 100, startX + (endX - startX) * ease));
-            if (Math.abs(endX - startX) > 2) {
-              vehEntry.facingDir = Math.sign(endX - startX);
-            }
-            const tp = targetPositions.get(vehEntry.propId);
-            if (tp) tp.x = vehEntry.x;
-          }
-          const vDir = vehEntry.facingDir;
-          runDirection = vDir;
-          overrideLayerRank = vehEntry.placement.layerRank;
-          sortY = vehEntry.y + 1;
-          if (vehEntry.propType === "dek_waen_moto") {
-            drawX = vehEntry.x - vDir * 10 * vehEntry.scale;
-            drawY = vehEntry.y - 42 * vehEntry.scale;
-            drawScale = Math.min(drawScale, vehEntry.scale * 0.76);
-            inVehicle = "moto";
-          } else {
-            const seatXOff = vehEntry.propType === "racing_pickup" ? 36 : 8;
-            drawX = vehEntry.x + vDir * seatXOff * vehEntry.scale;
-            drawY = vehEntry.y - 44 * vehEntry.scale;
-            drawScale = Math.min(drawScale, vehEntry.scale * 0.56);
-            inVehicle = "car";
-          }
-        }
-      } else if (drawAction === "run") {
-        const start = timeline.start;
-        const end = timeline.end;
-        const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
-        const ease = u * u * (3 - 2 * u);
-        const startX = Array.isArray(timeline.from)
-          ? placement.x + timeline.from[0] * 180
-          : actor.enterFrom === "right"
-            ? 1240
-            : -160;
-        const endX = Array.isArray(timeline.to) ? placement.x + timeline.to[0] * 180 : placement.x;
-        drawX = startX + (endX - startX) * ease;
-        if (progress >= start && progress < end && endX !== startX) {
-          drawPose = "running";
-          actionProgress = u;
-          runDirection = Math.sign(endX - startX);
-        } else {
-          drawAction = null;
-        }
-      } else if (
-        (drawAction === "walk" || drawAction === "zombie_walk" || drawAction === "sneak") &&
-        (Array.isArray(timeline.from) || Array.isArray(timeline.to))
-      ) {
-        const start = timeline.start;
-        const end = timeline.end;
-        const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
-        const ease = u * u * (3 - 2 * u);
-        const startX = Array.isArray(timeline.from) ? 540 + Number(timeline.from[0] ?? 0) * 175 : placement.x;
-        const endX = Array.isArray(timeline.to) ? 540 + Number(timeline.to[0] ?? 0) * 175 : placement.x;
-        drawX = Math.max(120, Math.min(CANVAS_W - 120, startX + (endX - startX) * ease));
-        if (endX !== startX) {
-          runDirection = Math.sign(endX - startX);
-        }
-      } else if (drawAction === "approach_walk" || drawAction === "approach_run") {
-        const start = timeline.start;
-        const end = timeline.end;
-        const u = Math.max(0, Math.min(1, (progress - start) / (end - start)));
-        const ease = u * u * (3 - 2 * u);
-        drawScale = 0.24 + (placement.scale - 0.24) * ease;
-        drawY = placement.y - 190 * (1 - ease);
-        if (progress >= start && progress < end) {
-          drawPose = drawAction === "approach_run" ? "running" : "walking";
-          actionProgress = u;
-        } else if (isRunAction(drawAction)) {
-          drawAction = null;
-        }
-      }
-
-      const info = {
-        actor,
-        idx,
-        actorId,
-        lookRes,
-        placement: { ...placement, layerRank: overrideLayerRank },
-        timeline,
-        drawX,
-        drawY,
-        sortY: sortY ?? drawY,
-        drawScale,
-        drawPose,
-        drawAction,
-        actionProgress,
-        runDirection,
-        inVehicle,
-      };
-      const posEntry = {
-        canonicalId: actorId,
-        x: drawX,
-        y: drawY,
-        scale: drawScale,
-        layerRank: placement.layerRank,
-        isActor: true,
-      };
-      targetPositions.set(actorId, posEntry);
-      if (actor.cast && !targetPositions.has(actor.cast)) {
-        targetPositions.set(actor.cast, posEntry);
-      }
-      return info;
+      return { actor, idx, actorId, lookRes, placement };
     });
+
+    const clampCanvasX = (vx) => Math.max(120, Math.min(CANVAS_W - 120, vx));
+    const smooth01 = (v) => {
+      const c = Math.max(0, Math.min(1, v));
+      return c * c * (3 - 2 * c);
+    };
+
+    const resolveActorFacing = (actor, drawAction, drawX, runDirection, inVehicle, targetInfo) => {
+      if (inVehicle) return runDirection;
+      if (drawAction === "run") return runDirection;
+      if (LOCOMOTION_MOVE_ACTIONS.has(drawAction) && (actor.from || actor.to) && !TARGET_FACING_REACTIONS.has(drawAction)) {
+        return runDirection;
+      }
+      if (actor.facing === "left" || actor.facing === "three-quarter-left") return -1;
+      if (actor.facing === "right" || actor.facing === "three-quarter-right") return 1;
+      if (
+        targetInfo &&
+        (DIRECTIONAL_TARGET_ACTIONS.has(drawAction) || TARGET_FACING_REACTIONS.has(drawAction)) &&
+        Math.abs(targetInfo.x - drawX) > 20
+      ) {
+        return targetInfo.x < drawX ? -1 : 1;
+      }
+      return runDirection || 1;
+    };
+
+    const solveActorTransformsAt = (evalProgress, mutateVehicles = false) => {
+      const snapTargets = new Map();
+      for (const [k, v] of targetPositions.entries()) {
+        snapTargets.set(k, { ...v });
+      }
+
+      const list = baseActors.map((base) => {
+        const { actor, idx, actorId, lookRes, placement } = base;
+        const timeline = resolveActorTimeline(actor, shot.pose, evalProgress);
+        let drawX = placement.x;
+        let drawY = placement.y;
+        let drawScale = placement.scale;
+        let drawPose = timeline.pose;
+        let drawAction = timeline.action;
+        let actionProgress = timeline.actionProgress;
+        let runDirection = 1;
+        let inVehicle = null;
+        let isMoving = false;
+        let overrideLayerRank = placement.layerRank;
+        let sortY = null;
+
+        const rawSteps = actor.action
+          ? [
+              {
+                action: actor.action,
+                start: timeline.start,
+                end: timeline.end,
+                target: actor.target || null,
+                seatOn: actor.seatOn || null,
+                from: actor.from || null,
+                to: actor.to || null,
+                pose: actor.pose || null,
+              },
+            ]
+          : Array.isArray(actor.sequence)
+            ? actor.sequence
+                .filter((st) => st && st.action)
+                .map((st) => {
+                  const start = Number(st.start ?? 0);
+                  const end = Math.max(start + 0.001, Number(st.end ?? 1));
+                  return { ...st, start, end };
+                })
+            : [];
+
+        const displacementSteps = [];
+        let handledVehicle = false;
+        let itemReleased = false;
+
+        for (const st of rawSteps) {
+          if (evalProgress < st.start) continue;
+          const stepU = Math.max(0, Math.min(1, (evalProgress - st.start) / (st.end - st.start)));
+          const ease = smooth01(stepU);
+          const stepInWin = evalProgress >= st.start && evalProgress < st.end;
+
+          if (st.action === "drop_spill" && stepU >= 0.18) {
+            itemReleased = true;
+          } else if (st.action === "throw_at" && stepU >= 0.33) {
+            itemReleased = true;
+          } else if (st.action === "pick_up" && stepU >= 0.5) {
+            itemReleased = false;
+          }
+
+          if (st.action === "ride_moto" || st.action === "drive_car") {
+            handledVehicle = true;
+            const isMoto = st.action === "ride_moto";
+            const vehTargetId = st.target || st.seatOn || actor.target || actor.seatOn || null;
+            let vehEntry = vehTargetId ? envPropsById.get(vehTargetId) || null : null;
+            if (!vehEntry) {
+              vehEntry = envPropEntries.find((e) =>
+                isMoto
+                  ? e.propType === "dek_waen_moto"
+                  : e.propType === "civic_car" || e.propType === "racing_pickup" || e.propType === "car"
+              ) || null;
+            }
+            if (vehEntry) {
+              let vx = vehEntry.placement.x;
+              let vDir = vehEntry.facingDir;
+              const fromArr = st.from || actor.from;
+              const toArr = st.to || actor.to;
+              if (Array.isArray(fromArr) || Array.isArray(toArr)) {
+                const startX = Array.isArray(fromArr) ? 540 + Number(fromArr[0] ?? 0) * 175 : vx;
+                const endX = Array.isArray(toArr) ? 540 + Number(toArr[0] ?? 0) * 175 : vx;
+                vx = Math.max(100, Math.min(CANVAS_W - 100, startX + (endX - startX) * ease));
+                if (Math.abs(endX - startX) > 2) vDir = Math.sign(endX - startX);
+              }
+              if (mutateVehicles) {
+                vehEntry.x = vx;
+                vehEntry.facingDir = vDir;
+                const tp = snapTargets.get(vehEntry.propId);
+                if (tp) tp.x = vx;
+              }
+              runDirection = vDir;
+              overrideLayerRank = vehEntry.placement.layerRank;
+              sortY = vehEntry.y + 1;
+              if (vehEntry.propType === "dek_waen_moto") {
+                drawX = vx - vDir * 10 * vehEntry.scale;
+                drawY = vehEntry.y - 42 * vehEntry.scale;
+                drawScale = Math.min(drawScale, vehEntry.scale * 0.76);
+                inVehicle = "moto";
+              } else {
+                const seatXOff = vehEntry.propType === "racing_pickup" ? 36 : 8;
+                drawX = vx + vDir * seatXOff * vehEntry.scale;
+                drawY = vehEntry.y - 44 * vehEntry.scale;
+                drawScale = Math.min(drawScale, vehEntry.scale * 0.56);
+                inVehicle = "car";
+              }
+            }
+          } else if (st.action === "run") {
+            const fromArr = st.from || actor.from;
+            const toArr = st.to || actor.to;
+            const startX = Array.isArray(fromArr)
+              ? placement.x + Number(fromArr[0] ?? 0) * 180
+              : actor.enterFrom === "right"
+                ? 1240
+                : -160;
+            const endX = Array.isArray(toArr) ? placement.x + Number(toArr[0] ?? 0) * 180 : placement.x;
+            drawX = startX + (endX - startX) * ease;
+            if (Math.abs(endX - startX) > 1e-3) runDirection = Math.sign(endX - startX);
+            if (stepInWin && endX !== startX) {
+              drawPose = "running";
+              actionProgress = stepU;
+              isMoving = true;
+            } else if (drawAction === "run" && !stepInWin) {
+              drawAction = null;
+            }
+          } else if (LOCOMOTION_MOVE_ACTIONS.has(st.action) && (Array.isArray(st.from || actor.from) || Array.isArray(st.to || actor.to))) {
+            const fromArr = st.from || actor.from;
+            const toArr = st.to || actor.to;
+            const startX = Array.isArray(fromArr) ? 540 + Number(fromArr[0] ?? 0) * 175 : drawX;
+            const endX = Array.isArray(toArr) ? 540 + Number(toArr[0] ?? 0) * 175 : drawX;
+            drawX = clampCanvasX(startX + (endX - startX) * ease);
+            if (Math.abs(endX - startX) > 1e-3) runDirection = Math.sign(endX - startX);
+            if (stepInWin && Math.abs(endX - startX) > 1) isMoving = true;
+          } else if (st.action === "approach_walk" || st.action === "approach_run") {
+            drawScale = 0.24 + (placement.scale - 0.24) * ease;
+            drawY = placement.y - 190 * (1 - ease);
+            if (stepInWin) {
+              drawPose = st.action === "approach_run" ? "running" : "walking";
+              actionProgress = stepU;
+              isMoving = true;
+            } else if (drawAction === st.action && isRunAction(drawAction)) {
+              drawAction = null;
+            }
+          } else if (st.action === "knockback" || st.action === "fall_down" || st.action === "pushed" || st.action === "hit_launch") {
+            displacementSteps.push({ st, stepU });
+          }
+        }
+
+        if (!handledVehicle && !drawAction && (drawPose === "ride_moto" || drawPose === "drive_car")) {
+          const isMoto = drawPose === "ride_moto";
+          const vehTargetId = timeline.target || timeline.seatOn || null;
+          let vehEntry = vehTargetId ? envPropsById.get(vehTargetId) || null : null;
+          if (!vehEntry) {
+            vehEntry = envPropEntries.find((e) =>
+              isMoto
+                ? e.propType === "dek_waen_moto"
+                : e.propType === "civic_car" || e.propType === "racing_pickup" || e.propType === "car"
+            ) || null;
+          }
+          if (vehEntry) {
+            const vDir = vehEntry.facingDir;
+            runDirection = vDir;
+            overrideLayerRank = vehEntry.placement.layerRank;
+            sortY = vehEntry.y + 1;
+            if (vehEntry.propType === "dek_waen_moto") {
+              drawX = vehEntry.x - vDir * 10 * vehEntry.scale;
+              drawY = vehEntry.y - 42 * vehEntry.scale;
+              drawScale = Math.min(drawScale, vehEntry.scale * 0.76);
+              inVehicle = "moto";
+            } else {
+              const seatXOff = vehEntry.propType === "racing_pickup" ? 36 : 8;
+              drawX = vehEntry.x + vDir * seatXOff * vehEntry.scale;
+              drawY = vehEntry.y - 44 * vehEntry.scale;
+              drawScale = Math.min(drawScale, vehEntry.scale * 0.56);
+              inVehicle = "car";
+            }
+          }
+        }
+
+        const info = {
+          actor,
+          idx,
+          actorId,
+          lookRes,
+          placement: { ...placement, layerRank: overrideLayerRank },
+          timeline,
+          drawX,
+          drawY,
+          sortY: sortY ?? drawY,
+          drawScale,
+          drawPose,
+          drawAction,
+          actionProgress,
+          runDirection,
+          facingDir: runDirection,
+          inVehicle,
+          isMoving,
+          effectiveHold: itemReleased ? null : (actor.hold || null),
+          displacementSteps,
+        };
+        const posEntry = {
+          canonicalId: actorId,
+          x: drawX,
+          y: drawY,
+          scale: drawScale,
+          layerRank: placement.layerRank,
+          isActor: true,
+        };
+        snapTargets.set(actorId, posEntry);
+        if (actor.cast && !snapTargets.has(actor.cast)) {
+          snapTargets.set(actor.cast, posEntry);
+        }
+        return info;
+      });
+
+      const byId = new Map();
+      for (const info of list) {
+        const targetInfo = info.timeline.target ? snapTargets.get(info.timeline.target) || null : null;
+        const facingDir = resolveActorFacing(info.actor, info.drawAction, info.drawX, info.runDirection, info.inVehicle, targetInfo);
+        for (const { st, stepU } of info.displacementSteps) {
+          const stTargetId = st.target || info.actor.target || null;
+          const stTarget = stTargetId ? snapTargets.get(stTargetId) || null : null;
+          const stFacing = resolveActorFacing(info.actor, st.action, info.drawX, info.runDirection, info.inVehicle, stTarget);
+          if (Array.isArray(st.to)) {
+            const startX = Array.isArray(st.from) ? 540 + Number(st.from[0] ?? 0) * 175 : info.drawX;
+            const endX = 540 + Number(st.to[0] ?? 0) * 175;
+            const slideRaw = Math.max(0, Math.min(1, stepU / 0.78));
+            const slideT = st.action === "hit_launch" ? 1 - Math.pow(1 - slideRaw, 1.4) : smooth01(slideRaw);
+            info.drawX = clampCanvasX(startX + (endX - startX) * slideT);
+          } else {
+            const knockDir = stTarget && Math.abs(stTarget.x - info.drawX) > 10 ? (info.drawX >= stTarget.x ? 1 : -1) : -stFacing;
+            const durFrac = st.action === "hit_launch" ? 0.78 : st.action === "pushed" ? 0.72 : 0.62;
+            const slideRaw = Math.max(0, Math.min(1, stepU / durFrac));
+            const slideT = st.action === "hit_launch" ? 1 - Math.pow(1 - slideRaw, 1.4) : smooth01(slideRaw);
+            const knockPx = (st.action === "hit_launch" ? 210 : st.action === "knockback" ? 135 : st.action === "pushed" ? 95 : 65) * info.drawScale;
+            info.drawX = clampCanvasX(info.drawX + knockDir * knockPx * slideT);
+          }
+        }
+        info.facingDir = facingDir;
+        if (!info.inVehicle) info.sortY = info.drawY;
+        const updated = {
+          canonicalId: info.actorId,
+          x: info.drawX,
+          y: info.drawY,
+          scale: info.drawScale,
+          layerRank: info.placement.layerRank,
+          isActor: true,
+        };
+        snapTargets.set(info.actorId, updated);
+        if (info.actor.cast) snapTargets.set(info.actor.cast, updated);
+        byId.set(info.actorId, info);
+      }
+
+      return { list, byId, targets: snapTargets };
+    };
+
+    const currentSnap = solveActorTransformsAt(progress, true);
+    const preparedActors = currentSnap.list;
+    for (const [k, v] of currentSnap.targets.entries()) {
+      targetPositions.set(k, v);
+    }
+
+    const snapCache = new Map([[progress, currentSnap]]);
+    const getSnapAt = (evalP) => {
+      const key = Number(evalP.toFixed(6));
+      for (const [k, snap] of snapCache.entries()) {
+        if (Math.abs(k - evalP) < 1e-6) return snap;
+      }
+      const snap = solveActorTransformsAt(evalP, false);
+      snapCache.set(key, snap);
+      return snap;
+    };
 
     for (const entry of envPropEntries) {
       drawList.push({
@@ -1402,45 +1881,24 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
         lookRes,
         placement,
         timeline,
+        drawX,
+        drawY,
+        sortY,
         drawScale,
         drawPose,
         drawAction,
         actionProgress,
         runDirection,
+        facingDir,
         inVehicle,
+        isMoving,
+        effectiveHold,
       } = info;
-      let { drawX, drawY, sortY } = info;
 
       const targetInfo = timeline.target ? targetPositions.get(timeline.target) || null : null;
-      let facingDir = runDirection;
-      if (inVehicle) {
-        facingDir = runDirection;
-      } else if (drawAction !== "run" && !((drawAction === "walk" || drawAction === "zombie_walk" || drawAction === "sneak") && (timeline.from || timeline.to))) {
-        if (actor.facing === "left" || actor.facing === "three-quarter-left") {
-          facingDir = -1;
-        } else if (actor.facing === "right" || actor.facing === "three-quarter-right") {
-          facingDir = 1;
-        } else if (
-          targetInfo &&
-          (DIRECTIONAL_TARGET_ACTIONS.has(drawAction) || drawAction === "knockback" || drawAction === "fall_down") &&
-          Math.abs(targetInfo.x - drawX) > 20
-        ) {
-          facingDir = targetInfo.x < drawX ? -1 : 1;
-        } else {
-          facingDir = 1;
-        }
-      }
-
-      if (drawAction === "knockback" || drawAction === "fall_down") {
-        const knockDir = targetInfo && Math.abs(targetInfo.x - drawX) > 10 ? (drawX >= targetInfo.x ? 1 : -1) : -facingDir;
-        const slideRaw = Math.max(0, Math.min(1, actionProgress / 0.62));
-        const slideT = slideRaw * slideRaw * (3 - 2 * slideRaw);
-        const knockPx = (drawAction === "knockback" ? 135 : 65) * drawScale;
-        drawX = Math.max(120, Math.min(CANVAS_W - 120, drawX + knockDir * knockPx * slideT));
-      }
 
       let effectiveLookAt = actor.lookAt || null;
-      if (!effectiveLookAt && !inVehicle && preparedActors.length >= 2 && !["knockback", "fall_down"].includes(drawAction || drawPose)) {
+      if (!effectiveLookAt && !inVehicle && preparedActors.length >= 2 && !["knockback", "fall_down", "hit_launch", "pushed"].includes(drawAction || drawPose)) {
         let bestPeer = null;
         let bestScore = Infinity;
         for (const peer of preparedActors) {
@@ -1455,6 +1913,28 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
         if (bestPeer && Math.abs(bestPeer.drawX - drawX) > 40) {
           const relDir = (bestPeer.drawX - drawX) * facingDir;
           effectiveLookAt = relDir > 0 ? "right" : "left";
+        }
+      }
+
+      let holdHandsSide = "right";
+      let dragPullSide = drawAction === "dragged" ? "front" : "back";
+      if (drawAction === "hold_hands" || drawPose === "hold_hands" || drawAction === "drag_actor" || drawAction === "dragged" || drawPose === "dragged") {
+        let partnerPos = targetInfo;
+        if (!partnerPos && preparedActors.length >= 2) {
+          let bestDist = Infinity;
+          for (const peer of preparedActors) {
+            if (peer.actorId === actorId) continue;
+            const d = Math.abs(peer.drawX - drawX);
+            if (d < bestDist) {
+              bestDist = d;
+              partnerPos = { x: peer.drawX };
+            }
+          }
+        }
+        if (partnerPos) {
+          const partnerLocalX = (partnerPos.x - drawX) * facingDir;
+          holdHandsSide = partnerLocalX < 0 ? "left" : "right";
+          dragPullSide = partnerLocalX < 0 ? "back" : "front";
         }
       }
 
@@ -1475,7 +1955,10 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
             runDirection,
             facingDir,
             inVehicle,
-            hold: actor.hold || null,
+            isMoving,
+            holdHandsSide,
+            dragPullSide,
+            hold: effectiveHold,
             lookAt: effectiveLookAt,
             enterFrom: actor.enterFrom || null,
             talking: talking && (idx === 0 || actorSpecs.length === 1),
@@ -1512,6 +1995,27 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
             return null;
           },
         });
+      } else if (showComicSfx && drawAction === "hit_launch") {
+        drawList.push({
+          kind: "vfx",
+          id: `${actorId}-comic-launch`,
+          layerRank: placement.layerRank + 1,
+          y: drawY + 20,
+          draw: () => {
+            drawComicSfx2D(ctx, {
+              text: "ตูม!",
+              x: drawX,
+              y: drawY - 370 * drawScale,
+              u: actionProgress,
+              startU: 0.06,
+              endU: 0.56,
+              fill: "#fde047",
+              accent: "#ef4444",
+              tilt: -0.16,
+            });
+            return null;
+          },
+        });
       }
 
       // Deterministic 2D action VFX pass around actors
@@ -1524,14 +2028,30 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
 
         if (vstep.action === "drop_spill") {
           const spillItem = vItem || "coffee_cup";
-          const pal = resolveSpillPalette(spillItem, actor.spillColor);
+          const pal = resolveSpillPalette(spillItem, vstep.spillColor || actor.spillColor);
+          const dur = Math.max(0.001, vstep.end - vstep.start);
+          const impactP = vstep.start + dur * 0.44;
+          const releaseP = vstep.start + dur * 0.16;
+          const impactSnap = getSnapAt(impactP);
+          const releaseSnap = getSnapAt(releaseP);
+          const impactActor = impactSnap.byId.get(actorId) || info;
+          const releaseActor = releaseSnap.byId.get(actorId) || impactActor;
+          const impactTarget = vstep.target ? impactSnap.targets.get(vstep.target) || null : null;
+          const releaseTarget = vstep.target ? releaseSnap.targets.get(vstep.target) || null : null;
+          const impactDir = impactTarget && Math.abs(impactTarget.x - impactActor.drawX) > 20
+            ? (impactTarget.x < impactActor.drawX ? -1 : 1)
+            : impactActor.facingDir;
+          const releaseDir = releaseTarget && Math.abs(releaseTarget.x - releaseActor.drawX) > 20
+            ? (releaseTarget.x < releaseActor.drawX ? -1 : 1)
+            : releaseActor.facingDir;
+
           const vfxData = {
-            startX: drawX + vDir * 68 * drawScale,
-            startY: drawY - 246 * drawScale,
-            landX: drawX + vDir * 88 * drawScale,
-            landY: drawY + 6 * drawScale,
-            scale: drawScale,
-            dir: vDir,
+            startX: releaseActor.drawX + releaseDir * 68 * releaseActor.drawScale,
+            startY: releaseActor.drawY - 246 * releaseActor.drawScale,
+            landX: impactActor.drawX + impactDir * 88 * impactActor.drawScale,
+            landY: impactActor.drawY + 6 * impactActor.drawScale,
+            scale: impactActor.drawScale,
+            dir: impactDir,
             u: vstep.u,
             t,
             item: spillItem,
@@ -1542,8 +2062,8 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
           drawList.push({
             kind: "vfx",
             id: `${actorId}-spill-floor`,
-            layerRank: placement.layerRank,
-            y: drawY - 0.5,
+            layerRank: impactActor.placement.layerRank,
+            y: impactActor.drawY - 0.5,
             draw: () => {
               drawDropSpillFloorVfx(ctx, vfxData);
               return null;
@@ -1552,21 +2072,68 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
           drawList.push({
             kind: "vfx",
             id: `${actorId}-spill-air`,
-            layerRank: placement.layerRank,
-            y: drawY + 0.5,
+            layerRank: impactActor.placement.layerRank,
+            y: impactActor.drawY + 0.5,
             draw: () => {
               drawDropSpillAirVfx(ctx, vfxData);
               if (showComicSfx) {
                 drawComicSfx2D(ctx, {
                   text: "เพล้ง!",
-                  x: vfxData.landX + vDir * 24,
-                  y: drawY - 350 * drawScale,
+                  x: vfxData.landX + impactDir * 24,
+                  y: impactActor.drawY - 350 * impactActor.drawScale,
                   u: vstep.u,
                   startU: 0.42,
                   endU: 0.88,
                   fill: "#fde047",
                   accent: "#f97316",
                   tilt: -0.12,
+                });
+              }
+              return null;
+            },
+          });
+        } else if (vstep.action === "splash_throw") {
+          const spillItem = vItem || "coffee_cup";
+          const pal = resolveSpillPalette(spillItem, vstep.spillColor || actor.spillColor);
+          const destArr = vstep.placePos || vstep.to;
+          const fallbackTarget = !vTarget && Array.isArray(destArr)
+            ? resolveCanvasCoords({ pos: destArr, layer: actor.layer }, idx, actorSpecs.length, false)
+            : null;
+          const endX = vTarget ? vTarget.x : fallbackTarget ? fallbackTarget.x : drawX + vDir * 360 * drawScale;
+          const endY = vTarget ? vTarget.y - 185 * vTarget.scale : fallbackTarget ? fallbackTarget.y - 55 * drawScale : drawY - 185 * drawScale;
+          const topRank = Math.max(placement.layerRank, vTarget?.layerRank ?? placement.layerRank);
+          const topY = Math.max(drawY, vTarget?.y ?? drawY) + 1;
+          const vfxData = {
+            startX: drawX + vDir * 72 * drawScale,
+            startY: drawY - 254 * drawScale,
+            endX,
+            endY,
+            scale: drawScale,
+            dir: vDir,
+            u: vstep.u,
+            t,
+            pal,
+            stroke,
+            seed: vSeed,
+          };
+          drawList.push({
+            kind: "vfx",
+            id: `${actorId}-splash`,
+            layerRank: topRank,
+            y: topY,
+            draw: () => {
+              drawSplashThrowVfx(ctx, vfxData);
+              if (showComicSfx) {
+                drawComicSfx2D(ctx, {
+                  text: "ซ่า!",
+                  x: (vfxData.startX + vfxData.endX) * 0.5,
+                  y: Math.min(vfxData.startY, vfxData.endY) - 95 * drawScale,
+                  u: vstep.u,
+                  startU: 0.3,
+                  endU: 0.78,
+                  fill: pal.fill === "#38bdf8" ? "#e0f2fe" : "#fde047",
+                  accent: pal.dark,
+                  tilt: 0.1,
                 });
               }
               return null;
@@ -1658,6 +2225,89 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
                   fill: "#fef08a",
                   accent: "#ef4444",
                   tilt: -0.1,
+                });
+              }
+              return null;
+            },
+          });
+        } else if (vstep.action === "staff_strike") {
+          const destArr = vstep.placePos || vstep.to;
+          const fallbackTarget = !vTarget && Array.isArray(destArr)
+            ? resolveCanvasCoords({ pos: destArr, layer: actor.layer }, idx, actorSpecs.length, false)
+            : null;
+          const targetX = vTarget ? vTarget.x : fallbackTarget ? fallbackTarget.x : drawX + vDir * 175 * drawScale;
+          const targetY = vTarget ? vTarget.y - 210 * vTarget.scale : fallbackTarget ? fallbackTarget.y - 90 * drawScale : drawY - 195 * drawScale;
+          const groundY = vTarget ? vTarget.y + 4 * vTarget.scale : fallbackTarget ? fallbackTarget.y : drawY + 4 * drawScale;
+          const topRank = Math.max(placement.layerRank, vTarget?.layerRank ?? placement.layerRank);
+          const topY = Math.max(drawY, vTarget?.y ?? drawY) + 1;
+          const vfxData = {
+            cx: drawX + vDir * 56 * drawScale,
+            cy: drawY - 260 * drawScale,
+            targetX,
+            targetY,
+            groundY,
+            scale: drawScale,
+            dir: vDir,
+            u: vstep.u,
+            t,
+            item: vItem,
+            stroke,
+            seed: vSeed,
+          };
+          drawList.push({
+            kind: "vfx",
+            id: `${actorId}-staff-strike`,
+            layerRank: topRank,
+            y: topY,
+            draw: () => {
+              drawStaffStrikeVfx(ctx, vfxData);
+              if (showComicSfx) {
+                drawComicSfx2D(ctx, {
+                  text: "เปรี้ยง!",
+                  x: vfxData.targetX,
+                  y: vfxData.targetY - 145 * drawScale,
+                  u: vstep.u,
+                  startU: 0.42,
+                  endU: 0.86,
+                  fill: "#fef08a",
+                  accent: "#ef4444",
+                  tilt: -0.14,
+                });
+              }
+              return null;
+            },
+          });
+        } else if (vstep.action === "shove") {
+          const cx = vTarget ? (drawX + vTarget.x) * 0.5 : drawX + vDir * 110 * drawScale;
+          const cy = vTarget ? (drawY + vTarget.y) * 0.5 - 235 * drawScale : drawY - 235 * drawScale;
+          const topRank = Math.max(placement.layerRank, vTarget?.layerRank ?? placement.layerRank);
+          const topY = Math.max(drawY, vTarget?.y ?? drawY) + 1;
+          const vfxData = {
+            cx,
+            cy,
+            scale: drawScale,
+            dir: vDir,
+            u: vstep.u,
+            stroke,
+          };
+          drawList.push({
+            kind: "vfx",
+            id: `${actorId}-shove`,
+            layerRank: topRank,
+            y: topY,
+            draw: () => {
+              drawShoveVfx(ctx, vfxData);
+              if (showComicSfx) {
+                drawComicSfx2D(ctx, {
+                  text: "ปึก!",
+                  x: vfxData.cx,
+                  y: vfxData.cy - 110 * drawScale,
+                  u: vstep.u,
+                  startU: 0.32,
+                  endU: 0.68,
+                  fill: "#f8fafc",
+                  accent: "#f97316",
+                  tilt: -0.08,
                 });
               }
               return null;

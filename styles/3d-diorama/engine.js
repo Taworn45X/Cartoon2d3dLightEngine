@@ -244,6 +244,8 @@ function getSharedVfxResources() {
     trailNodeGeo: trackVfxGeo(new THREE.SphereGeometry(0.055, 8, 8)),
     impactFlashGeo: trackVfxGeo(new THREE.SphereGeometry(0.14, 12, 10)),
     impactRingGeo: trackVfxGeo(new THREE.RingGeometry(0.14, 0.24, 20)),
+    shockwaveRingGeo: trackVfxGeo(new THREE.RingGeometry(0.24, 0.36, 28)),
+    groundShockRingGeo: trackVfxGeo(new THREE.RingGeometry(0.26, 0.38, 28).rotateX(-Math.PI / 2)),
     sparkCoreGeo: trackVfxGeo(new THREE.OctahedronGeometry(0.11, 0)),
     sparkRayGeo: trackVfxGeo(new THREE.BoxGeometry(0.018, 0.018, 0.24)),
     sparkFlareGeo: trackVfxGeo(new THREE.PlaneGeometry(0.48, 0.075)),
@@ -311,11 +313,13 @@ function resolveVfxTargetPos(targetId, targetPos, actorState, item, solved, fall
   ];
 }
 
-function updateShotVfx(item, solved, progress, t) {
+function updateShotVfx(item, solved, progress, t, shot = null) {
   if (!item?.vfxGroup || !item?.vfxPool || !THREE) return;
   for (const entry of item.vfxPool.values()) {
     entry.group.visible = false;
   }
+
+  const effectiveShot = shot || item.shot;
 
   // 1. drop_spill: cup falls & tumbles from hand (0.15..0.44), lands/tips on floor, puddle & splash burst (0.42..0.92)
   for (const [actorId, base] of item.actorBasePlacements.entries()) {
@@ -326,21 +330,60 @@ function updateShotVfx(item, solved, progress, t) {
       const stepU = progress > st.end ? 1 : Math.min(1, Math.max(0, (progress - st.start) / dur));
       if (stepU < 0.15) return;
 
-      const actorSt = solved.actorStates.get(actorId);
+      // Lock world-space impact coordinates at impactProgress so later actor motion/knockback never slides the puddle or cup
+      item.dropSpillAnchors = item.dropSpillAnchors || new Map();
+      const anchorKey = `${item.shotId}:${actorId}:${si}`;
+      let anchor = item.dropSpillAnchors.get(anchorKey);
+      if (!anchor) {
+        const impactProgress = Math.min(st.end, st.start + dur * 0.44);
+        const impactSolved = evaluateShotInteractions(
+          effectiveShot,
+          item.propPlacements,
+          item.actorBasePlacements,
+          impactProgress,
+          item.carryOver || null
+        );
+        const impactActor = impactSolved.actorStates.get(actorId);
+        const yaw = impactActor ? impactActor.rotationY : (base.rotationY || 0);
+        const ax = impactActor ? impactActor.x : base.x;
+        const ay = impactActor ? impactActor.y : (base.y || 0);
+        const az = impactActor ? impactActor.z : base.z;
+        const handSide = getActorHoldHand(base?.actor, ax) === "left" ? -1 : 1;
+        const sc = base?.scale ?? 1;
+        const hScale = (base?.height ?? 1) * sc;
+        const startX = ax + Math.cos(yaw) * (handSide * 0.24 * sc) + Math.sin(yaw) * 0.3;
+        const startY = ay + 0.92 * hScale;
+        const startZ = az - Math.sin(yaw) * (handSide * 0.24 * sc) + Math.cos(yaw) * 0.3;
+
+        let px = ax + Math.sin(yaw) * 0.36;
+        let pz = az + Math.cos(yaw) * 0.36;
+        let itemType = base.actor?.hold || st.object;
+        if (st.object) {
+          const landProgress = Math.min(st.end, st.start + dur * 0.65);
+          const landSolved = landProgress === impactProgress
+            ? impactSolved
+            : evaluateShotInteractions(
+                effectiveShot,
+                item.propPlacements,
+                item.actorBasePlacements,
+                landProgress,
+                item.carryOver || null
+              );
+          const landItem = landSolved.itemStates.get(st.object);
+          if (landItem) {
+            px = landItem.restPos[0];
+            pz = landItem.restPos[2];
+            itemType = landItem.type || itemType;
+          }
+        }
+        const landX = px + Math.cos(yaw) * 0.24 + Math.sin(yaw) * 0.14;
+        const landZ = pz - Math.sin(yaw) * 0.24 + Math.cos(yaw) * 0.14;
+        anchor = { yaw, startX, startY, startZ, px, pz, landX, landZ, itemType };
+        item.dropSpillAnchors.set(anchorKey, anchor);
+      }
+
       const itState = st.object ? solved.itemStates.get(st.object) : null;
-      const yaw = actorSt ? actorSt.rotationY : (base.rotationY || 0);
-      const handSide = getActorHoldHand(base?.actor, actorSt ? actorSt.x : base.x) === "left" ? -1 : 1;
-      const sc = base?.scale ?? 1;
-      const hScale = (base?.height ?? 1) * sc;
-      const ax = actorSt ? actorSt.x : base.x;
-      const ay = actorSt ? actorSt.y : (base.y || 0);
-      const az = actorSt ? actorSt.z : base.z;
-      const startX = ax + Math.cos(yaw) * (handSide * 0.24 * sc) + Math.sin(yaw) * 0.3;
-      const startY = ay + 0.92 * hScale;
-      const startZ = az - Math.sin(yaw) * (handSide * 0.24 * sc) + Math.cos(yaw) * 0.3;
-      const px = itState ? itState.restPos[0] : ax + Math.sin(yaw) * 0.36;
-      const pz = itState ? itState.restPos[2] : az + Math.cos(yaw) * 0.36;
-      const itemType = itState?.type || base.actor?.hold || st.object;
+      const { yaw, startX, startY, startZ, px, pz, landX, landZ, itemType } = anchor;
       const colorHex = getSpillColorHex(itemType);
 
       const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `drop:${actorId}:${si}`, (res) => {
@@ -408,8 +451,6 @@ function updateShotVfx(item, solved, progress, t) {
       entry.puddleMat.emissive.setHex(colorHex);
       entry.dropMat.color.setHex(colorHex);
 
-      const landX = px + Math.cos(yaw) * 0.24 + Math.sin(yaw) * 0.14;
-      const landZ = pz - Math.sin(yaw) * 0.24 + Math.cos(yaw) * 0.14;
       const impactU = 0.42;
 
       entry.tippedCup.visible = !itState;
@@ -820,6 +861,182 @@ function updateShotVfx(item, solved, progress, t) {
         entry.light.position.copy(endVec);
         entry.light.intensity = 2.8 * (1 - impU);
         entry.impactLight.intensity = 3.2 * (1 - impU);
+      }
+    }
+
+    if (st.activeAction === "splash_throw" && stepU >= 0.3 && stepU <= 0.96) {
+      const splashU = Math.min(1, Math.max(0, (stepU - 0.3) / 0.66));
+      const base = item.actorBasePlacements.get(actorId);
+      const itState = st.activeObject ? solved.itemStates.get(st.activeObject) : null;
+      const itemType = itState?.type || base?.actor?.hold || st.activeObject;
+      const colorHex = getSpillColorHex(itemType);
+      const target = resolveVfxTargetPos(st.activeTarget, st.activeTargetPos, st, item, solved, 1.55);
+      const aimYaw = Math.atan2(target[0] - st.x, target[2] - st.z);
+      const handSide = getActorHoldHand(base?.actor, st.x) === "left" ? -1 : 1;
+      const sc = base?.scale ?? 1;
+      const hScale = (base?.height ?? 1) * sc;
+      const hx = st.x + Math.cos(aimYaw) * (handSide * 0.22 * sc) + Math.sin(aimYaw) * 0.42;
+      const hy = st.y + 1.02 * hScale;
+      const hz = st.z - Math.sin(aimYaw) * (handSide * 0.22 * sc) + Math.cos(aimYaw) * 0.42;
+      const targetDist = Math.max(0.85, Math.min(2.4, Math.hypot(target[0] - hx, target[2] - hz)));
+
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `splash:${actorId}`, (res) => {
+        const g = new THREE.Group();
+        const dropMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        }));
+        const droplets = [];
+        for (let i = 0; i < 14; i++) {
+          const d = new THREE.Mesh(res.dropletGeo, dropMat);
+          droplets.push(d);
+          g.add(d);
+        }
+        return { group: g, droplets, dropMat };
+      });
+
+      entry.group.visible = true;
+      entry.dropMat.color.setHex(colorHex);
+      entry.dropMat.opacity = 0.92 * (1 - splashU * splashU);
+
+      for (let i = 0; i < entry.droplets.length; i++) {
+        const d = entry.droplets[i];
+        const delay = (i % 4) * 0.035;
+        const du = (splashU - delay) / (1 - delay);
+        if (du <= 0 || du > 1) {
+          d.visible = false;
+          continue;
+        }
+        d.visible = true;
+        const fanFrac = i / (entry.droplets.length - 1) - 0.5;
+        const spreadYaw = aimYaw + fanFrac * 0.68;
+        const reach = targetDist * (0.76 + ((i * 37) % 7) * 0.065);
+        const endY = Math.max(0.18, target[1] + ((i % 3) - 1) * 0.14 + 0.08);
+        const peak = 0.22 + (i % 3) * 0.085;
+        d.position.set(
+          hx + Math.sin(spreadYaw) * reach * du,
+          Math.max(0.03, hy + (endY - hy) * du + 4 * peak * du * (1 - du) - 0.18 * du * du),
+          hz + Math.cos(spreadYaw) * reach * du
+        );
+        const s = (0.72 + (i % 3) * 0.18) * (1 - du * 0.48);
+        d.scale.set(s * 0.9, s * 0.9, s * 1.45);
+        d.rotation.y = spreadYaw;
+      }
+    }
+
+    if (st.activeAction === "staff_strike" && stepU >= 0.42 && stepU <= 0.72) {
+      const burstU = Math.min(1, Math.max(0, (stepU - 0.42) / 0.3));
+      const fade = 1 - burstU;
+      const pop = Math.sin(Math.min(1, burstU / 0.25) * Math.PI * 0.5);
+      const target = resolveVfxTargetPos(st.activeTarget, st.activeTargetPos, st, item, solved, 1.15);
+      const floorY = st.activeTarget && solved.actorStates.has(st.activeTarget)
+        ? solved.actorStates.get(st.activeTarget).y
+        : 0;
+
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `staff:${actorId}`, (res) => {
+        const g = new THREE.Group();
+        const ringMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.95,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const shockRing = new THREE.Mesh(res.shockwaveRingGeo, ringMat);
+        const groundMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.75,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const groundRing = new THREE.Mesh(res.groundShockRingGeo, groundMat);
+        const coreMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfffbeb,
+          transparent: true,
+          opacity: 0.98,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const core = new THREE.Mesh(res.impactFlashGeo, coreMat);
+        const slashMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfb923c,
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const slashArc = new THREE.Mesh(res.slashArcGeo, slashMat);
+        const flareMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const flareA = new THREE.Mesh(res.sparkFlareGeo, flareMat);
+        const flareB = new THREE.Mesh(res.sparkFlareGeo, flareMat);
+        flareA.rotation.z = Math.PI / 4;
+        flareB.rotation.z = -Math.PI / 4;
+
+        const rayMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }));
+        const rays = [];
+        for (let i = 0; i < 10; i++) {
+          const theta = (i / 10) * Math.PI * 2;
+          const phi = ((i % 3) - 1) * 0.45;
+          const dx = Math.cos(theta) * Math.cos(phi);
+          const dy = Math.sin(phi);
+          const dz = Math.sin(theta) * Math.cos(phi);
+          const sp = new THREE.Mesh(res.sparkRayGeo, rayMat);
+          rays.push({ mesh: sp, dir: [dx, dy, dz], speed: 0.45 + (i % 4) * 0.14 });
+          g.add(sp);
+        }
+        const light = new THREE.PointLight(0xfde047, 0, 3.8, 1.5);
+        g.add(shockRing, groundRing, core, slashArc, flareA, flareB, light);
+        return { group: g, shockRing, ringMat, groundRing, groundMat, core, coreMat, slashArc, slashMat, flareA, flareB, flareMat, rays, rayMat, light };
+      });
+
+      entry.group.visible = true;
+      entry.group.position.set(target[0], target[1], target[2]);
+      entry.shockRing.scale.setScalar(0.5 + burstU * 2.25);
+      entry.shockRing.rotation.set(0.25, st.rotationY || 0, -0.35);
+      entry.ringMat.opacity = 0.95 * (1 - burstU * burstU);
+
+      entry.groundRing.position.set(0, floorY + 0.03 - target[1], 0);
+      entry.groundRing.scale.setScalar(0.45 + burstU * 2.1);
+      entry.groundMat.opacity = 0.72 * fade;
+
+      entry.core.scale.setScalar(0.45 + pop * 1.15 * (1 - 0.35 * burstU));
+      entry.coreMat.opacity = 0.96 * fade;
+
+      entry.slashArc.scale.setScalar(0.75 + burstU * 1.05);
+      entry.slashArc.rotation.set(0.32, (st.rotationY || 0) * 0.5, -0.75 + burstU * 0.65);
+      entry.slashMat.opacity = 0.88 * Math.max(0, 1 - burstU * 1.35);
+
+      entry.flareA.scale.set(0.5 + burstU * 1.65, 0.6 + pop * 0.9, 1);
+      entry.flareB.scale.set(0.5 + burstU * 1.65, 0.6 + pop * 0.9, 1);
+      entry.flareMat.opacity = 0.92 * fade;
+      entry.rayMat.opacity = 0.95 * fade;
+      entry.light.intensity = 3.4 * fade;
+
+      for (const sp of entry.rays) {
+        const dist = 0.08 + burstU * sp.speed;
+        dirVec.set(sp.dir[0], sp.dir[1], sp.dir[2]).normalize();
+        sp.mesh.position.copy(dirVec).multiplyScalar(dist);
+        sp.mesh.quaternion.setFromUnitVectors(zAxis, dirVec);
+        sp.mesh.scale.set(0.95, 0.95, 0.5 + pop * 1.25 * fade);
       }
     }
   }
@@ -1442,6 +1659,14 @@ export function seek(t, shot, ctx = {}) {
         const animPose = st.pose;
         const animAction = st.activeAction === "approach_walk" ? "walk" : st.activeAction;
         const actorBase = item.actorBasePlacements.get(actorId);
+        const sh = actorObj.getObjectByName("contact-shadow");
+        if (sh && actorBase) {
+          const lift = Math.max(0, st.y - (actorBase.y || 0));
+          const sc = Math.max(0.1, actorBase.scale ?? 1);
+          sh.position.y = (0.012 - lift) / sc;
+          const shScale = Math.max(0.45, 1 - lift * 0.45);
+          sh.scale.set(0.8 * shScale, 1, 0.54 * shScale);
+        }
         let heldPropReleased = false;
         if (actorBase) {
           for (const step of normalizeActorSteps(actorBase.actor, actorBase)) {
@@ -1530,7 +1755,7 @@ export function seek(t, shot, ctx = {}) {
       }
 
       // Update deterministic per-shot 3D VFX
-      updateShotVfx(item, solved, progress, t);
+      updateShotVfx(item, solved, progress, t, shot || item.shot);
     }
   }
 

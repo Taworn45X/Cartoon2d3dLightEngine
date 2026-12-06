@@ -1,0 +1,1048 @@
+/**
+ * `2din3dland` Hybrid Style Engine (2D Cel-Shaded Billboard Characters in a Wide 3D Toon World).
+ *
+ * Combines our deterministic 3D stage/interaction/vehicle pipeline with patterns from
+ * `claude-animated-shorts`:
+ * - 2D Canvas characters (`drawCharacter2D`) rendered onto lit `THREE.MeshStandardMaterial`
+ *   billboard cards that receive 3D lights, cast real silhouette shadows, and drop contact blobs.
+ * - Wide game-map terrain skirt with hand-painted procedural ground textures + subtle toon
+ *   ink outlines (`EdgesGeometry`) on 3D buildings, props, and vehicles.
+ * - Deterministic `seek(t, shot, ctx)` supporting all 39+ 3D stages, wide-map & aerial cameras,
+ *   vehicles (`ride_moto`, `drive_car`), and world-locked spill/splash/dust VFX.
+ */
+
+import {
+  MOOD_PRESETS,
+  STAGE_CONFIGS,
+  buildStageGeometry,
+  createAtmosphereRig,
+  updateAtmosphere,
+  evaluateCameraRail,
+  getMoodPostGrade,
+} from "../3d-diorama/stages.js";
+import { buildPresetProp } from "../3d-diorama/props3d.js";
+import { buildHandProp, preloadHandPropGlb } from "../3d-diorama/character3d.js";
+import { enhanceGroupMaterials } from "../3d-diorama/textures3d.js";
+import { getForegroundEdge } from "../camera-effects.js";
+import {
+  evaluateShotInteractions,
+  buildShotEndSnapshot,
+  resolveShotInputs,
+  normalizeActorSteps,
+} from "../3d-diorama/interactions.js";
+import {
+  indexCatalog,
+  resolveCharacterLook,
+  resolvePlacement,
+} from "../../core/assets/catalog-resolver.mjs";
+import { createBillboardActor, disposeBillboardSharedResources } from "./billboard2d.js";
+import { applyToonInkOutlines, disposePaintCache } from "./paint2d3d.js";
+import {
+  computeActorCentroid,
+  trackActiveSubjectBounds,
+  evaluate2d3dCamera,
+} from "./camera2d3d.js";
+import { buildMacroWorldForStage } from "./world2d3d.js";
+import {
+  resolvePropGlbUrl,
+  preloadPropGlb,
+  buildPropWithGlbFallback,
+  clearPropGlbCache,
+} from "./glbProps.js";
+
+export { computeActorCentroid, trackActiveSubjectBounds, evaluate2d3dCamera };
+
+const LOCAL_THREE_URL = "/node_modules/three/build/three.module.js";
+const LOCAL_GLTF_LOADER_URL = "/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
+const DEFAULT_THREE_URL = "https://esm.sh/three@0.170.0";
+const DEFAULT_GLTF_LOADER_URL = "https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js";
+// 28mm equivalent wide-angle FOV for 9:16 vertical framing (avoids narrow 50mm+ tunnel vision)
+const WIDE_2DIN3D_FOV = 54;
+
+const VEHICLE_SEAT_TUNE = Object.freeze({
+  civic_car: { yOffset: -0.34, scaleMul: 0.72 },
+  car: { yOffset: -0.32, scaleMul: 0.74 },
+  racing_pickup: { yOffset: -0.26, scaleMul: 0.76 },
+  dek_waen_moto: { yOffset: -0.14, scaleMul: 0.92 },
+});
+
+let sharedPropShadowGeo = null;
+let sharedPropShadowMat = null;
+
+function attachPropContactShadow(THREE, obj, placement) {
+  if (!THREE || !obj || typeof document === "undefined") return;
+  if (!sharedPropShadowGeo || !sharedPropShadowMat) {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 64;
+    const g = cv.getContext("2d");
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    grad.addColorStop(0, "rgba(15, 14, 22, 0.52)");
+    grad.addColorStop(0.55, "rgba(15, 14, 22, 0.24)");
+    grad.addColorStop(1, "rgba(15, 14, 22, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    sharedPropShadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    sharedPropShadowMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+    });
+  }
+  const b = placement?.propMeta?.bounds || { w: 1.2, d: 1.2 };
+  const shadow = new THREE.Mesh(sharedPropShadowGeo, sharedPropShadowMat);
+  shadow.name = "contact-shadow";
+  shadow.userData.noInk = true;
+  shadow.position.set(0, 0.016, 0);
+  shadow.scale.set(Math.max(0.7, b.w * 1.15), 1, Math.max(0.7, b.d * 1.15));
+  obj.add(shadow);
+}
+
+let THREE = null;
+let renderer = null;
+let scene = null;
+let environmentTarget = null;
+let camera = null;
+let atmosphereRig = null;
+let stagesRoot = null;
+let stageMap = new Map();
+let activeStage = null;
+let subjectRoot = null;
+let activeObjects = [];
+let loadedAssets = new Map();
+let catalog = null;
+let activeShotId = null;
+let defaultMoodName = "calm";
+let defaultLightingName = null;
+let storyboardSeed = 1;
+let viewportWidth = 1080;
+let viewportHeight = 1920;
+let speechEnvelope = null;
+let speechEnvelopeFps = 30;
+let lastInteractionSnapshot = null;
+let activeBaseDir = "";
+
+let gradeOverlay = null;
+let speedLinesOverlay = null;
+let foregroundOverlay = null;
+
+async function importWithFallback(localUrl, remoteUrl) {
+  try {
+    return await import(localUrl);
+  } catch {
+    return await import(remoteUrl);
+  }
+}
+
+async function fetchCatalogBrowser(basePrefix = "../../assets/catalog") {
+  try {
+    const names = ["index", "characters", "outfits", "props", "scenes"];
+    const entries = await Promise.all(
+      names.map(async (n) => {
+        const res = await fetch(`${basePrefix}/${n}.json`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return [n, await res.json()];
+      })
+    );
+    return indexCatalog(Object.fromEntries(entries));
+  } catch {
+    return indexCatalog({});
+  }
+}
+
+async function tryLoadGlb(GLTFLoader, url) {
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(url);
+    return gltf.scene || null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveStageKey(sceneName) {
+  return STAGE_CONFIGS[sceneName] ? sceneName : "pedestal";
+}
+
+function buildFallbackPropMesh(color = 0x60a5fa) {
+  const geo = new THREE.BoxGeometry(1.0, 1.0, 1.0);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function getVfxMesh(item, key, createFn) {
+  let mesh = item.vfxPool.get(key);
+  if (!mesh) {
+    mesh = createFn();
+    mesh.userData.noInk = true;
+    item.vfxGroup.add(mesh);
+    item.vfxPool.set(key, mesh);
+  }
+  return mesh;
+}
+
+function updateShotVfx(item, solved, progress, t, shot) {
+  for (const m of item.vfxPool.values()) {
+    m.visible = false;
+  }
+
+  for (const [actorId, st] of solved.actorStates.entries()) {
+    // 1. Footstep dust puffs on walk / run
+    if (st.activeAction === "walk" || st.activeAction === "run" || st.activeAction === "approach_walk") {
+      const dust = getVfxMesh(item, `dust-${actorId}`, () => {
+        const g = new THREE.SphereGeometry(0.16, 10, 8);
+        const m = new THREE.MeshBasicMaterial({ color: 0xe7e5e4, transparent: true, opacity: 0.36, depthWrite: false });
+        return new THREE.Mesh(g, m);
+      });
+      const pulse = Math.abs(Math.sin(t * (st.activeAction === "run" ? 13 : 8)));
+      dust.visible = true;
+      dust.position.set(st.x, 0.08 + pulse * 0.06, st.z - Math.cos(st.rotationY) * 0.25);
+      dust.scale.set(0.8 + pulse * 0.5, 0.45 + pulse * 0.25, 0.8 + pulse * 0.5);
+      dust.material.opacity = 0.28 * (1 - pulse * 0.5);
+    }
+
+    // 2. World-locked spill puddle when drop_spill triggers
+    if (st.activeAction === "drop_spill" || st.spillOrigin) {
+      const origin = st.spillOrigin || { x: st.x, z: st.z };
+      const u = st.activeAction === "drop_spill" ? Math.max(0, Math.min(1, (st.actionProgress - 0.18) / 0.82)) : 1;
+      if (u > 0) {
+        const puddle = getVfxMesh(item, `spill-${actorId}`, () => {
+          const g = new THREE.CircleGeometry(0.65, 24);
+          g.rotateX(-Math.PI / 2);
+          const m = new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            roughness: 0.14,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.78,
+          });
+          return new THREE.Mesh(g, m);
+        });
+        puddle.visible = true;
+        puddle.position.set(origin.x, 0.018, origin.z);
+        const s = 0.3 + Math.min(1, u * 1.4) * 0.95;
+        puddle.scale.set(s, 1, s * 0.82);
+      }
+    }
+
+    // 3. Splash throw arc
+    if (st.activeAction === "splash_throw") {
+      const u = st.actionProgress;
+      if (u >= 0.15 && u <= 0.95) {
+        const splash = getVfxMesh(item, `splash-${actorId}`, () => {
+          const g = new THREE.SphereGeometry(0.18, 10, 8);
+          const m = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72 });
+          return new THREE.Mesh(g, m);
+        });
+        const arc = Math.sin(((u - 0.15) / 0.8) * Math.PI);
+        const dirX = Math.sin(st.rotationY);
+        const dirZ = Math.cos(st.rotationY);
+        const dist = 0.5 + (u - 0.15) * 2.2;
+        splash.visible = true;
+        splash.position.set(st.x + dirX * dist, 1.05 + arc * 0.85 - u * 0.4, st.z + dirZ * dist);
+        splash.scale.set(1.1, 0.85, 1.4);
+      }
+    }
+
+    // 4. Impact shockwave ring (staff_strike, sword_clash, hit_launch)
+    if (st.activeAction === "staff_strike" || st.activeAction === "sword_clash" || st.activeAction === "hit_launch") {
+      const u = st.actionProgress;
+      if (u >= 0.25 && u <= 0.85) {
+        const ring = getVfxMesh(item, `impact-${actorId}`, () => {
+          const g = new THREE.RingGeometry(0.25, 0.42, 24);
+          g.rotateX(-Math.PI / 2);
+          const m = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+          return new THREE.Mesh(g, m);
+        });
+        const k = (u - 0.25) / 0.6;
+        ring.visible = true;
+        ring.position.set(st.x, 0.04, st.z);
+        ring.scale.setScalar(0.7 + k * 2.1);
+        ring.material.opacity = 0.82 * (1 - k);
+      }
+    }
+  }
+}
+
+function updateGradeOverlay(grade, effects = [], t = 0) {
+  if (!gradeOverlay) return;
+  const vignette = Number(grade?.vignette ?? 0.25);
+  const tint = grade?.tint || "rgba(0,0,0,0)";
+  gradeOverlay.style.background = `radial-gradient(circle at 50% 48%, transparent 52%, rgba(8, 10, 18, ${vignette.toFixed(2)}) 100%)`;
+  gradeOverlay.style.backgroundColor = tint;
+
+  if (speedLinesOverlay) {
+    const hasSpeed = effects.includes("speed-lines");
+    speedLinesOverlay.style.display = hasSpeed ? "block" : "none";
+    if (hasSpeed) {
+      const angle = (t * 240) % 360;
+      speedLinesOverlay.style.background = `repeating-conic-gradient(from ${angle}deg at 50% 46%, rgba(255,255,255,0.22) 0deg 2deg, transparent 2deg 12deg)`;
+    }
+  }
+}
+
+function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
+  const origin = stageInfo.config.subjectOrigin;
+  const stageName = stageInfo.name;
+  const castMap = storyboard?.cast || {};
+  const baseSeed = Number(storyboard?.seed ?? 1);
+
+  const group = new THREE.Group();
+  group.name = `shot-${shot?.id || "default"}`;
+  group.position.set(origin[0], origin[1], origin[2]);
+
+  const carryOver = resolvedInputs?.carryOver || null;
+  const formaParts = Array.isArray(shot?.forma_parts) ? shot.forma_parts : [];
+  const props = resolvedInputs ? resolvedInputs.props : Array.isArray(shot?.props) ? shot.props : [];
+  const actors = resolvedInputs ? resolvedInputs.actors : Array.isArray(shot?.actors) ? shot.actors : [];
+  const items = Array.isArray(shot?.items) ? [...shot.items] : [];
+  if (carryOver?.items) {
+    const existingIds = new Set(items.map((it) => it.id));
+    for (const prevIt of carryOver.items.values()) {
+      if (!existingIds.has(prevIt.id)) {
+        items.push({ id: prevIt.id, type: prevIt.type, scale: prevIt.scale });
+      }
+    }
+  }
+
+  const propPlacements = new Map();
+  const propObjects = new Map();
+  const actorBasePlacements = new Map();
+  const actorObjects = new Map();
+  const actorWorlds = new Map();
+  const itemObjects = new Map();
+  const itemTypes = new Map();
+
+  // 1. Forma custom GLB parts
+  formaParts.forEach((part, idx) => {
+    const cached = loadedAssets.get(part.id);
+    const obj = cached ? cached.clone(true) : buildFallbackPropMesh(0x60a5fa);
+    obj.name = part.id || `forma-${idx}`;
+    obj.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+    if (formaParts.length > 1) {
+      obj.position.x += (idx - (formaParts.length - 1) / 2) * 1.35;
+    }
+    applyToonInkOutlines(THREE, obj);
+    group.add(obj);
+  });
+
+  // 2. Props[]
+  props.forEach((prop, idx) => {
+    const isChar = prop.type === "character" || prop.type === "person" || Boolean(prop.cast || prop.character);
+    const placement = resolvePlacement(catalog, stageName, prop, isChar, { style: "2din3dland" });
+    const propSeed = prop.seed ?? baseSeed * 17 + idx + 1;
+    const propId = prop.id || `${placement.rendererType || "prop"}-${idx}`;
+
+    if (isChar) {
+      const resolved = resolveCharacterLook(catalog, prop, castMap);
+      const rig = createBillboardActor(THREE, propId, resolved.look, propSeed);
+      rig.group.name = propId;
+      rig.group.scale.setScalar(placement.scale);
+      rig.group.position.set(placement.x, placement.y, placement.z);
+      rig.group.rotation.y = placement.rotationY;
+      rig.update({
+        pose: prop.pose || shot?.pose || "idle",
+        expression: prop.expression || resolved.look?.face?.expression || null,
+        lookAt: prop.lookAt || null,
+        mood: shot?.mood || defaultMoodName,
+      });
+      group.add(rig.group);
+      actorWorlds.set(propId, { rig, look: resolved.look, prop });
+      return;
+    }
+
+    const builtProp = buildPropWithGlbFallback(THREE, placement.rendererType, prop, {
+      baseDir: activeBaseDir,
+      fallbackBuilder: (T, rType, pSpec) =>
+        buildPresetProp(T, rType, {
+          ...pSpec,
+          pose: pSpec.pose || shot?.pose,
+          seed: propSeed,
+        }),
+    });
+    const obj = builtProp.object;
+    obj.name = propId;
+    obj.scale.setScalar(placement.scale);
+    obj.position.set(placement.x, placement.y, placement.z);
+    obj.rotation.y = placement.rotationY;
+    if (builtProp.source !== "glb") {
+      applyToonInkOutlines(THREE, obj);
+    }
+    attachPropContactShadow(THREE, obj, placement);
+    group.add(obj);
+
+    propPlacements.set(propId, {
+      x: placement.x,
+      y: placement.y,
+      z: placement.z,
+      rotationY: placement.rotationY,
+      scale: placement.scale,
+      rendererType: placement.rendererType,
+    });
+    propObjects.set(propId, obj);
+  });
+
+  // 3. Explicit cast actors[] as lit 2D-in-3D billboard characters
+  actors.forEach((actor, idx) => {
+    const resolved = resolveCharacterLook(catalog, actor, castMap);
+    const placement = resolvePlacement(catalog, stageName, actor, true, { style: "2din3dland" });
+    const actorId = actor.id || actor.cast || `actor-${idx}`;
+    const actorSeed = actor.seed ?? baseSeed * 31 + idx + 1;
+
+    const rig = createBillboardActor(THREE, actorId, resolved.look, actorSeed);
+    rig.group.name = actorId;
+    rig.group.userData.actorId = actorId;
+    rig.group.userData.talkingOverride = actor.talking;
+    rig.group.scale.setScalar(resolved.scale);
+    rig.group.position.set(placement.x, placement.y, placement.z);
+    rig.group.rotation.y = placement.rotationY;
+    group.add(rig.group);
+
+    actorBasePlacements.set(actorId, {
+      x: placement.x,
+      y: placement.y,
+      z: placement.z,
+      rotationY: placement.rotationY,
+      scale: resolved.scale,
+      height: Number(resolved.look?.body?.height ?? 1.0),
+      actor,
+    });
+    actorObjects.set(actorId, rig);
+  });
+
+  // 4. World-space interactive items[]
+  items.forEach((item) => {
+    const obj = buildHandProp(THREE, item.type);
+    if (!obj) return;
+    obj.name = item.id;
+    obj.scale.setScalar(Number(item.scale ?? 1.15));
+    applyToonInkOutlines(THREE, obj, { opacity: 0.28 });
+    group.add(obj);
+    itemObjects.set(item.id, obj);
+    itemTypes.set(item.id, item.type);
+  });
+
+  const vfxGroup = new THREE.Group();
+  vfxGroup.name = "vfx-group";
+  group.add(vfxGroup);
+
+  return {
+    group,
+    shot,
+    propPlacements,
+    propObjects,
+    actorBasePlacements,
+    actorObjects,
+    actorWorlds,
+    itemObjects,
+    itemTypes,
+    vfxGroup,
+    vfxPool: new Map(),
+  };
+}
+
+export async function init(root, storyboard, timing, opts = {}) {
+  THREE = opts.threeUrl
+    ? await import(opts.threeUrl)
+    : await importWithFallback(LOCAL_THREE_URL, DEFAULT_THREE_URL);
+  const { GLTFLoader } = opts.gltfLoaderUrl
+    ? await import(opts.gltfLoaderUrl)
+    : await importWithFallback(LOCAL_GLTF_LOADER_URL, DEFAULT_GLTF_LOADER_URL);
+
+  catalog = opts.catalog || (await fetchCatalogBrowser());
+  viewportWidth = Number(storyboard?.meta?.width || 1080);
+  viewportHeight = Number(storyboard?.meta?.height || 1920);
+  if (renderer || environmentTarget || gradeOverlay) {
+    dispose();
+  }
+
+  defaultMoodName = storyboard?.mood || "calm";
+  storyboardSeed = Number(storyboard?.seed ?? 1);
+  speechEnvelope = Array.isArray(timing?.speechEnvelope) && timing.speechEnvelope.length > 0
+    ? timing.speechEnvelope
+    : null;
+  speechEnvelopeFps = Number(timing?.speechEnvelopeFps || storyboard?.meta?.fps || 30);
+
+  renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    preserveDrawingBuffer: true,
+    alpha: false,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(viewportWidth, viewportHeight, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  root.innerHTML = "";
+  if (root.style && (!root.style.position || root.style.position === "static")) {
+    root.style.position = "relative";
+  }
+  renderer.domElement.style.width = `${viewportWidth}px`;
+  renderer.domElement.style.height = `${viewportHeight}px`;
+  renderer.domElement.style.display = "block";
+  root.appendChild(renderer.domElement);
+
+  if (typeof document !== "undefined") {
+    gradeOverlay = document.createElement("div");
+    gradeOverlay.setAttribute("data-le-grade", "1");
+    gradeOverlay.style.position = "absolute";
+    gradeOverlay.style.inset = "0";
+    gradeOverlay.style.pointerEvents = "none";
+    gradeOverlay.style.zIndex = "2";
+
+    speedLinesOverlay = document.createElement("div");
+    speedLinesOverlay.setAttribute("data-le-speedlines", "1");
+    speedLinesOverlay.style.position = "absolute";
+    speedLinesOverlay.style.inset = "0";
+    speedLinesOverlay.style.pointerEvents = "none";
+    speedLinesOverlay.style.display = "none";
+    speedLinesOverlay.style.webkitMaskImage =
+      "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
+    speedLinesOverlay.style.maskImage =
+      "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
+
+    foregroundOverlay = document.createElement("div");
+    foregroundOverlay.setAttribute("data-le-foreground", "1");
+    foregroundOverlay.style.position = "absolute";
+    foregroundOverlay.style.display = "none";
+    gradeOverlay.append(foregroundOverlay, speedLinesOverlay);
+    root.appendChild(gradeOverlay);
+  }
+
+  scene = new THREE.Scene();
+  const { RoomEnvironment } = await importWithFallback(
+    "/node_modules/three/examples/jsm/environments/RoomEnvironment.js",
+    "https://esm.sh/three@0.170.0/examples/jsm/environments/RoomEnvironment.js"
+  );
+  const room = new RoomEnvironment();
+  const generator = new THREE.PMREMGenerator(renderer);
+  environmentTarget = generator.fromScene(room, 0.04);
+  scene.environment = environmentTarget.texture;
+  room.dispose();
+  generator.dispose();
+
+  const firstShot = storyboard?.shots?.[0];
+  defaultLightingName = firstShot?.lighting || storyboard?.lighting || null;
+  atmosphereRig = createAtmosphereRig(THREE, scene, defaultMoodName, defaultLightingName);
+
+  stagesRoot = new THREE.Group();
+  stagesRoot.name = "stages-root";
+  scene.add(stagesRoot);
+  stageMap = new Map();
+
+  const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
+  const neededStages = new Set(shots.map((s) => resolveStageKey(s?.scene)));
+  if (neededStages.size === 0) neededStages.add("isaan_village");
+
+  for (const stageKey of neededStages) {
+    const info = buildStageGeometry(THREE, stageKey, defaultMoodName);
+    const texKind = /forest|park|rice_field|camp/.test(stageKey)
+      ? "grass"
+      : /street|road|alley|city|skyline|rooftop|town/.test(stageKey)
+        ? "asphalt"
+        : /hospital|bathroom|convenience|elevator/.test(stageKey)
+          ? "tile"
+          : "plaster";
+    enhanceGroupMaterials(THREE, info.stageGroup, texKind);
+    applyToonInkOutlines(THREE, info.stageGroup);
+    buildMacroWorldForStage(THREE, info, stageKey);
+    info.stageGroup.visible = false;
+    stagesRoot.add(info.stageGroup);
+    stageMap.set(stageKey, info);
+  }
+
+  const firstStageKey = resolveStageKey(firstShot?.scene);
+  activeStage = stageMap.get(firstStageKey);
+  activeStage.stageGroup.visible = true;
+
+  camera = new THREE.PerspectiveCamera(
+    Math.max(WIDE_2DIN3D_FOV, activeStage.config.fov),
+    viewportWidth / viewportHeight,
+    0.1,
+    280
+  );
+  camera.position.set(...activeStage.config.basePos);
+  camera.lookAt(...activeStage.config.baseTarget);
+
+  loadedAssets = new Map();
+  const baseDir = opts.projectDir ? opts.projectDir.replace(/\/+$/, "") : "";
+  activeBaseDir = baseDir;
+  const preloadJobs = [];
+  const seenPropGlbUrls = new Set();
+  for (const shot of shots) {
+    for (const prop of shot.props || []) {
+      const isChar = prop?.type === "character" || prop?.type === "person" || Boolean(prop?.cast || prop?.character);
+      if (isChar) continue;
+      const pl = resolvePlacement(catalog, resolveStageKey(shot?.scene), prop, false, { style: "2din3dland" });
+      const glbUrl = resolvePropGlbUrl(prop, pl.rendererType, { baseDir });
+      if (glbUrl && !seenPropGlbUrls.has(glbUrl)) {
+        seenPropGlbUrls.add(glbUrl);
+        preloadJobs.push(
+          preloadPropGlb(THREE, GLTFLoader, glbUrl, {
+            rendererType: pl.rendererType,
+            targetHeight: pl.propMeta?.bounds?.h,
+          })
+        );
+      }
+    }
+  }
+  if (baseDir) {
+    const ids = new Set();
+    for (const shot of shots) {
+      for (const part of shot.forma_parts || []) {
+        if (part?.id) ids.add(part.id);
+      }
+      for (const actor of shot.actors || []) {
+        if (typeof actor?.holdGlb === "string" && actor.holdGlb.trim()) {
+          preloadJobs.push(preloadHandPropGlb(THREE, GLTFLoader, actor.holdGlb.trim(), { baseDir }));
+        }
+      }
+    }
+    for (const id of ids) {
+      preloadJobs.push(
+        tryLoadGlb(GLTFLoader, `${baseDir}/assets/forma/${encodeURIComponent(id)}.glb`).then((model) => {
+          if (model) loadedAssets.set(id, model);
+        })
+      );
+    }
+  }
+  if (preloadJobs.length > 0) {
+    await Promise.all(preloadJobs);
+  }
+
+  subjectRoot = new THREE.Group();
+  subjectRoot.name = "subject-root";
+  scene.add(subjectRoot);
+
+  activeObjects = [];
+  let prevResolved = null;
+  for (const shot of shots) {
+    const stageKey = resolveStageKey(shot?.scene);
+    const stInfo = stageMap.get(stageKey);
+    const resolved = resolveShotInputs(shot, prevResolved);
+    const built = buildShotGroup(shot, stInfo, storyboard, resolved);
+    built.group.visible = false;
+    subjectRoot.add(built.group);
+    activeObjects.push({ shotId: shot.id, stageKey, carryOver: resolved.carryOver, ...built });
+
+    const endSolved = evaluateShotInteractions(
+      shot,
+      built.propPlacements,
+      built.actorBasePlacements,
+      1.0,
+      resolved.carryOver
+    );
+    prevResolved = {
+      scene: shot?.scene,
+      props: resolved.props,
+      actors: resolved.actors,
+      snapshot: buildShotEndSnapshot(endSolved),
+    };
+  }
+
+  if (!activeObjects.length) {
+    const built = buildShotGroup({}, activeStage, storyboard, null);
+    subjectRoot.add(built.group);
+    activeObjects.push({ shotId: "default", stageKey: firstStageKey, carryOver: null, ...built });
+  }
+
+  activeShotId = activeObjects[0].shotId;
+  activeObjects[0].group.visible = true;
+}
+
+export function seek(t, shot, ctx = {}) {
+  if (!renderer || !scene || !camera) return;
+
+  const targetId = shot?.id || activeObjects[0]?.shotId;
+  activeShotId = targetId;
+
+  const desiredStageKey = resolveStageKey(shot?.scene);
+  const nextStage = stageMap.get(desiredStageKey) || activeStage;
+  if (nextStage && nextStage !== activeStage) {
+    for (const st of stageMap.values()) {
+      st.stageGroup.visible = st === nextStage;
+    }
+    activeStage = nextStage;
+  }
+  const desiredFov = Math.max(WIDE_2DIN3D_FOV, activeStage.config.fov);
+  if (camera.fov !== desiredFov) {
+    camera.fov = desiredFov;
+    camera.updateProjectionMatrix();
+  }
+
+  const isSpeech = ctx.phase === "speech";
+  let speechAmp = null;
+  if (speechEnvelope && speechEnvelope.length > 0) {
+    const frameIdx = Math.floor(t * speechEnvelopeFps);
+    const rawAmp = frameIdx >= 0 && frameIdx < speechEnvelope.length ? Number(speechEnvelope[frameIdx]) : 0;
+    speechAmp = Number.isFinite(rawAmp) ? Math.max(0, Math.min(1, rawAmp)) : 0;
+  }
+
+  const progress = Number(ctx.progress ?? 0);
+  const moodName = shot?.mood || defaultMoodName;
+  const lightingName = shot?.lighting || defaultLightingName;
+  lastInteractionSnapshot = null;
+
+  // Update mood, lighting, and atmosphere first so camera direction is fresh
+  const effects = Array.isArray(shot?.effects) ? shot.effects : [];
+  scene.environmentIntensity = ["dread", "horror"].includes(moodName) ? 0.14 : 0.34;
+  updateAtmosphere(atmosphereRig, {
+    moodName,
+    lightingName,
+    effects,
+    t,
+    seed: storyboardSeed,
+  });
+
+  // Soft atmospheric distance fog blended with horizon sky color so Zone 3 (>65m) melts naturally
+  if (scene.fog?.isFogExp2) {
+    scene.fog.density = Math.max(0.0085, Math.min(scene.fog.density, 0.0125));
+    const horizonHex = MOOD_PRESETS[moodName]?.skyHorizon;
+    if (horizonHex && scene.fog.color?.lerp) {
+      scene.fog.color.lerp(new THREE.Color(horizonHex), 0.42);
+    }
+  }
+
+  const grade = getMoodPostGrade(moodName, lightingName, effects);
+  renderer.toneMappingExposure = grade.exposure;
+  updateGradeOverlay(grade, effects, t);
+
+  // Solve active shot interactions BEFORE camera evaluation so camera tracks live actors & vehicles
+  const activeItem = activeObjects.find((item) => item.shotId === targetId);
+  let activeSolved = null;
+  if (activeItem) {
+    activeSolved = evaluateShotInteractions(
+      shot || activeItem.shot,
+      activeItem.propPlacements,
+      activeItem.actorBasePlacements,
+      progress,
+      activeItem.carryOver || null
+    );
+    lastInteractionSnapshot = activeSolved;
+  }
+
+  const subjectBounds = trackActiveSubjectBounds(activeSolved, {
+    actorBasePlacements: activeItem?.actorBasePlacements,
+    propPlacements: activeItem?.propPlacements,
+    stageOrigin: activeStage.config.subjectOrigin,
+    fallbackTarget: activeStage.config.baseTarget,
+  });
+
+  // Evaluate dynamic subject-tracking camera with 9:16 margin guard
+  const charCount = activeItem ? activeItem.actorObjects.size : 0;
+  const basePos = activeStage.config.basePos;
+  const railCfg =
+    charCount >= 3 || activeStage.config.grounded
+      ? { ...activeStage.config, basePos: [basePos[0], basePos[1] + 0.18, basePos[2] + (charCount >= 3 ? 1.15 : 0.65)] }
+      : activeStage.config;
+
+  const camName = shot?.camera || "wide-establish";
+  const camState = evaluate2d3dCamera(
+    camName,
+    railCfg,
+    progress,
+    t,
+    subjectBounds,
+    evaluateCameraRail,
+    { fovDeg: camera.fov, aspect: viewportWidth / viewportHeight }
+  );
+  camera.position.set(...camState.position);
+  camera.lookAt(...camState.target);
+  camera.updateMatrixWorld(true);
+
+  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const actorForward = new THREE.Vector3();
+
+  for (const item of activeObjects) {
+    const isVisible = item.shotId === targetId;
+    item.group.visible = isVisible;
+    if (!isVisible) continue;
+
+    item.group.rotation.y = 0;
+    item.group.position.y = activeStage.config.subjectOrigin[1];
+
+    const solved = item === activeItem && activeSolved
+      ? activeSolved
+      : evaluateShotInteractions(
+          shot || item.shot,
+          item.propPlacements,
+          item.actorBasePlacements,
+          progress,
+          item.carryOver || null
+        );
+    lastInteractionSnapshot = solved;
+
+    // Map owned world-space item per actor
+    const actorHeldItem = new Map();
+    for (const [itemId, itState] of solved.itemStates.entries()) {
+      if (itState.owner) {
+        actorHeldItem.set(itState.owner, item.itemTypes.get(itemId) || itemId);
+      }
+    }
+
+    for (const [actorId, rig] of item.actorObjects.entries()) {
+      const st = solved.actorStates.get(actorId);
+      if (!st) continue;
+      const baseMeta = item.actorBasePlacements.get(actorId);
+      const baseScale = Number(baseMeta?.scale ?? 1.0);
+      const vehType = st.ridingVehicle ? item.propPlacements.get(st.ridingVehicle)?.rendererType : null;
+      const seatTune = vehType ? VEHICLE_SEAT_TUNE[vehType] : null;
+      const yFinal = seatTune ? Math.max(0, st.y + seatTune.yOffset) : st.y;
+      rig.group.position.set(st.x, yFinal, st.z);
+      rig.group.rotation.y = st.rotationY;
+      rig.group.scale.setScalar(seatTune ? baseScale * seatTune.scaleMul : baseScale);
+      if (rig.shadowMesh) {
+        rig.shadowMesh.visible = !seatTune;
+      }
+
+      const actorBase = baseMeta?.actor;
+      const talking =
+        rig.group.userData.talkingOverride !== undefined
+          ? Boolean(rig.group.userData.talkingOverride) && isSpeech
+          : isSpeech;
+
+      // Determine screen-relative facing for 2D character drawing
+      actorForward.set(Math.sin(st.rotationY), 0, Math.cos(st.rotationY));
+      const dotRight = actorForward.dot(camRight);
+      const derivedLookAt = dotRight < -0.22 ? "left" : dotRight > 0.22 ? "right" : actorBase?.lookAt || null;
+
+      let holdItem = actorHeldItem.get(actorId) || actorBase?.hold || null;
+      if (actorBase) {
+        for (const step of normalizeActorSteps(actorBase, item.actorBasePlacements.get(actorId))) {
+          const dur = Math.max(0.001, step.end - step.start);
+          if ((step.type === "drop_spill" && progress >= step.start + dur * 0.15) ||
+              ((step.type === "throw_at" || step.type === "splash_throw") && progress >= step.start + dur * 0.35)) {
+            holdItem = null;
+            break;
+          }
+        }
+      }
+
+      const animAction = st.activeAction === "approach_walk" ? "walk" : st.activeAction;
+      rig.update({
+        pose: st.pose,
+        action: animAction,
+        hold: holdItem,
+        expression: actorBase?.expression || null,
+        lookAt: derivedLookAt,
+        talking,
+        speechAmp,
+        mood: moodName,
+        progress: st.actionProgress,
+        actionProgress: st.actionProgress,
+        t,
+      });
+      rig.faceCamera(camera.position);
+    }
+
+    for (const { rig } of item.actorWorlds.values()) {
+      rig.faceCamera(camera.position);
+    }
+
+    for (const [doorId, angle] of solved.doorAngles.entries()) {
+      const doorObj = item.propObjects.get(doorId);
+      if (doorObj?.userData?.doorPivot) {
+        doorObj.userData.doorPivot.rotation.y = angle;
+      }
+    }
+
+    for (const [propId, propObj] of item.propObjects.entries()) {
+      const dyn = solved.propStates?.get(propId);
+      const basePl = item.propPlacements.get(propId);
+      if (dyn) {
+        propObj.position.set(dyn.x, dyn.y, dyn.z);
+        propObj.rotation.y = dyn.rotationY;
+        if (Array.isArray(propObj.userData?.wheels)) {
+          for (const w of propObj.userData.wheels) w.rotation.x = dyn.wheelSpin || 0;
+        }
+      } else if (basePl) {
+        propObj.position.set(basePl.x, basePl.y, basePl.z);
+        propObj.rotation.y = basePl.rotationY;
+        if (Array.isArray(propObj.userData?.wheels)) {
+          for (const w of propObj.userData.wheels) w.rotation.x = 0;
+        }
+      }
+    }
+
+    // Show unowned world-space items at restPos; hide when owned (drawn by 2D actor hold)
+    for (const [itemId, itState] of solved.itemStates.entries()) {
+      const itemObj = item.itemObjects.get(itemId);
+      if (!itemObj) continue;
+      if (itState.owner) {
+        itemObj.visible = false;
+      } else {
+        itemObj.visible = true;
+        itemObj.position.set(itState.restPos[0], itState.restPos[1], itState.restPos[2]);
+      }
+    }
+
+    updateShotVfx(item, solved, progress, t, shot || item.shot);
+  }
+
+  if (foregroundOverlay) {
+    const edge = shot?.camera === "close-up" && shot.foregroundEdge !== false
+      ? getForegroundEdge(shot.foregroundEdge, getSubjectBounds(), viewportWidth, viewportHeight)
+      : null;
+    foregroundOverlay.style.display = edge ? "block" : "none";
+    if (edge) {
+      foregroundOverlay.style.left = `${edge.x}px`;
+      foregroundOverlay.style.top = `${edge.y}px`;
+      foregroundOverlay.style.width = `${edge.w}px`;
+      foregroundOverlay.style.height = `${edge.h}px`;
+      foregroundOverlay.style.opacity = edge.opacity;
+      foregroundOverlay.style.backgroundImage = `radial-gradient(ellipse 100% 50% at ${edge.right ? "right" : "left"} center, rgba(9, 13, 24, 0.38), transparent)`;
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+export function getSubjectBounds() {
+  if (!THREE || !camera || !activeObjects.length) return [];
+  const active = activeObjects.find((item) => item.shotId === activeShotId) || activeObjects[0];
+  if (!active || !active.group.visible) return [];
+
+  camera.updateMatrixWorld(true);
+  active.group.updateMatrixWorld(true);
+
+  const bounds = [];
+  const box = new THREE.Box3();
+  const corner = new THREE.Vector3();
+
+  for (const child of active.group.children) {
+    if (child.name === "vfx-group") continue;
+    box.makeEmpty();
+    child.traverse((node) => {
+      if (node.isMesh && node.name !== "contact-shadow" && node.name !== "wide-horizon-skirt") {
+        box.expandByObject(node);
+      }
+    });
+    if (box.isEmpty()) continue;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const cx of [box.min.x, box.max.x]) {
+      for (const cy of [box.min.y, box.max.y]) {
+        for (const cz of [box.min.z, box.max.z]) {
+          corner.set(cx, cy, cz).project(camera);
+          const sx = (corner.x * 0.5 + 0.5) * viewportWidth;
+          const sy = (-corner.y * 0.5 + 0.5) * viewportHeight;
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          if (sy > maxY) maxY = sy;
+        }
+      }
+    }
+
+    bounds.push({
+      id: child.name || active.shotId,
+      x: Math.round(minX),
+      y: Math.round(minY),
+      w: Math.max(0, Math.round(maxX - minX)),
+      h: Math.max(0, Math.round(maxY - minY)),
+    });
+  }
+
+  return bounds;
+}
+
+export function getActiveState() {
+  const actors = {};
+  const doors = {};
+  const items = {};
+  if (lastInteractionSnapshot) {
+    for (const [id, st] of lastInteractionSnapshot.actorStates.entries()) {
+      actors[id] = {
+        x: +st.x.toFixed(3),
+        y: +st.y.toFixed(3),
+        z: +st.z.toFixed(3),
+        rotationY: +st.rotationY.toFixed(3),
+        action: st.activeAction,
+        sitBlend: +st.sitBlend.toFixed(3),
+        seatHeight: st.seatHeight,
+        seatedOn: st.seatedOn,
+      };
+    }
+    for (const [id, ang] of lastInteractionSnapshot.doorAngles.entries()) {
+      doors[id] = +ang.toFixed(3);
+    }
+    for (const [id, it] of lastInteractionSnapshot.itemStates.entries()) {
+      items[id] = { owner: it.owner, worldPos: it.restPos };
+    }
+  }
+  return {
+    shotId: activeShotId,
+    stageName: activeStage?.name || null,
+    stageCount: stageMap.size,
+    fov: camera?.fov || null,
+    actors,
+    doors,
+    items,
+    preconditionErrors: lastInteractionSnapshot?.preconditionErrors || [],
+  };
+}
+
+export function dispose() {
+  if (gradeOverlay) {
+    gradeOverlay.remove();
+    gradeOverlay = null;
+    speedLinesOverlay = null;
+    foregroundOverlay = null;
+  }
+  for (const item of activeObjects) {
+    for (const rig of item.actorObjects?.values() || []) rig.dispose();
+    for (const { rig } of item.actorWorlds?.values() || []) rig.dispose();
+    for (const m of item.vfxPool?.values() || []) {
+      m.geometry?.dispose();
+      m.material?.dispose();
+    }
+  }
+  disposeBillboardSharedResources();
+  disposePaintCache();
+  clearPropGlbCache();
+  if (sharedPropShadowGeo) {
+    sharedPropShadowGeo.dispose();
+    sharedPropShadowGeo = null;
+  }
+  if (sharedPropShadowMat) {
+    sharedPropShadowMat.map?.dispose();
+    sharedPropShadowMat.dispose();
+    sharedPropShadowMat = null;
+  }
+  activeBaseDir = "";
+  environmentTarget?.dispose();
+  environmentTarget = null;
+  activeObjects = [];
+  stageMap.clear();
+  loadedAssets.clear();
+  activeStage = null;
+  subjectRoot = null;
+  stagesRoot = null;
+  lastInteractionSnapshot = null;
+  if (renderer) {
+    renderer.dispose?.();
+    renderer = null;
+  }
+  scene = null;
+  camera = null;
+  atmosphereRig = null;
+}
+
+export default { init, seek, getSubjectBounds, getActiveState, dispose };

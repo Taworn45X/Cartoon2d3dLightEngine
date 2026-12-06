@@ -1159,10 +1159,10 @@ function decorateBeach(THREE, stageGroup, helpers) {
 function decorateIsaanRoad(THREE, stageGroup) {
   const K = makeKit(THREE, 102);
   addKmStone(K, stageGroup, 2.68, -1.25, -0.2, { route: "2", place: "ขอนแก่น", km: "12" });
-  addCurveWarningSign(K, stageGroup, -2.75, -4.1, 0.12, { dir: "right", label: "โค้งอันตราย" });
-  addSingleArmLamp(K, stageGroup, -3.15, -1.8, 1, { height: 5.0, armLen: 1.4, light: true, coneRadius: 1.85 });
-  addSingleArmLamp(K, stageGroup, 3.15, -8.5, -1, { height: 5.0, armLen: 1.4, light: true, coneRadius: 1.85 });
-  addSingleArmLamp(K, stageGroup, -3.15, -15.5, 1, { height: 5.0, armLen: 1.4, broken: true });
+  addCurveWarningSign(K, stageGroup, -5.45, -5.2, 0.12, { dir: "right", label: "โค้งอันตราย" });
+  addSingleArmLamp(K, stageGroup, -5.55, -2.2, 1, { height: 5.2, armLen: 1.4, light: true, coneRadius: 1.85 });
+  addSingleArmLamp(K, stageGroup, 5.55, -9.0, -1, { height: 5.2, armLen: 1.4, light: true, coneRadius: 1.85 });
+  addSingleArmLamp(K, stageGroup, -5.55, -16.5, 1, { height: 5.2, armLen: 1.4, broken: true });
   scatterGrass(K, stageGroup, -4.5, -2.6, -14, 1.5, 22, { h: 0.36, color: 0x4d7c0f });
   scatterGrass(K, stageGroup, 2.6, 4.5, -14, 1.5, 22, { h: 0.36, color: 0x4d7c0f });
 }

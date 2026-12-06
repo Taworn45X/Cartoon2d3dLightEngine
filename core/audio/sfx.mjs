@@ -97,7 +97,7 @@ export function buildSounds(sfxDir, names = Object.keys(SOUNDS)) {
 
 /** Place procedural footsteps on the same global gait beats as 2D and 3D foot contacts. */
 function resolveFootstepCues(storyboard, windows) {
-  const is3D = storyboard.style === "3d-diorama";
+  const is3D = storyboard.style === "3d-diorama" || storyboard.style === "2din3dland";
   const footsteps = new Map();
   for (const { shot, windowStart, windowEnd } of windows) {
     const shotDuration = windowEnd - windowStart;

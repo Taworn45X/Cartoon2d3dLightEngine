@@ -20,7 +20,7 @@
     },
     "style": {
       "type": "string",
-      "enum": ["2d-sketch", "2d-atmos", "3d-diorama"]
+      "enum": ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"]
     },
     "mood": {
       "type": "string",
@@ -244,6 +244,7 @@
                 "id": { "type": "string" },
                 "type": { "type": "string", "minLength": 1 },
                 "asset": { "type": "string", "minLength": 1 },
+                "glb": { "type": "string", "minLength": 1, "description": "Optional .glb 3D model path/URL for this prop with procedural fallback" },
                 "cast": { "type": "string", "minLength": 1 },
                 "outfit": { "type": "string", "minLength": 1 },
                 "pose": { "type": "string" },

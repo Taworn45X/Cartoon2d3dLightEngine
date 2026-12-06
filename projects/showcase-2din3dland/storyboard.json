@@ -1,0 +1,181 @@
+{
+  "meta": {
+    "title": "ทดสอบ 2D ในโลก 3D แมพกว้าง (2din3dland)",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "playful",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.2
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "หมู่บ้านอีสานกว้างขวาง เดินถือแก้วแล้วหกกลางลาน [หก]",
+      "pause": 0.35,
+      "scene": "isaan_village",
+      "camera": "aerial-swoop",
+      "lighting": "sunset",
+      "effects": [
+        "warm-dust"
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "left",
+          "pose": "carry_backpack",
+          "hold": "coffee_cup",
+          "sequence": [
+            {
+              "action": "walk",
+              "to": [
+                -0.35,
+                0.2
+              ],
+              "start": 0,
+              "end": 0.45
+            },
+            {
+              "action": "drop_spill",
+              "start": 0.5,
+              "end": 0.92
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "right",
+          "pose": "shocked",
+          "expression": "surprised"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "เข้าเมืองกลางๆ สาดน้ำใส่กันแล้วกระเด็น [สาด]",
+      "pause": 0.35,
+      "scene": "provincial_town",
+      "camera": "wide-establish",
+      "lighting": "overcast",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "left",
+          "hold": "bottle_beer",
+          "sequence": [
+            {
+              "action": "splash_throw",
+              "target": "ton",
+              "start": 0.1,
+              "end": 0.55
+            },
+            {
+              "action": "shove",
+              "target": "ton",
+              "start": 0.6,
+              "end": 0.95
+            }
+          ]
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "right",
+          "sequence": [
+            {
+              "action": "pushed",
+              "start": 0.62,
+              "end": 0.95
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ขับรถข้ามถนนสายอีสาน มุมมองแมพเกมกว้างไกล [ขับรถ]",
+      "pause": 0.4,
+      "scene": "isaan_road",
+      "camera": "helicopter-flyover",
+      "lighting": "sunset",
+      "effects": [
+        "warm-dust"
+      ],
+      "props": [
+        {
+          "id": "car1",
+          "type": "civic_car",
+          "pos": [
+            -2.15,
+            0,
+            -8.5
+          ]
+        }
+      ],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "pos": [
+            -2.15,
+            0,
+            -8.5
+          ],
+          "sequence": [
+            {
+              "action": "drive_car",
+              "target": "car1",
+              "from": [
+                -2.15,
+                -8.5
+              ],
+              "to": [
+                -2.15,
+                2.5
+              ],
+              "start": 0.05,
+              "end": 0.95
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_mint": "1.0.0#499da2037db70b7a",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_casual_hoodie": "1.0.0#d2feb850a4343a22",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "prop_civic_car": "1.0.0#213c237b208f2b5b",
+      "scene_isaan_road": "1.0.0#808db676d4b0ff7e"
+    }
+  }
+}

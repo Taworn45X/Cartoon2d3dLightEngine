@@ -17,7 +17,8 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
-const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama"];
+const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
+const is3DLikeStyle = (style) => style === "3d-diorama" || style === "2din3dland";
 const VALID_PROVIDERS = ["edge", "piper", "sapi"];
 const VALID_MUSIC_MOODS = ["dread", "hollow", "calm", "playful", "none"];
 const VALID_PROP_AT = ["center", "left", "right", "top", "bottom"];
@@ -424,7 +425,7 @@ export function validateStoryboard(input, options = {}) {
               errors.push(`${ap}.pose: "${actor.pose}" is not valid.${closestMatch(actor.pose, manifest.poses)} Allowed: ${manifest.poses.join(", ")}`);
             }
             if ((actor.pose === "running" || actor.pose === "walking") &&
-                !["walk", "run", "walk_in", "approach_walk", "approach_run", "zombie_walk", "sneak"].includes(actor.action) &&
+                !["walk", "run", "walk_in", "approach_walk", "approach_run", "zombie_walk", "sneak", "drag_actor", "dragged", "hold_hands"].includes(actor.action) &&
                 !["pan-left", "pan-right"].includes(shot.camera)) {
               warnings.push(`${ap}.pose: "${actor.pose}" without locomotion action (walk/run/walk_in/approach_*) or pan camera animates in place.`);
             }
@@ -530,8 +531,8 @@ export function validateStoryboard(input, options = {}) {
         if (!Array.isArray(shot.forma_parts)) {
           errors.push(`${p}.forma_parts: must be an array.`);
         } else {
-          if (sb.style !== "3d-diorama") {
-            warnings.push(`${p}.forma_parts: ignored unless style is "3d-diorama".`);
+          if (!is3DLikeStyle(sb.style)) {
+            warnings.push(`${p}.forma_parts: ignored unless style is "3d-diorama" or "2din3dland".`);
           }
           shot.forma_parts.forEach((part, fi) => {
             if (!isObj(part) || !isStr(part.id) || !isStr(part.pipe)) {
@@ -570,7 +571,7 @@ export function validateStoryboard(input, options = {}) {
         const pid = prop.id || `${rType || "prop"}-${pi}`;
         shotPropTypes.set(pid, rType);
         if (!isChar && catalog) {
-          const pl = resolvePlacement(catalog, shot.scene, prop, false);
+          const pl = resolvePlacement(catalog, shot.scene, prop, false, { style: sb.style });
           propPlacements.set(pid, {
             x: pl.x,
             y: pl.y,
@@ -590,7 +591,7 @@ export function validateStoryboard(input, options = {}) {
         shotActorIds.add(aid);
         if (catalog) {
           const lookRes = resolveCharacterLook(catalog, actor, sb.cast || {});
-          const pl = resolvePlacement(catalog, shot.scene, actor, true);
+          const pl = resolvePlacement(catalog, shot.scene, actor, true, { style: sb.style });
           actorBasePlacements.set(aid, {
             x: pl.x,
             y: pl.y,
@@ -765,7 +766,10 @@ export function validateStoryboard(input, options = {}) {
             errors.push(`${ctxTag} [${sp}.target]: look_at target "${step.target}" does not exist in ${p} (actors, props, or items).`);
           }
         }
-        if (["drop_spill", "throw_at", "sword_clash", "cast_spell", "knockback", "fall_down"].includes(act) && step.target !== undefined) {
+        if ([
+          "drop_spill", "throw_at", "sword_clash", "cast_spell", "knockback", "fall_down",
+          "splash_throw", "staff_strike", "hold_hands", "drag_actor", "dragged", "shove", "pushed", "hit_launch",
+        ].includes(act) && step.target !== undefined) {
           if (!isStr(step.target)) {
             errors.push(`${ctxTag} [${sp}.target]: target must be a non-empty string.`);
           } else if (!shotActorIds.has(step.target) && !shotPropTypes.has(step.target) && !shotItemIds.has(step.target)) {
@@ -820,7 +824,7 @@ export function validateStoryboard(input, options = {}) {
       // Dry-run precondition simulation for 3d-diorama (catches invalid ownership, reach, occupied seats!)
       const carryOver = resolved.carryOver;
       let endSnapshot = null;
-      if (sb.style === "3d-diorama" && catalog && actorBasePlacements.size > 0) {
+      if (is3DLikeStyle(sb.style) && catalog && actorBasePlacements.size > 0) {
         const sampleTimes = new Set([0, 1]);
         for (const base of actorBasePlacements.values()) {
           for (const st of normalizeActorSteps(base.actor, base)) {

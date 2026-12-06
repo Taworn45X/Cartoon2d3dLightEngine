@@ -112,6 +112,98 @@ for (const style of ["3d-diorama", "2d-sketch", "2d-atmos"]) {
       assert.equal(resTarget.ok, true, `Expected valid action "${action}" with actor target for ${style}, got: ${resTarget.errors.join("; ")}`);
     }
   });
+
+  test(`${style}: validator accepts isaan_village, provincial_town, and new action/pose vocabulary`, () => {
+    const newScenes = ["isaan_village", "provincial_town"];
+    const newPoses = ["carry_backpack", "lift_heavy", "hold_hands", "dragged", "pushed", "hit_launch"];
+    const newActions = [
+      "splash_throw",
+      "staff_strike",
+      "carry_backpack",
+      "lift_heavy",
+      "hold_hands",
+      "drag_actor",
+      "dragged",
+      "shove",
+      "pushed",
+      "hit_launch",
+    ];
+    const targetActions = new Set([
+      "splash_throw",
+      "staff_strike",
+      "hold_hands",
+      "drag_actor",
+      "dragged",
+      "shove",
+      "pushed",
+      "hit_launch",
+    ]);
+
+    for (const scene of newScenes) {
+      const sb = makeMinimalStoryboard(style, { shot: { scene } });
+      const res = validateStoryboard(sb);
+      assert.equal(res.ok, true, `Expected valid scene "${scene}" for ${style}, got: ${res.errors.join("; ")}`);
+    }
+
+    for (const pose of newPoses) {
+      const sb = makeMinimalStoryboard(style, {
+        shot: {
+          actors: [{ cast: "hero", pose, at: "center" }],
+        },
+      });
+      const res = validateStoryboard(sb);
+      assert.equal(res.ok, true, `Expected valid pose "${pose}" for ${style}, got: ${res.errors.join("; ")}`);
+    }
+
+    for (const action of newActions) {
+      const sbWithoutTarget = makeMinimalStoryboard(style, {
+        shot: {
+          actors: [{ cast: "hero", pose: "idle", action, at: "center" }],
+        },
+      });
+      const resNoTarget = validateStoryboard(sbWithoutTarget);
+      assert.equal(resNoTarget.ok, true, `Expected valid action "${action}" without target for ${style}, got: ${resNoTarget.errors.join("; ")}`);
+
+      if (targetActions.has(action)) {
+        const sbWithTarget = makeMinimalStoryboard(style, {
+          root: {
+            cast: {
+              hero: { character: "char_ton" },
+              rival: { character: "char_ton" },
+            },
+          },
+          shot: {
+            actors: [
+              {
+                cast: "hero",
+                pose: "walking",
+                at: "left",
+                sequence: [{ action, target: "rival", start: 0, end: 1 }],
+              },
+              { cast: "rival", pose: "idle", at: "right" },
+            ],
+          },
+        });
+        const resTarget = validateStoryboard(sbWithTarget);
+        assert.equal(resTarget.ok, true, `Expected valid action "${action}" with target for ${style}, got: ${resTarget.errors.join("; ")}`);
+      }
+    }
+
+    for (const locomotionAction of ["drag_actor", "dragged", "hold_hands"]) {
+      const sbLocomotion = makeMinimalStoryboard(style, {
+        shot: {
+          actors: [{ cast: "hero", pose: "walking", action: locomotionAction, at: "center" }],
+        },
+      });
+      const resLocomotion = validateStoryboard(sbLocomotion);
+      assert.equal(resLocomotion.ok, true, `Expected valid locomotion "${locomotionAction}" for ${style}, got: ${resLocomotion.errors.join("; ")}`);
+      assert.equal(
+        resLocomotion.warnings.some((w) => w.includes("without locomotion action")),
+        false,
+        `Unexpected locomotion warning for "${locomotionAction}" in ${style}`,
+      );
+    }
+  });
 }
 
 test("3d-diorama MOOD_PRESETS and getMoodPostGrade cover all moods with luma-safe bounds", () => {

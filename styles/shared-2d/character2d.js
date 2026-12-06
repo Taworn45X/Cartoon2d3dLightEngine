@@ -74,27 +74,47 @@ function darkenHexColor(color, amount = 0.2) {
 function resolveExpression(pose, action, opts, face) {
   if (opts.expression) return opts.expression;
   if (face?.expression) return face.expression;
-  if (pose === "cheering" || pose === "waving") return "happy";
+  if (pose === "cheering" || pose === "waving" || pose === "hold_hands" || action === "hold_hands") return "happy";
   if (pose === "sad") return "sad";
   if (
     pose === "angry" ||
     pose === "punch_flurry" ||
     action === "punch_flurry" ||
     action === "throw_at" ||
-    action === "sword_clash"
+    action === "splash_throw" ||
+    action === "sword_clash" ||
+    action === "staff_strike" ||
+    action === "shove"
   ) {
     return "angry";
   }
-  if (pose === "shocked" || action === "shocked" || action === "drop_spill" || pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down") return "surprised";
+  if (
+    pose === "shocked" ||
+    action === "shocked" ||
+    action === "drop_spill" ||
+    pose === "knockback" ||
+    action === "knockback" ||
+    pose === "fall_down" ||
+    action === "fall_down" ||
+    pose === "pushed" ||
+    action === "pushed" ||
+    pose === "hit_launch" ||
+    action === "hit_launch"
+  ) {
+    return "surprised";
+  }
   if (pose === "ride_moto" || action === "ride_moto" || pose === "drive_car" || action === "drive_car") return "smug";
-  if (pose === "scared" || action === "scared") return "scared";
+  if (pose === "scared" || action === "scared" || pose === "dragged" || action === "dragged") return "scared";
   if (pose === "thinking" || action === "look_at") return "curious";
   if (
     pose === "serious" ||
     pose === "sneak" ||
     action === "sneak" ||
     action === "open_door" ||
-    action === "cast_spell"
+    action === "cast_spell" ||
+    pose === "lift_heavy" ||
+    action === "lift_heavy" ||
+    action === "drag_actor"
   ) {
     return "serious";
   }
@@ -1021,6 +1041,29 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.fillStyle = "#1c1917";
     ctx.fillRect(-4, hipY - 15, 8, 7);
   }
+}
+
+function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, styleMode }) {
+  const strapColor = isBackView && styleMode === "2d-atmos" ? "#0b101b" : darkenHexColor(packColor, 0.14);
+  const strapW = Math.max(10, Math.round(prof.torsoW * 0.11));
+  const strapH = Math.round(torsoH * 0.56);
+  const xOff = prof.torsoW * 0.27;
+  ctx.save();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = stroke;
+  for (const sx of [-1, 1]) {
+    const cx = sx * xOff;
+    ctx.fillStyle = strapColor;
+    roundRect(ctx, cx - strapW / 2, shoulderY - 3, strapW, strapH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#334155";
+    roundRect(ctx, cx - strapW * 0.55, shoulderY + strapH * 0.62, strapW * 1.1, 8, 2.5);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, stroke, rim }) {
@@ -2512,6 +2555,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   let torsoLean = 0;
   let headTilt = 0;
   const isKnockback = pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down";
+  const isHitLaunch = pose === "hit_launch" || action === "hit_launch";
+  const isFallOrLaunch = isKnockback || isHitLaunch;
   const isRideMoto = pose === "ride_moto" || action === "ride_moto";
   const isDriveCar = pose === "drive_car" || action === "drive_car";
   let isSitting = pose === "sitting" || action === "sit_talk" || isRideMoto || isDriveCar;
@@ -2528,45 +2573,68 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     torsoLean = bend * 0.28;
   }
 
-  const isApproachRun = !isSitting && !isKnockback && (action === "approach_run" || pose === "approach_run");
-  const isApproachWalk = !isSitting && !isKnockback && !isApproachRun && (action === "approach_walk" || pose === "approach_walk");
+  const isApproachRun = !isSitting && !isFallOrLaunch && (action === "approach_run" || pose === "approach_run");
+  const isApproachWalk = !isSitting && !isFallOrLaunch && !isApproachRun && (action === "approach_walk" || pose === "approach_walk");
   const isApproach = isApproachRun || isApproachWalk;
-  const isZombieWalk = !isSitting && !isKnockback && (pose === "zombie_walk" || action === "zombie_walk");
-  const isSneak = !isSitting && !isKnockback && (pose === "sneak" || action === "sneak");
-  const isDropSpill = !isSitting && !isKnockback && action === "drop_spill";
-  const isThrowAt = !isSitting && !isKnockback && action === "throw_at";
-  const isSwordClash = !isSitting && !isKnockback && action === "sword_clash";
-  const isCastSpell = !isSitting && !isKnockback && action === "cast_spell";
+  const isZombieWalk = !isSitting && !isFallOrLaunch && (pose === "zombie_walk" || action === "zombie_walk");
+  const isSneak = !isSitting && !isFallOrLaunch && (pose === "sneak" || action === "sneak");
+  const isDropSpill = !isSitting && !isFallOrLaunch && action === "drop_spill";
+  const isThrowAt = !isSitting && !isFallOrLaunch && action === "throw_at";
+  const isSplashThrow = !isSitting && !isFallOrLaunch && action === "splash_throw";
+  const isSwordClash = !isSitting && !isFallOrLaunch && action === "sword_clash";
+  const isStaffStrike = !isSitting && !isFallOrLaunch && action === "staff_strike";
+  const isCastSpell = !isSitting && !isFallOrLaunch && action === "cast_spell";
+  const isCarryBackpack = !isSitting && !isFallOrLaunch && (pose === "carry_backpack" || action === "carry_backpack");
+  const isLiftHeavy = !isSitting && !isFallOrLaunch && (pose === "lift_heavy" || action === "lift_heavy");
+  const isHoldHands = !isSitting && !isFallOrLaunch && (pose === "hold_hands" || action === "hold_hands");
+  const isDragActor = !isSitting && !isFallOrLaunch && action === "drag_actor";
+  const isDragged = !isSitting && !isFallOrLaunch && (pose === "dragged" || action === "dragged");
+  const isShove = !isSitting && !isFallOrLaunch && action === "shove";
+  const isPushed = !isSitting && !isFallOrLaunch && (pose === "pushed" || action === "pushed");
   const isRunning =
     !isSitting &&
-    !isKnockback &&
+    !isFallOrLaunch &&
     !isZombieWalk &&
     !isSneak &&
+    !isDragged &&
+    !isPushed &&
+    !isLiftHeavy &&
     (pose === "running" || action === "running" || action === "run" || isApproachRun);
   const isWalking =
     !isSitting &&
-    !isKnockback &&
+    !isFallOrLaunch &&
     !isRunning &&
     !isZombieWalk &&
     !isSneak &&
+    !isLiftHeavy &&
     (pose === "walking" ||
       action === "walk" ||
       (action === "walk_in" && p < 0.45) ||
-      isApproachWalk);
+      isApproachWalk ||
+      ((isCarryBackpack || isHoldHands || isDragActor || isDragged) && Boolean(opts.isMoving)));
 
   const useDepthArmSwing =
-    isApproach ||
-    (isRunning &&
-      ![
-        "hand_over",
-        "open_door",
-        "pick_up",
-        "sit_talk",
-        "drop_spill",
-        "throw_at",
-        "sword_clash",
-        "cast_spell",
-      ].includes(action));
+    !isCarryBackpack &&
+    !isLiftHeavy &&
+    !isHoldHands &&
+    !isDragActor &&
+    !isDragged &&
+    !isShove &&
+    !isPushed &&
+    (isApproach ||
+      (isRunning &&
+        ![
+          "hand_over",
+          "open_door",
+          "pick_up",
+          "sit_talk",
+          "drop_spill",
+          "throw_at",
+          "splash_throw",
+          "sword_clash",
+          "staff_strike",
+          "cast_spell",
+        ].includes(action)));
   const breath = Math.sin(t * 2.2 + ph) * 3.5;
   const cheerBob = pose === "cheering" ? -Math.abs(Math.sin(t * 5.2 + ph)) * 22 : 0;
   const runningAction = !isSitting && isRunAction(action);
@@ -2580,7 +2648,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const rArmZ = -swing;
   const lLegZ = -swing;
   const rLegZ = swing;
-  const walkAngle = t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : 7.5) + ph;
+  const walkAngle = t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : isDragActor ? 5.6 : 7.5) + ph;
   const strideAngle = isRunning ? runAngle : walkAngle;
   const walkPhase = isWalking || isZombieWalk || isSneak ? Math.sin(walkAngle) : 0;
   const runPhase = isRunning ? Math.sin(runAngle) * runMotion.effort : 0;
@@ -2601,8 +2669,25 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
   let bodyFallRot = 0;
   let fallT = 0;
+  let liftCrouch = 0;
+  let launchAirU = 1;
+  let groundShadowDy = 0;
 
-  if (isKnockback) {
+  if (isHitLaunch) {
+    const isActiveLaunch = action === "hit_launch";
+    const airU = isActiveLaunch ? Math.max(0, Math.min(1, ap / 0.68)) : 1;
+    launchAirU = airU;
+    const rotT = isActiveLaunch ? 1 - Math.pow(1 - airU, 1.55) : 1;
+    fallT = rotT;
+    const arcLift = isActiveLaunch && airU < 1 ? -4 * 220 * hScale * airU * (1 - airU) : 0;
+    const bounceU = isActiveLaunch && ap >= 0.68 && ap < 0.88 ? (ap - 0.68) / 0.2 : 1;
+    const bounceY = bounceU < 1 ? -Math.sin(bounceU * Math.PI) * 28 * hScale : 0;
+    const totalLift = arcLift + bounceY - 10 * rotT * hScale;
+    dy += totalLift;
+    groundShadowDy = totalLift;
+    bodyFallRot = -1.54 * rotT + (bounceU < 1 ? Math.sin(bounceU * Math.PI) * 0.08 : 0);
+    headTilt = -0.24 * (1 - 0.35 * rotT);
+  } else if (isKnockback) {
     const isActiveFall = action === "knockback" || action === "fall_down";
     const isLaunch = action === "knockback" || pose === "knockback";
     const fallRaw = isActiveFall ? Math.max(0, Math.min(1, ap / 0.56)) : 1;
@@ -2634,6 +2719,14 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     const easeRel = rel * rel * (3 - 2 * rel);
     torsoLean = ap < 0.3 ? -0.15 * wind : -0.15 + 0.38 * easeRel;
     headTilt = ap < 0.3 ? 0.06 * wind : -0.06 * easeRel;
+  } else if (isSplashThrow) {
+    const wind = Math.min(1, ap / 0.24);
+    const sweep = Math.max(0, Math.min(1, (ap - 0.22) / 0.22));
+    const easeSweep = sweep * sweep * (3 - 2 * sweep);
+    const recover = Math.max(0, (ap - 0.65) / 0.35);
+    dx += dirFlip * 18 * easeSweep * (1 - 0.5 * recover) * hScale;
+    torsoLean = ap < 0.24 ? -0.14 * wind : (-0.14 + 0.36 * easeSweep) * (1 - 0.45 * recover);
+    headTilt = ap < 0.24 ? 0.05 * wind : -0.06 * easeSweep * (1 - 0.5 * recover);
   } else if (isSwordClash) {
     const clashPulse = ap >= 0.25 ? Math.sin(Math.min(1, (ap - 0.25) / 0.22) * Math.PI) : 0;
     const lungeIn = Math.max(0, Math.min(1, (ap - 0.24) / 0.06));
@@ -2642,10 +2735,83 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     dx += dirFlip * 35 * lunge * hScale;
     torsoLean = 0.14 + clashPulse * 0.12;
     headTilt = -0.05;
+  } else if (isStaffStrike) {
+    const wind = Math.min(1, ap / 0.32);
+    const slam = Math.max(0, Math.min(1, (ap - 0.32) / 0.16));
+    const easeSlam = slam * slam * (3 - 2 * slam);
+    const recover = Math.max(0, (ap - 0.72) / 0.28);
+    const lungeEnv = easeSlam * (1 - recover * 0.7);
+    dx += dirFlip * 42 * lungeEnv * hScale;
+    liftCrouch = ap >= 0.32 ? 22 * lungeEnv : 0;
+    torsoLean = ap < 0.32 ? -0.22 * wind : (-0.22 + 0.54 * easeSlam) * (1 - 0.6 * recover);
+    headTilt = ap < 0.32 ? 0.08 * wind : -0.12 * lungeEnv;
   } else if (isCastSpell) {
     dy -= Math.sin(Math.min(1, ap * 1.25) * Math.PI) * 8;
     torsoLean = 0.08 * Math.sin(Math.min(1, ap * 1.2) * Math.PI);
     headTilt = -0.04;
+  } else if (isLiftHeavy) {
+    if (action === "lift_heavy") {
+      const crouchPhase = Math.min(1, ap / 0.28);
+      const heavePhase = Math.max(0, Math.min(1, (ap - 0.28) / 0.42));
+      const easeHeave = heavePhase * heavePhase * (3 - 2 * heavePhase);
+      liftCrouch = ap < 0.28 ? 46 * crouchPhase : 46 - 28 * easeHeave;
+      const strain = ap >= 0.28 && ap <= 0.85 ? Math.sin(t * 36 + ph) * 2.2 : 0;
+      dx += strain * hScale;
+      torsoLean = ap < 0.28 ? 0.36 * crouchPhase : 0.36 - 0.42 * easeHeave;
+      headTilt = ap < 0.28 ? -0.1 * crouchPhase : -0.1 + 0.14 * easeHeave;
+    } else {
+      liftCrouch = 34;
+      dx += Math.sin(t * 28 + ph) * 1.4 * hScale;
+      torsoLean = 0.24;
+      headTilt = -0.06;
+    }
+  } else if (isShove) {
+    const wind = Math.min(1, ap / 0.26);
+    const thrust = Math.max(0, Math.min(1, (ap - 0.26) / 0.2));
+    const easeThrust = thrust * thrust * (3 - 2 * thrust);
+    const recover = Math.max(0, (ap - 0.66) / 0.34);
+    const pushEnv = easeThrust * (1 - recover * 0.65);
+    dx += dirFlip * 34 * pushEnv * hScale;
+    liftCrouch = 14 * pushEnv;
+    torsoLean = ap < 0.26 ? -0.1 * wind : (-0.1 + 0.38 * easeThrust) * (1 - 0.65 * recover);
+    headTilt = -0.06 * pushEnv;
+  } else if (isPushed) {
+    if (action === "pushed") {
+      const recoil = Math.min(1, ap / 0.26);
+      const stumbleWave = ap >= 0.18 && ap < 0.88 ? Math.sin(((ap - 0.18) / 0.7) * Math.PI * 3.5) * (1 - (ap - 0.18) / 0.7) : 0;
+      const settle = Math.max(0, (ap - 0.78) / 0.22);
+      torsoLean = (-0.34 * recoil + stumbleWave * 0.07) * (1 - 0.6 * settle);
+      headTilt = -0.16 * recoil * (1 - 0.6 * settle);
+      dy -= Math.abs(stumbleWave) * 10 * hScale;
+    } else {
+      torsoLean = -0.28 + Math.sin(t * 7 + ph) * 0.04;
+      headTilt = -0.14;
+    }
+  } else if (isDragged) {
+    const struggle = Math.sin(t * 11 + ph);
+    dx += struggle * 3 * hScale;
+    if (opts.dragPullSide === "back") {
+      torsoLean = 0.28 + struggle * 0.04;
+      headTilt = -0.14;
+    } else {
+      torsoLean = -0.34 + struggle * 0.04;
+      headTilt = 0.16;
+    }
+  } else if (isDragActor) {
+    const tug = Math.sin(t * 5.2 + ph) * 0.03;
+    if (opts.dragPullSide === "front") {
+      torsoLean = -0.22 - tug;
+      headTilt = 0.08;
+    } else {
+      torsoLean = 0.22 + tug;
+      headTilt = -0.08;
+    }
+  } else if (isHoldHands) {
+    const holdSide = opts.holdHandsSide === "left" ? -1 : 1;
+    torsoLean = isWalking ? 0.04 : 0.02;
+    headTilt = holdSide * 0.05;
+  } else if (isCarryBackpack) {
+    torsoLean = isWalking ? 0.09 : 0.06;
   } else if (!isSitting && action !== "pick_up") {
     if (isApproach) {
       torsoLean = isApproachRun ? swing * 0.035 : swing * 0.018;
@@ -2679,12 +2845,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.translate(x + dx + shockShake, y + dy + cheerBob + (isRunning ? 0 : walkBob));
   ctx.scale(hScale * facingSign, hScale);
 
-  // Soft ground shadow (subtly shrinks when bouncing upward during stride; hidden inside car/moto mount)
+  // Soft ground shadow (subtly shrinks when bouncing upward during stride or airborne launch; hidden inside car/moto mount)
   if (opts.inVehicle !== "car" && opts.inVehicle !== "moto") {
-    const shadowPulse = 1 + walkBob / 160;
+    const shadowPulse = groundShadowDy < -20
+      ? Math.max(0.42, 1 + groundShadowDy / (440 * hScale))
+      : 1 + walkBob / 160;
+    const shadowY = groundShadowDy !== 0 ? -groundShadowDy / hScale + 4 : 4;
     ctx.fillStyle = styleMode === "2d-atmos" ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.2)";
     ctx.beginPath();
-    ctx.ellipse(bodyFallRot !== 0 ? -110 * fallT : 0, 4, prof.torsoW * (bodyFallRot !== 0 ? 1.45 : 0.68) * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(bodyFallRot !== 0 ? -110 * fallT : 0, shadowY, prof.torsoW * (bodyFallRot !== 0 ? 1.45 : 0.68) * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -2721,7 +2890,19 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   if (isRunning) ctx.translate(0, walkBob / hScale);
 
-  const crouchDrop = isSneak ? 32 : isSwordClash ? 14 : isZombieWalk ? 10 : isCastSpell ? 6 : 0;
+  const crouchDrop = isSneak
+    ? 32
+    : isSwordClash
+      ? 14
+      : isZombieWalk
+        ? 10
+        : isCastSpell
+          ? 6
+          : isDragged
+            ? 16
+            : isDragActor
+              ? 12
+              : liftCrouch;
   const hipY = isSitting ? -105 : -158 + crouchDrop;
   const torsoH = 136;
   const shoulderY = hipY - torsoH + 18 + breath;
@@ -2822,6 +3003,115 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           knee,
           legZ: 0,
           order: footLift + s * 2,
+        };
+      }
+      if (isHitLaunch) {
+        const hx = side * legSpread;
+        if (launchAirU < 1) {
+          const kick = Math.sin(launchAirU * Math.PI);
+          const fx = hx + side * (16 + 10 * kick);
+          const ankleY = -14 - (side > 0 ? 22 : 10) * kick;
+          const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+          return {
+            hipX: hx,
+            footX: fx,
+            ankleY,
+            footLift: (side > 0 ? 22 : 10) * kick,
+            tilt: side > 0 ? -0.35 * kick : 0.25 * kick,
+            shoeScale: 1,
+            knee,
+            legZ: 0,
+            order: side,
+          };
+        }
+        return {
+          hipX: hx,
+          footX: hx,
+          ankleY: -14,
+          footLift: 0,
+          tilt: 0,
+          shoeScale: 1,
+          knee: [hx, (hipY - 14) / 2],
+          legZ: 0,
+          order: side,
+        };
+      }
+      if (isLiftHeavy || isShove || isStaffStrike || (isDragActor && !isWalking)) {
+        const spreadMult = isStaffStrike ? 1.45 : isLiftHeavy ? 1.44 : isShove ? 1.38 : 1.32;
+        const hx = side * legSpread * 0.96;
+        const fx = side * legSpread * spreadMult;
+        const ankleY = -14;
+        const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX: hx,
+          footX: fx,
+          ankleY,
+          footLift: 0,
+          tilt: side > 0 && (isStaffStrike || isShove) ? 0.08 : 0,
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: side,
+        };
+      }
+      if (isPushed) {
+        if (action === "pushed") {
+          const settle = Math.max(0, (ap - 0.78) / 0.22);
+          const amp = 1 - settle;
+          const theta = (side < 0 ? 0 : Math.PI) - ap * Math.PI * 3.8 + ph;
+          const s = Math.sin(theta) * amp;
+          const c = Math.cos(theta) * amp;
+          const hx = side * legSpread * 0.95;
+          const footLift = c > 0 ? Math.pow(c, 0.8) * 16 : 0;
+          const fx = hx + s * 26 - 10 * amp;
+          const ankleY = -14 - footLift;
+          const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+          return {
+            hipX: hx,
+            footX: fx,
+            ankleY,
+            footLift,
+            tilt: 0.18 * amp,
+            shoeScale: 1,
+            knee,
+            legZ: 0,
+            order: footLift + s * 2,
+          };
+        }
+        const hx = side * legSpread;
+        const fx = side < 0 ? hx - legSpread * 0.35 : hx + legSpread * 0.35;
+        const footLift = side > 0 ? 10 : 0;
+        const ankleY = -14 - footLift;
+        const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX: hx,
+          footX: fx,
+          ankleY,
+          footLift,
+          tilt: side > 0 ? -0.22 : 0.08,
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: side,
+        };
+      }
+      if (isDragged && !isWalking) {
+        const dragMove = action === "dragged" ? Math.sin(t * 7.5 + ph + (side < 0 ? 0 : Math.PI)) : 0;
+        const hx = side * legSpread * 0.92;
+        const footLift = action === "dragged" && dragMove > 0 ? dragMove * 13 : 0;
+        const fx = hx + (opts.dragPullSide === "back" ? -18 : 22) + dragMove * 14;
+        const ankleY = -14 - footLift;
+        const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX: hx,
+          footX: fx,
+          ankleY,
+          footLift,
+          tilt: opts.dragPullSide === "back" ? 0.22 : -0.24,
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: footLift + side,
         };
       }
       if (isSwordClash || isCastSpell) {
@@ -2953,8 +3243,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   // Backpack behind torso
   const backpack = accessories.find((a) => a.type === "backpack");
-  if (backpack) {
-    ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0b101b" : (backpack.color || "#d97706");
+  const packColor = backpack?.color || "#d97706";
+  if (backpack || isCarryBackpack) {
+    ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0b101b" : packColor;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 5;
     roundRect(ctx, -prof.torsoW * 0.62, shoulderY + 4, prof.torsoW * 1.24, torsoH * 0.72, 18);
@@ -3027,7 +3318,14 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
     const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
 
-  if (isKnockback) {
+  if (isHitLaunch) {
+      lShY = shoulderY + 6;
+      rShY = shoulderY + 6;
+      lHand = [shL - 56 * fallT - 14, shoulderY - 46 * fallT + 22];
+      rHand = [shR + 54 * fallT + 16, shoulderY - 38 * fallT + 20];
+      lBend = -1;
+      rBend = 1;
+    } else if (isKnockback) {
       lShY = shoulderY + 6;
       rShY = shoulderY + 6;
       lHand = [shL - 52 * fallT - 12, shoulderY - 38 * fallT + 30];
@@ -3077,6 +3375,24 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         lBend = 1;
         rBend = 1;
       }
+    } else if (isSplashThrow) {
+      const wind = Math.min(1, ap / 0.24);
+      const sweep = Math.max(0, Math.min(1, (ap - 0.22) / 0.22));
+      const easeSweep = sweep * sweep * (3 - 2 * sweep);
+      const recover = Math.max(0, (ap - 0.65) / 0.35);
+      if (ap < 0.24) {
+        lHand = [shL + 40 * wind - 10, shoulderY + 56 - 20 * wind];
+        rHand = [shR + 18 - 28 * wind, shoulderY + 34 - 44 * wind];
+        lBend = 1;
+        rBend = 1;
+        holdAngle = -0.35 * wind;
+      } else {
+        lHand = [shL - 18 - 26 * easeSweep * (1 - 0.4 * recover), shoulderY + 84];
+        rHand = [shR - 10 + 84 * easeSweep * (1 - 0.35 * recover), shoulderY - 10 + 30 * easeSweep];
+        lBend = 1;
+        rBend = 1;
+        holdAngle = (-0.35 + 1.15 * easeSweep) * (1 - 0.55 * recover);
+      }
     } else if (isSwordClash) {
       const wind = Math.min(1, ap / 0.25);
       const slash = Math.max(0, Math.min(1, (ap - 0.24) / 0.2));
@@ -3092,6 +3408,31 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         rHand = [shR + 24 + 50 * easeSlash + vib, shoulderY - 38 + 56 * easeSlash - vib * 0.5];
         holdAngle = -0.45 + 1.17 * easeSlash + vib * 0.015;
       }
+    } else if (isStaffStrike) {
+      const wind = Math.min(1, ap / 0.32);
+      const slam = Math.max(0, Math.min(1, (ap - 0.32) / 0.16));
+      const easeSlam = slam * slam * (3 - 2 * slam);
+      const recover = Math.max(0, (ap - 0.72) / 0.28);
+      const panOffset = hold === "frying_pan" ? -Math.PI * 0.45 : 0;
+      const twoHandStaff = hold === "wooden_staff";
+      lBend = 1;
+      rBend = 1;
+      if (ap < 0.32) {
+        rHand = [shR + 20 - 34 * wind, shoulderY + 20 - 82 * wind];
+        lHand = twoHandStaff
+          ? [shL + 58 * wind, shoulderY + 42 - 78 * wind]
+          : [shL - 38 * wind, shoulderY + 32];
+        if (!twoHandStaff) lBend = -1;
+        holdAngle = panOffset - 1.25 * wind;
+      } else {
+        const sEnv = easeSlam * (1 - 0.55 * recover);
+        rHand = [shR - 14 + 84 * sEnv, shoulderY - 62 + 110 * sEnv];
+        lHand = twoHandStaff
+          ? [shL + 48 + 52 * sEnv, shoulderY - 36 + 90 * sEnv]
+          : [shL - 38 - 18 * sEnv, shoulderY + 32 + 30 * sEnv];
+        if (!twoHandStaff) lBend = -1;
+        holdAngle = panOffset - 1.25 + 2.55 * sEnv;
+      }
     } else if (isCastSpell) {
       const hover = Math.sin(t * 5 + ph) * 4;
       const charge = Math.min(1, ap / 0.32);
@@ -3100,6 +3441,91 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       lBend = -1;
       rBend = 1;
       holdAngle = 0.22 * charge + Math.sin(t * 4 + ph) * 0.04;
+    } else if (isCarryBackpack) {
+      const strapBounce = isWalking ? Math.sin(walkAngle) * 3 : Math.sin(t * 2.2 + ph) * 1.5;
+      lHand = [-prof.torsoW * 0.27, shoulderY + 38 + strapBounce];
+      rHand = hold
+        ? [shR + 36, shoulderY + 38 + strapBounce]
+        : [prof.torsoW * 0.27, shoulderY + 38 - strapBounce];
+      lBend = 1;
+      rBend = hold ? 1 : -1;
+    } else if (isLiftHeavy) {
+      let liftY;
+      if (action === "lift_heavy") {
+        const crouchPhase = Math.min(1, ap / 0.28);
+        const heavePhase = Math.max(0, Math.min(1, (ap - 0.28) / 0.42));
+        const easeHeave = heavePhase * heavePhase * (3 - 2 * heavePhase);
+        liftY = ap < 0.28 ? shoulderY + 62 + 34 * crouchPhase : shoulderY + 96 - 44 * easeHeave;
+      } else {
+        liftY = shoulderY + 72 + Math.sin(t * 28 + ph) * 1.2;
+      }
+      lHand = [shL + 64, liftY - 4];
+      rHand = [shR + 28, liftY];
+      lBend = 1;
+      rBend = 1;
+    } else if (isHoldHands) {
+      const holdSide = opts.holdHandsSide === "left" ? -1 : 1;
+      const gentleBob = isWalking ? walkArmSwing * 0.35 : Math.sin(t * 2.4 + ph) * 3;
+      if (holdSide > 0) {
+        rHand = [shR + 54, shoulderY + 58 + gentleBob];
+        lHand = [shL - 10 - walkArmX, shoulderY + 102 + walkArmSwing];
+        lBend = 1;
+        rBend = 1;
+      } else {
+        lHand = [shL - 54, shoulderY + 58 + gentleBob];
+        rHand = [shR + 10 + walkArmX, shoulderY + 102 - walkArmSwing];
+        lBend = -1;
+        rBend = -1;
+      }
+    } else if (isDragActor) {
+      const tug = Math.sin(t * 5.5 + ph) * 8;
+      if (opts.dragPullSide === "front") {
+        lHand = [shL + 72 - tug * 0.6, shoulderY + 38];
+        rHand = [shR + 52 - tug * 0.6, shoulderY + 42];
+        lBend = 1;
+        rBend = 1;
+      } else {
+        lHand = [shL - 56 - tug * 0.5, shoulderY + 50];
+        rHand = [shR + 26 + walkArmX * 0.5, shoulderY + 62 - walkArmSwing * 0.5];
+        lBend = -1;
+        rBend = 1;
+      }
+    } else if (isDragged) {
+      const flail = Math.sin(t * 11 + ph) * 8;
+      if (opts.dragPullSide === "back") {
+        lHand = [shL - 58, shoulderY + 24];
+        rHand = [shR + 44 + flail, shoulderY + 34 - flail];
+        lBend = -1;
+        rBend = 1;
+      } else {
+        rHand = [shR + 62, shoulderY + 20];
+        lHand = [shL - 44 - flail, shoulderY + 32 + flail];
+        lBend = -1;
+        rBend = 1;
+      }
+    } else if (isShove) {
+      const wind = Math.min(1, ap / 0.26);
+      const thrust = Math.max(0, Math.min(1, (ap - 0.26) / 0.2));
+      const easeThrust = thrust * thrust * (3 - 2 * thrust);
+      const recover = Math.max(0, (ap - 0.66) / 0.34);
+      const pushEnv = easeThrust * (1 - recover * 0.65);
+      if (ap < 0.26) {
+        lHand = [shL + 18 * wind, shoulderY + 42 - 10 * wind];
+        rHand = [shR + 6 * wind, shoulderY + 44 - 10 * wind];
+      } else {
+        lHand = [shL + 18 + 74 * pushEnv, shoulderY + 32 - 6 * pushEnv];
+        rHand = [shR + 6 + 64 * pushEnv, shoulderY + 34 - 6 * pushEnv];
+      }
+      lBend = 1;
+      rBend = 1;
+    } else if (isPushed) {
+      const settle = action === "pushed" ? Math.max(0, (ap - 0.78) / 0.22) : 0;
+      const flail = action === "pushed" ? Math.sin(ap * Math.PI * 4) * 14 * (1 - settle) : Math.sin(t * 7 + ph) * 8;
+      const recoil = action === "pushed" ? Math.min(1, ap / 0.26) * (1 - 0.5 * settle) : 1;
+      lHand = [shL - 44 * recoil, shoulderY + 22 + flail];
+      rHand = [shR + 48 * recoil, shoulderY + 18 - flail];
+      lBend = -1;
+      rBend = 1;
     } else if (isZombieWalk) {
       const zSway = Math.sin(t * 4.2 + ph) * 5;
       lShY = shoulderY + 8;
@@ -3211,6 +3637,11 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       isZombieWalk ||
       isRideMoto ||
       isDriveCar ||
+      isLiftHeavy ||
+      isShove ||
+      (isDragActor && opts.dragPullSide === "front") ||
+      (isStaffStrike && hold === "wooden_staff") ||
+      (isSplashThrow && ap < 0.24) ||
       (isThrowAt && ap < 0.3);
     armSpecs = [
       {
@@ -3352,6 +3783,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   if (!isBackView) {
     drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway });
+    if (isCarryBackpack) {
+      drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, styleMode });
+    }
   } else {
     drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, stroke, rim: effectiveRim });
   }

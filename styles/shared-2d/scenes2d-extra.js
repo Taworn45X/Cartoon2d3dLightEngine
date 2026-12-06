@@ -2119,6 +2119,569 @@ function drawHauntedHouseIsaanScene(ctx, theme) {
   drawSafeLaneFade(ctx, night);
 }
 
+/* ============================================================================
+ * 11. ISAAN VILLAGE (หมู่บ้านอีสาน)
+ * ============================================================================ */
+function resolveOutdoorSkyColors(theme) {
+  const { pal, dark, lighting } = theme;
+  const isSunset = !dark && lighting === "sunset";
+  const isNight = dark || lighting === "moonlight" || lighting === "cold_corridor";
+  const isOvercast = !isNight && lighting === "overcast";
+  const isWarmLit = isNight || isSunset || lighting === "candle" || lighting === "warm_desk" || theme.mood === "warm";
+  const skyTop = isNight ? "#090f20" : isSunset ? "#3b1d54" : isOvercast ? "#64748b" : pal.skyTop;
+  const skyBot = isNight ? "#1e293b" : isSunset ? "#fb923c" : isOvercast ? "#cbd5e1" : pal.skyBot;
+  return { isSunset, isNight, isOvercast, isWarmLit, skyTop, skyBot };
+}
+
+function drawSignPlate2D(ctx, x, y, w, h, bg, border, title, sub, stroke, { cross = false } = {}) {
+  ctx.save();
+  fillStrokeRect(ctx, x, y, w, h, bg, stroke, 4, 10);
+  fillStrokeRect(ctx, x + 6, y + 6, w - 12, h - 12, "transparent", border, 3, 6);
+  if (cross) {
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(x + 20, y + h / 2 - 18, 12, 36);
+    ctx.fillRect(x + 8, y + h / 2 - 6, 36, 12);
+  }
+  const cx = cross ? x + w * 0.58 : x + w * 0.5;
+  ctx.fillStyle = bg === "#ffffff" ? "#0f172a" : "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `800 ${sub ? 26 : 30}px Kanit, sans-serif`;
+  ctx.fillText(title, cx, sub ? y + h * 0.38 : y + h * 0.5);
+  if (sub) {
+    ctx.fillStyle = border;
+    ctx.font = "700 17px Kanit, sans-serif";
+    ctx.fillText(sub, cx, y + h * 0.74);
+  }
+  ctx.restore();
+}
+
+function drawIsaanVillageScene(ctx, theme) {
+  const { dark, sketch, stroke, rim, t } = theme;
+  const { isSunset, isNight, isOvercast, isWarmLit, skyTop, skyBot } = resolveOutdoorSkyColors(theme);
+  const horizonY = 855;
+  const vpX = 540;
+
+  drawSkyBase(ctx, theme, {
+    skyTop,
+    skyBot,
+    horizonY,
+    stars: isNight,
+    moon: isNight,
+    sun: !isNight && !isOvercast,
+    celestialX: isSunset ? 540 : 815,
+    celestialY: isSunset ? 640 : 245,
+    clouds: !isNight,
+  });
+
+  // Distant Phu Phan hills + Isaan palm tree silhouettes along horizon
+  ctx.fillStyle = isNight ? "#0d1f16" : isSunset ? "#3f3834" : "#3f6212";
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY);
+  ctx.quadraticCurveTo(230, horizonY - 120, 520, horizonY - 38);
+  ctx.quadraticCurveTo(810, horizonY - 135, CANVAS_W, horizonY - 40);
+  ctx.lineTo(CANVAS_W, horizonY + 35);
+  ctx.lineTo(0, horizonY + 35);
+  ctx.closePath();
+  ctx.fill();
+
+  for (const [tx, ty, th] of [[410, horizonY - 18, 175], [475, horizonY - 12, 145], [635, horizonY - 22, 185]]) {
+    fillStrokeRect(ctx, tx - 5, ty - th, 10, th, isNight ? "#111827" : "#451a03", stroke, 2.5);
+    ctx.fillStyle = isNight ? "#064e3b" : "#15803d";
+    for (let a = 0; a < 6; a++) {
+      const ang = -Math.PI + (a * Math.PI) / 5;
+      ctx.beginPath();
+      ctx.ellipse(tx + Math.cos(ang) * 24, ty - th + Math.sin(ang) * 14, 24, 8, ang, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Lush grassy village ground
+  const gGrad = ctx.createLinearGradient(0, horizonY, 0, CANVAS_H);
+  gGrad.addColorStop(0, isNight ? "#0d2217" : "#4d7c0f");
+  gGrad.addColorStop(1, isNight ? "#05100a" : "#365314");
+  ctx.fillStyle = gGrad;
+  ctx.fillRect(0, horizonY, CANVAS_W, CANVAS_H - horizonY);
+
+  // Warm dirt/laterite road (ถนนดินลูกรัง) receding cleanly through center foreground (x=340..740 clear)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(vpX - 42, horizonY);
+  ctx.lineTo(vpX + 42, horizonY);
+  ctx.lineTo(940, CANVAS_H);
+  ctx.lineTo(140, CANVAS_H);
+  ctx.closePath();
+  const roadG = ctx.createLinearGradient(0, horizonY, 0, CANVAS_H);
+  roadG.addColorStop(0, isNight ? "#331d13" : "#c25e22");
+  roadG.addColorStop(1, isNight ? "#1c100a" : "#853814");
+  ctx.fillStyle = roadG;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Subtle compacted cart/motorbike wheel ruts
+  ctx.strokeStyle = isNight ? "rgba(12, 7, 5, 0.55)" : "rgba(101, 40, 14, 0.35)";
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(vpX - 18, horizonY + 12);
+  ctx.lineTo(355, CANVAS_H);
+  ctx.moveTo(vpX + 18, horizonY + 12);
+  ctx.lineTo(725, CANVAS_H);
+  ctx.stroke();
+  ctx.restore();
+
+  // Background Village Pavilion (ศาลากลางบ้าน) on right-background (x=590..835, y=735..1005)
+  const svX = 600;
+  const svY = 995;
+  const svW = 225;
+  fillStrokeRect(ctx, svX - 8, svY - 14, svW + 16, 22, isNight ? "#475569" : "#e2e8f0", stroke, 3, 4);
+  for (const px of [svX + 12, svX + svW / 2 - 6, svX + svW - 24]) {
+    fillStrokeRect(ctx, px, svY - 150, 12, 138, isNight ? "#cbd5e1" : "#f8fafc", stroke, 3);
+  }
+  fillStrokeRect(ctx, svX + 8, svY - 54, svW - 16, 14, "#92400e", stroke, 3, 3);
+  drawWobblePoly(
+    ctx,
+    [[svX - 24, svY - 148], [svX + svW / 2, svY - 235], [svX + svW + 24, svY - 148]],
+    isNight ? "#450a0a" : "#b91c1c",
+    stroke,
+    4,
+    sketch ? 1.4 : 0
+  );
+  drawSignPlate2D(ctx, svX + 36, svY - 168, svW - 72, 34, "#1e3a8a", "#facc15", "ศาลากลางบ้าน", null, stroke);
+  if (isWarmLit) drawGlow(ctx, svX + svW / 2, svY - 115, 8, 90, "rgba(254, 240, 138, 0.35)");
+
+  // Elevated Wooden Stilt House (บ้านไม้ยกใต้ถุนสูง) on left midground (x=14..348, y=515..1195)
+  const hx = 18;
+  const hw = 322;
+  const deckY = 915;
+  const stiltBot = 1190;
+  // Wooden stilts & undercroft cross-beams
+  for (const sx of [hx + 20, hx + 150, hx + hw - 36]) {
+    fillStrokeRect(ctx, sx, deckY, 20, stiltBot - deckY, isNight ? "#24160e" : "#5c3a21", stroke, 4);
+  }
+  // Undercroft warm light bulb + glow pool
+  if (isWarmLit) {
+    drawGlow(ctx, hx + 165, deckY + 45, 12, 165, "rgba(251, 191, 36, 0.48)");
+    drawLightCone(ctx, hx + 165, deckY + 25, 16, hx + 165, stiltBot + 20, 145, "rgba(251, 191, 36, 0.22)");
+  }
+  // Main timber house cabin & deck floor
+  fillStrokeRect(ctx, hx + 8, deckY - 240, hw - 16, 240, isNight ? "#3f2616" : "#854d27", stroke, 5, 4, sketch);
+  fillStrokeRect(ctx, hx - 4, deckY - 8, hw + 22, 22, isNight ? "#29180e" : "#6b4423", stroke, 4, 4);
+  // Plank grooves
+  ctx.strokeStyle = isNight ? "rgba(7, 10, 18, 0.6)" : "rgba(69, 26, 3, 0.35)";
+  ctx.lineWidth = 2.5;
+  for (let py = deckY - 208; py < deckY - 12; py += 32) {
+    ctx.beginPath();
+    ctx.moveTo(hx + 12, py);
+    ctx.lineTo(hx + hw - 12, py);
+    ctx.stroke();
+  }
+  // Corrugated zinc pitched roof (หลังคาสังกะสี)
+  drawWobblePoly(
+    ctx,
+    [[hx - 28, deckY - 234], [hx + hw / 2 + 8, deckY - 375], [hx + hw + 32, deckY - 234]],
+    isNight ? "#334155" : "#94a3b8",
+    stroke,
+    5,
+    sketch ? 1.8 : 0
+  );
+  ctx.strokeStyle = isNight ? "rgba(15, 23, 42, 0.65)" : "rgba(51, 65, 85, 0.45)";
+  ctx.lineWidth = 3;
+  for (let rx = hx + 14; rx < hx + hw; rx += 22) {
+    const f = Math.abs(rx - (hx + hw / 2 + 8)) / (hw / 2 + 28);
+    ctx.beginPath();
+    ctx.moveTo(rx, deckY - 372 + f * 136);
+    ctx.lineTo(rx, deckY - 236);
+    ctx.stroke();
+  }
+  // Open shutter windows with warm glow
+  for (const wx of [hx + 52, hx + 185]) {
+    const winCol = isWarmLit ? "rgba(251, 191, 36, 0.85)" : "#1e293b";
+    if (isWarmLit) drawGlow(ctx, wx + 36, deckY - 135, 8, 95, "rgba(251, 191, 36, 0.38)");
+    fillStrokeRect(ctx, wx, deckY - 180, 72, 92, winCol, stroke, 4, 4);
+    fillStrokeRect(ctx, wx - 24, deckY - 180, 22, 92, "#5c3a21", stroke, 3);
+    fillStrokeRect(ctx, wx + 74, deckY - 180, 22, 92, "#5c3a21", stroke, 3);
+  }
+
+  // Wooden front stairs (บันไดไม้) descending cleanly on house right edge (x=250..324, y=915..1205)
+  ctx.save();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(270, deckY + 6);
+  ctx.lineTo(316, stiltBot + 15);
+  ctx.moveTo(310, deckY + 6);
+  ctx.lineTo(354, stiltBot + 15);
+  ctx.stroke();
+  ctx.strokeStyle = "#7c4a26";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  for (let s = 1; s <= 5; s++) {
+    const f = s / 6;
+    const sx = 270 + (316 - 270) * f;
+    const sy = deckY + 6 + (stiltBot + 15 - (deckY + 6)) * f;
+    fillStrokeRect(ctx, sx - 6, sy - 6, 48, 11, "#92400e", stroke, 2.5, 3);
+  }
+  ctx.restore();
+
+  // Bamboo bench (แคร่ไม้ไผ่) under stilts (x=34..210, y=1118..1195)
+  fillStrokeRect(ctx, 46, 1142, 12, 55, "#78350f", stroke, 3);
+  fillStrokeRect(ctx, 186, 1142, 12, 55, "#78350f", stroke, 3);
+  fillStrokeRect(ctx, 32, 1126, 178, 20, "#b69554", stroke, 4, 6);
+  fillStrokeRect(ctx, 48, 1118, 96, 10, "#b91c1c", stroke, 2.5, 3); // reed mat
+  fillStrokeRect(ctx, 160, 1098, 28, 28, "#d4a359", stroke, 3, 6); // kratip sticky rice basket
+
+  // Dragon Water Jars (โอ่งมังกร) beside stairs (x=218..315, y=1135..1235)
+  for (const [jx, jy, jr] of [[228, 1190, 38], [288, 1205, 34]]) {
+    ctx.fillStyle = "#7c2d12";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(jx, jy, jr, jr * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Gold dragon band + wooden lid
+    fillStrokeRect(ctx, jx - jr + 4, jy - 8, (jr - 4) * 2, 16, "#d97706", stroke, 2.5, 4);
+    fillStrokeRect(ctx, jx - jr * 0.65, jy - jr * 1.18, jr * 1.3, 12, "#451a03", stroke, 3, 4);
+  }
+
+  // Roadside Village Shop Stall (ร้านป้าแดง • ของชำ) on right midground (x=762..1068, y=915..1245)
+  const shX = 772;
+  const shY = 1235;
+  const shW = 285;
+  fillStrokeRect(ctx, shX + 18, shY - 265, 14, 265, "#5c3a21", stroke, 4);
+  fillStrokeRect(ctx, shX + shW - 32, shY - 265, 14, 265, "#5c3a21", stroke, 4);
+  fillStrokeRect(ctx, shX + 6, shY - 108, shW - 12, 108, isNight ? "#451a03" : "#92400e", stroke, 4, 6);
+  // Snack jars on counter + red ice cooler
+  for (const [jx, jcol] of [[shX + 36, "#ef4444"], [shX + 74, "#facc15"], [shX + 112, "#22c55e"]]) {
+    fillStrokeRect(ctx, jx, shY - 148, 28, 40, jcol, stroke, 3, 8);
+    fillStrokeRect(ctx, jx + 2, shY - 154, 24, 8, "#dc2626", stroke, 2, 3);
+  }
+  fillStrokeRect(ctx, shX + 165, shY - 155, 68, 48, "#dc2626", stroke, 3, 6);
+  fillStrokeRect(ctx, shX + 163, shY - 163, 72, 12, "#f8fafc", stroke, 3, 4);
+  // Corrugated stall awning + readable Thai sign + warm hanging bulb
+  drawWobblePoly(
+    ctx,
+    [[shX - 24, shY - 245], [shX + shW + 20, shY - 285], [shX + shW + 20, shY - 255], [shX - 24, shY - 215]],
+    isNight ? "#475569" : "#94a3b8",
+    stroke,
+    4,
+    sketch ? 1.2 : 0
+  );
+  drawSignPlate2D(ctx, shX + 14, shY - 235, 245, 58, "#b91c1c", "#fde047", "ร้านป้าแดง", "ของชำ • กาแฟโบราณ", stroke);
+  if (isWarmLit) {
+    drawGlow(ctx, shX + 140, shY - 195, 10, 145, "rgba(251, 191, 36, 0.48)");
+    drawLightCone(ctx, shX + 140, shY - 195, 14, shX + 140, shY + 35, 130, "rgba(251, 191, 36, 0.2)");
+  }
+
+  // Coconut & Banana Trees framing left & right edges
+  // Left leaning coconut tree (x=0..150)
+  ctx.save();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 28;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(28, 1080);
+  ctx.quadraticCurveTo(95, 680, 62, 265);
+  ctx.stroke();
+  ctx.strokeStyle = isNight ? "#291d16" : "#78350f";
+  ctx.lineWidth = 20;
+  ctx.stroke();
+  for (const [cx, cy] of [[52, 282], [72, 286]]) {
+    ctx.fillStyle = "#3f6212";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const [ang, len] of [[-2.6, 155], [-1.9, 165], [-0.9, 165], [-0.2, 160], [0.45, 145]]) {
+    ctx.save();
+    ctx.translate(62, 265);
+    ctx.rotate(ang + Math.sin(t * 1.1 + ang) * 0.03);
+    ctx.fillStyle = isNight ? "#143822" : "#16a34a";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(len * 0.52, 0, len * 0.55, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Right banana grove (x=945..1080, y=FLOOR_Y-220..FLOOR_Y)
+  for (const [bx, by, bs] of [[975, FLOOR_Y - 75, 0.95], [1040, FLOOR_Y - 120, 1.05]]) {
+    fillStrokeRect(ctx, bx - 12 * bs, by - 210 * bs, 24 * bs, 210 * bs, isNight ? "#1a2e1a" : "#3f6212", stroke, 4);
+    for (const [ang, len] of [[-2.4, 125], [-1.6, 135], [-0.7, 130], [0.15, 120]]) {
+      ctx.save();
+      ctx.translate(bx, by - 205 * bs);
+      ctx.rotate(ang + Math.sin(t * 1.2 + bx) * 0.03);
+      ctx.fillStyle = isNight ? "#143822" : "#4d7c0f";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(len * 0.52, 0, len * 0.55, 25 * bs, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Wooden Utility Poles with Sagging Power Lines (x=135 left, x=815 right)
+  fillStrokeRect(ctx, 122, 115, 26, 1110, isNight ? "#291a10" : "#5c3a21", stroke, 4);
+  fillStrokeRect(ctx, 64, 175, 142, 14, "#451a03", stroke, 3, 4);
+  fillStrokeRect(ctx, 76, 245, 118, 12, "#451a03", stroke, 3, 4);
+  fillStrokeRect(ctx, 804, 380, 16, 675, isNight ? "#291a10" : "#5c3a21", stroke, 3.5);
+  fillStrokeRect(ctx, 760, 418, 102, 10, "#451a03", stroke, 3, 3);
+  // Warm enamel streetlamp on foreground left pole
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(148, 330);
+  ctx.quadraticCurveTo(215, 295, 255, 315);
+  ctx.stroke();
+  drawWobblePoly(ctx, [[232, 325], [255, 305], [278, 325]], "#166534", stroke, 3.5, 0);
+  if (isWarmLit) {
+    drawGlow(ctx, 255, 335, 8, 95, "rgba(254, 240, 138, 0.58)");
+    drawLightCone(ctx, 255, 330, 14, 265, FLOOR_Y - 40, 145, "rgba(254, 240, 138, 0.18)");
+  }
+  // Sagging power lines arcing across sky above foreground
+  ctx.strokeStyle = isNight ? "#020617" : "#1c1917";
+  for (let w = 0; w < 4; w++) {
+    ctx.lineWidth = w < 2 ? 4.5 : 3;
+    const y1 = 180 + w * 22;
+    const y2 = 418 + (w % 2) * 18;
+    const sag = 65 + w * 24;
+    ctx.beginPath();
+    ctx.moveTo(148, y1);
+    ctx.quadraticCurveTo(495, Math.max(y1, y2) + sag, 808, y2);
+    ctx.stroke();
+  }
+
+  if (rim) {
+    drawRimEdge(ctx, hx - 20, deckY - 234, hx + hw / 2 + 8, deckY - 375, rim, 0.42, 3);
+  }
+  drawSafeLaneFade(ctx, dark);
+}
+
+/* ============================================================================
+ * 12. PROVINCIAL TOWN (ตัวเมืองต่างจังหวัด + หอนาฬิกา)
+ * ============================================================================ */
+function drawProvincialTownScene(ctx, theme) {
+  const { dark, sketch, stroke, rim, t } = theme;
+  const { isSunset, isNight, isOvercast, isWarmLit, skyTop, skyBot } = resolveOutdoorSkyColors(theme);
+  const horizonY = 880;
+  const vpX = 540;
+
+  drawSkyBase(ctx, theme, {
+    skyTop,
+    skyBot,
+    horizonY,
+    stars: isNight,
+    moon: isNight,
+    sun: !isNight && !isOvercast,
+    celestialX: isSunset ? 540 : 835,
+    celestialY: isSunset ? 620 : 230,
+    clouds: !isNight,
+  });
+
+  // Distant low-rise provincial skyline behind roundabout
+  drawCitySkylineLayer(ctx, 260, 620, 560, 275, isNight, stroke, theme.seed + 71, t);
+
+  // Asphalt avenue + raised concrete sidewalks on left/right (x=340..740 standing lane clean!)
+  const roadG = ctx.createLinearGradient(0, horizonY, 0, CANVAS_H);
+  roadG.addColorStop(0, isNight ? "#1e293b" : "#475569");
+  roadG.addColorStop(1, isNight ? "#090d16" : "#1e293b");
+  ctx.fillStyle = roadG;
+  ctx.fillRect(0, horizonY, CANVAS_W, CANVAS_H - horizonY);
+
+  // Left & Right Concrete Sidewalks + Classic Thai Red-and-White Curbs
+  const sideCol = isNight ? "#334155" : "#cbd5e1";
+  drawWobblePoly(ctx, [[0, 1080], [435, horizonY], [462, horizonY], [305, CANVAS_H], [0, CANVAS_H]], sideCol, stroke, 4, 0);
+  drawWobblePoly(ctx, [[CANVAS_W, 1080], [645, horizonY], [618, horizonY], [775, CANVAS_H], [CANVAS_W, CANVAS_H]], sideCol, stroke, 4, 0);
+
+  // Red-and-white curb segments along road edges
+  for (let i = 0; i < 9; i++) {
+    const f1 = Math.pow(i / 9, 1.35);
+    const f2 = Math.pow((i + 0.92) / 9, 1.35);
+    const y1 = horizonY + f1 * (CANVAS_H - horizonY);
+    const y2 = horizonY + f2 * (CANVAS_H - horizonY);
+    const lx1 = 462 - f1 * 157;
+    const lx2 = 462 - f2 * 157;
+    const rx1 = 618 + f1 * 157;
+    const rx2 = 618 + f2 * 157;
+    const col = i % 2 === 0 ? "#dc2626" : "#f8fafc";
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 8 + f1 * 10;
+    ctx.beginPath();
+    ctx.moveTo(lx1, y1);
+    ctx.lineTo(lx2, y2);
+    ctx.moveTo(rx1, y1);
+    ctx.lineTo(rx2, y2);
+    ctx.stroke();
+  }
+
+  // Yellow dashed road divider (above crosswalk) & Zebra Crossing (ทางม้าลาย) in foreground road
+  ctx.strokeStyle = "#facc15";
+  for (let i = 1; i < 5; i++) {
+    const f1 = Math.pow(i / 7, 1.45);
+    const f2 = Math.pow((i + 0.5) / 7, 1.45);
+    const y1 = horizonY + 80 + f1 * (1310 - horizonY);
+    const y2 = horizonY + 80 + f2 * (1310 - horizonY);
+    ctx.lineWidth = 4 + f1 * 6;
+    ctx.beginPath();
+    ctx.moveTo(vpX, y1);
+    ctx.lineTo(vpX, y2);
+    ctx.stroke();
+  }
+  for (let cx = 290; cx <= 740; cx += 88) {
+    drawWobblePoly(
+      ctx,
+      [[cx, 1348], [cx + 46, 1348], [cx + 52, 1430], [cx - 8, 1430]],
+      isNight ? "rgba(241, 245, 249, 0.72)" : "#f8fafc",
+      stroke,
+      3,
+      0
+    );
+  }
+
+  // Town Clocktower Roundabout (หอนาฬิกา) centered in far background (x=475..605, y=410..935)
+  const ctX = 540;
+  const ctBase = 925;
+  // Circular roundabout curb & greenery
+  ctx.fillStyle = isNight ? "#14532d" : "#16a34a";
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.ellipse(ctX, ctBase, 108, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  for (const [fx, fy, fc] of [[470, ctBase - 6, "#f43f5e"], [505, ctBase + 6, "#facc15"], [575, ctBase + 4, "#ec4899"], [608, ctBase - 6, "#f97316"]]) {
+    ctx.fillStyle = fc;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Clocktower cream shaft & plinth
+  fillStrokeRect(ctx, ctX - 48, ctBase - 58, 96, 52, "#fef3c7", stroke, 4, 6);
+  fillStrokeRect(ctx, ctX - 34, ctBase - 290, 68, 234, isNight ? "#cbd5e1" : "#fef9c3", stroke, 4);
+  fillStrokeRect(ctx, ctX - 42, ctBase - 300, 84, 16, "#d97706", stroke, 3, 4);
+  // Clock chamber + glowing round dial
+  fillStrokeRect(ctx, ctX - 42, ctBase - 386, 84, 88, isNight ? "#e2e8f0" : "#fffbeb", stroke, 4, 6);
+  if (isWarmLit) drawGlow(ctx, ctX, ctBase - 342, 12, 105, "rgba(253, 224, 71, 0.48)");
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#b45309";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(ctX, ctBase - 342, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(ctX, ctBase - 342);
+  ctx.lineTo(ctX - 13, ctBase - 352);
+  ctx.moveTo(ctX, ctBase - 342);
+  ctx.lineTo(ctX + 16, ctBase - 356);
+  ctx.stroke();
+  // Tiered Thai pagoda roof & golden spire
+  drawWobblePoly(ctx, [[ctX - 54, ctBase - 386], [ctX, ctBase - 442], [ctX + 54, ctBase - 386]], "#991b1b", stroke, 4, 0);
+  drawWobblePoly(ctx, [[ctX - 32, ctBase - 434], [ctX, ctBase - 485], [ctX + 32, ctBase - 434]], "#d97706", stroke, 3.5, 0);
+  fillStrokeRect(ctx, ctX - 3, ctBase - 525, 6, 42, "#facc15", stroke, 2.5);
+
+  // 2-3 Story Thai Shophouses (ตึกแถวพาณิชย์) framing Left (x=0..330) and Right (x=750..1080)
+  // Left Shophouse block (2 perspective bays)
+  drawWobblePoly(ctx, [[0, 295], [315, 495], [315, 1130], [0, 1245]], isNight ? "#3f3830" : "#fef3c7", stroke, 5, sketch ? 1.4 : 0);
+  drawWobblePoly(ctx, [[315, 495], [452, 590], [452, 920], [315, 1130]], isNight ? "#283548" : "#dbeafe", stroke, 4, 0);
+  // Left upper windows + AC condensers + balcony bars
+  for (const [wx, wy, ww, wh] of [[44, 430, 82, 108], [168, 495, 72, 96], [348, 608, 44, 62]]) {
+    fillStrokeRect(ctx, wx, wy, ww, wh, isWarmLit ? "rgba(253, 224, 71, 0.85)" : "#1e293b", stroke, 3.5, 4);
+    fillStrokeRect(ctx, wx + ww - 20, wy + wh + 14, 46, 32, "#cbd5e1", stroke, 3, 4);
+  }
+  // Left ground rolling shutter & warm shop interior + corrugated awning
+  drawWobblePoly(ctx, [[16, 865], [275, 895], [275, 1145], [16, 1235]], isWarmLit ? "rgba(251, 191, 36, 0.45)" : "#1e293b", stroke, 4, 0);
+  drawWobblePoly(ctx, [[16, 865], [275, 895], [275, 955], [16, 945]], "#64748b", stroke, 3.5, 0);
+  drawWobblePoly(ctx, [[0, 815], [335, 862], [358, 922], [0, 890]], isNight ? "#451a03" : "#92400e", stroke, 4, 0);
+
+  // Right Shophouse block (2 perspective bays)
+  drawWobblePoly(ctx, [[CANVAS_W, 295], [765, 495], [765, 1130], [CANVAS_W, 1245]], isNight ? "#26303d" : "#e2e8f0", stroke, 5, sketch ? 1.4 : 0);
+  drawWobblePoly(ctx, [[765, 495], [628, 590], [628, 920], [765, 1130]], isNight ? "#3b242c" : "#fecdd3", stroke, 4, 0);
+  for (const [wx, wy, ww, wh] of [[835, 495, 74, 96], [952, 430, 82, 108], [688, 608, 44, 62]]) {
+    fillStrokeRect(ctx, wx, wy, ww, wh, isWarmLit ? "rgba(253, 224, 71, 0.85)" : "#1e293b", stroke, 3.5, 4);
+    fillStrokeRect(ctx, wx - 22, wy + wh + 14, 46, 32, "#cbd5e1", stroke, 3, 4);
+  }
+  drawWobblePoly(ctx, [[805, 895], [1064, 865], [1064, 1235], [805, 1145]], isWarmLit ? "rgba(224, 242, 254, 0.55)" : "#1e293b", stroke, 4, 0);
+  drawWobblePoly(ctx, [[805, 895], [1064, 865], [1064, 945], [805, 955]], "#64748b", stroke, 3.5, 0);
+  drawWobblePoly(ctx, [[CANVAS_W, 815], [745, 862], [722, 922], [CANVAS_W, 890]], isNight ? "#064e3b" : "#0f766e", stroke, 4, 0);
+
+  // Readable Thai Shop Signs ("ร้านกาแฟ", "ขายของชำ", "คลินิก")
+  drawSignPlate2D(ctx, 138, 672, 185, 76, "#451a03", "#fde047", "ร้านกาแฟ", "กาแฟสด • ชาไทย", stroke);
+  drawSignPlate2D(ctx, 286, 774, 150, 62, "#991b1b", "#fde047", "ขายของชำ", "เครื่องดื่ม", stroke);
+  drawSignPlate2D(ctx, 756, 672, 185, 76, "#ffffff", "#0f766e", "คลินิก", "เวชกรรม", stroke, { cross: true });
+  drawSignPlate2D(ctx, 644, 774, 145, 62, "#14532d", "#ffffff", "ขายยา", "เภสัชกร", stroke);
+
+  // Streetlamps & Overhead Utility Lines on Far Sidewalks
+  for (const [lx, dir] of [[248, 1], [832, -1]]) {
+    fillStrokeRect(ctx, lx - 7, 575, 14, 625, "#64748b", stroke, 3.5);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(lx, 585);
+    ctx.quadraticCurveTo(lx + dir * 45, 550, lx + dir * 82, 578);
+    ctx.stroke();
+    const hx = lx + dir * 82;
+    fillStrokeRect(ctx, hx - 18, 572, 36, 16, "#334155", stroke, 3, 5);
+    if (isWarmLit) {
+      drawGlow(ctx, hx, 592, 8, 90, "rgba(251, 191, 36, 0.55)");
+      drawLightCone(ctx, hx, 590, 14, hx + dir * 15, FLOOR_Y - 10, 145, "rgba(251, 191, 36, 0.2)");
+    }
+  }
+  ctx.strokeStyle = isNight ? "#020617" : "#1c1917";
+  for (let w = 0; w < 3; w++) {
+    ctx.lineWidth = 3.5;
+    const y0 = 155 + w * 26;
+    ctx.beginPath();
+    ctx.moveTo(0, y0);
+    ctx.quadraticCurveTo(540, y0 + 85 + w * 18, CANVAS_W, y0 + 12);
+    ctx.stroke();
+  }
+
+  // Parked Pickup Truck & Motorbike Silhouettes tucked strictly on far curb sides (clear of x=340..740)
+  // Left curb parked pickup (x=18..252, y=1135..1255)
+  fillStrokeRect(ctx, 22, 1182, 224, 52, isNight ? "#075985" : "#0284c7", stroke, 4, 10);
+  fillStrokeRect(ctx, 88, 1140, 106, 46, "rgba(186, 230, 253, 0.72)", stroke, 4, 10);
+  for (const wx of [66, 202]) {
+    ctx.fillStyle = "#111827";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(wx, 1236, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (isWarmLit) drawGlow(ctx, 244, 1205, 4, 28, "rgba(254, 240, 138, 0.7)");
+
+  // Right curb parked motorbike (x=835..985, y=1175..1260) & green trash bin
+  fillStrokeRect(ctx, 855, 1192, 92, 28, "#b91c1c", stroke, 3.5, 10);
+  fillStrokeRect(ctx, 864, 1184, 54, 12, "#111827", stroke, 3, 5);
+  for (const wx of [864, 942]) {
+    ctx.fillStyle = "#111827";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(wx, 1236, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  fillStrokeRect(ctx, 982, 1152, 62, 92, isNight ? "#14532d" : "#16a34a", stroke, 3.5, 8);
+  fillStrokeRect(ctx, 976, 1140, 74, 16, "#22c55e", stroke, 3.5, 5);
+
+  if (rim) {
+    drawRimEdge(ctx, ctX - 42, ctBase - 386, ctX, ctBase - 442, rim, 0.45, 3);
+  }
+  drawSafeLaneFade(ctx, dark);
+}
+
 const EXTRA_SCENE_HANDLERS = {
   office: drawOfficeScene,
   hospital_room: drawHospitalRoomScene,
@@ -2130,10 +2693,12 @@ const EXTRA_SCENE_HANDLERS = {
   isaan_rice_field: drawIsaanRiceFieldScene,
   isaan_road: drawIsaanRoadScene,
   haunted_house_isaan: drawHauntedHouseIsaanScene,
+  isaan_village: drawIsaanVillageScene,
+  provincial_town: drawProvincialTownScene,
 };
 
 /**
- * Render one of the 10 extra 2D scenes onto a 1080x1920 canvas context.
+ * Render one of the 12 extra 2D scenes onto a 1080x1920 canvas context.
  * Returns true if sceneName was handled, false otherwise.
  */
 export function drawExtraScene2D(ctx, sceneName, opts = {}) {

@@ -14,10 +14,24 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadAssetCatalog, DEFAULT_ENGINE_ROOT } from "../assets/catalog-node.mjs";
 import { resolveCharacterLook, resolvePlacement } from "../assets/catalog-resolver.mjs";
+import { getStageNavMap, evaluateLaneAlignment } from "../spatial/navmap.mjs";
 import { evaluateShotInteractions, buildShotEndSnapshot, resolveShotInputs } from "../../styles/3d-diorama/interactions.js";
 
 const SAMPLE_PROGRESS = [0.0, 0.25, 0.5, 0.75, 1.0];
 const SOLID_PROP_TYPES = new Set(["table", "desk", "counter", "sofa", "chair", "bed", "hospital_bed", "crate", "barrel", "school_desk"]);
+const CONTACT_ACTIONS = new Set([
+  "shove",
+  "pushed",
+  "hold_hands",
+  "drag_actor",
+  "dragged",
+  "hand_over",
+  "punch_flurry",
+  "sword_clash",
+  "drive_car",
+  "ride_moto",
+]);
+const BILLBOARD_2DIN3D_BOUNDS = Object.freeze({ w: 1.15, h: 2.45, d: 0.45 });
 
 export function checkComposition(storyboard, options = {}) {
   const engineRoot = options.engineRoot || DEFAULT_ENGINE_ROOT;
@@ -25,10 +39,12 @@ export function checkComposition(storyboard, options = {}) {
   const violations = [];
   const warnings = [];
 
-  if (!storyboard || storyboard.style !== "3d-diorama") {
+  if (!storyboard || (storyboard.style !== "3d-diorama" && storyboard.style !== "2din3dland")) {
     return { ok: true, violations, warnings, checkedShots: 0, sampledProgress: [] };
   }
 
+  const is2dIn3d = storyboard.style === "2din3dland";
+  const placementOpts = { style: storyboard.style };
   const castMap = storyboard.cast || {};
   const shots = Array.isArray(storyboard.shots) ? storyboard.shots : [];
   const seenKeys = new Set();
@@ -56,7 +72,7 @@ export function checkComposition(storyboard, options = {}) {
     effectiveProps.forEach((p, i) => {
       const isChar = p.type === "character" || p.type === "person" || Boolean(p.cast || p.character);
       if (isChar) return;
-      const pl = resolvePlacement(catalog, sceneName, p, false);
+      const pl = resolvePlacement(catalog, sceneName, p, false, placementOpts);
       const pid = p.id || `${pl.rendererType || "prop"}-${i}`;
       propPlacements.set(pid, {
         x: pl.x,
@@ -78,9 +94,11 @@ export function checkComposition(storyboard, options = {}) {
 
     effectiveActors.forEach((a, i) => {
       const lookRes = resolveCharacterLook(catalog, a, castMap);
-      const pl = resolvePlacement(catalog, sceneName, a, true);
+      const pl = resolvePlacement(catalog, sceneName, a, true, placementOpts);
       const aid = a.id || a.cast || `actor-${i}`;
-      const b = lookRes.character?.bounds || { w: 0.65, h: 1.62, d: 0.45 };
+      const b = is2dIn3d
+        ? BILLBOARD_2DIN3D_BOUNDS
+        : (lookRes.character?.bounds || { w: 0.65, h: 1.62, d: 0.45 });
       const sc = lookRes.scale || 1;
       actorBasePlacements.set(aid, {
         x: pl.x,
@@ -94,7 +112,28 @@ export function checkComposition(storyboard, options = {}) {
       actorBoundsMap.set(aid, { w: b.w * sc, h: b.h * sc, d: b.d * sc });
     });
 
-    const maxSafeX = actorBasePlacements.size >= 3 ? 1.05 : 0.98;
+    const maxSafeX = is2dIn3d ? 2.85 : (actorBasePlacements.size >= 3 ? 1.05 : 0.98);
+    const navMap = getStageNavMap(sceneName);
+
+    // 0. Road-lane alignment check for vehicles on stages with a Spatial NavMap
+    if (navMap?.roadLanes?.length) {
+      for (const a of effectiveActors) {
+        const steps = Array.isArray(a.sequence) ? a.sequence : [];
+        for (const st of steps) {
+          if ((st.action === "drive_car" || st.action === "ride_moto") && Array.isArray(st.from) && Array.isArray(st.to)) {
+            const laneCheck = evaluateLaneAlignment(st.from, st.to, navMap);
+            if (!laneCheck.ok) {
+              pushUnique(is2dIn3d ? violations : warnings, {
+                shotId: shot.id,
+                progress: st.start ?? 0,
+                type: "vehicle-off-lane",
+                message: `Shot "${shot.id}" (${sceneName}): ${laneCheck.reason}`,
+              });
+            }
+          }
+        }
+      }
+    }
 
     let endSolved = null;
     for (const p of SAMPLE_PROGRESS) {
@@ -107,14 +146,17 @@ export function checkComposition(storyboard, options = {}) {
       }
 
       // 1. Character-to-character horizontal overlap
+      const zBand = is2dIn3d ? 0.55 : 0.45;
+      const overlapFactor = is2dIn3d ? 0.52 : 0.42;
       for (let i = 0; i < actorBoxes.length; i++) {
         for (let j = i + 1; j < actorBoxes.length; j++) {
           const A = actorBoxes[i];
           const B = actorBoxes[j];
+          if (CONTACT_ACTIONS.has(A.activeAction) || CONTACT_ACTIONS.has(B.activeAction)) continue;
           const dz = Math.abs(A.z - B.z);
           const dx = Math.abs(A.x - B.x);
-          const minSep = (A.w + B.w) * 0.42;
-          if (dz < 0.45 && dx < minSep) {
+          const minSep = (A.w + B.w) * overlapFactor;
+          if (dz < zBand && dx < minSep) {
             pushUnique(violations, {
               shotId: shot.id,
               progress: p,
@@ -127,8 +169,12 @@ export function checkComposition(storyboard, options = {}) {
 
       // 2. Prop occluding actor + 9:16 edge guard + door proximity
       for (const A of actorBoxes) {
-        for (const [pid, pl] of propPlacements.entries()) {
+        for (const [pid, basePl] of propPlacements.entries()) {
+          const pl = solved.propStates?.get(pid) || basePl;
           const pm = propMetaMap.get(pid);
+          if ((A.activeAction === "drive_car" || A.activeAction === "ride_moto") && A.activeTarget === pid) {
+            continue;
+          }
           const inFront = pl.z > A.z - 0.12;
           const dx = Math.abs(pl.x - A.x);
           const overlapX = dx < (pm.w + A.w) * 0.4;

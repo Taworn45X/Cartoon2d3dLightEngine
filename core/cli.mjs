@@ -336,7 +336,7 @@ async function cmdDoctor() {
     checks.push({ name: "python+edge-tts", ok: false, detail: err.message });
   }
 
-  for (const style of ["2d-sketch", "2d-atmos", "3d-diorama"]) {
+  for (const style of ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"]) {
     const mPath = path.join(ENGINE_ROOT, "styles", style, "manifest.json");
     checks.push({ name: `manifest:${style}`, ok: fs.existsSync(mPath), detail: mPath });
   }
@@ -353,7 +353,7 @@ function printHelp() {
   console.log(`LightEngine CLI
 
 Usage:
-  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama] [--template comedy|horror|action|explainer|street_race] [--force]
+  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama|2din3dland] [--template comedy|horror|action|explainer|street_race] [--force]
   node core/cli.mjs validate <storyboard.json> [--fix]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>]

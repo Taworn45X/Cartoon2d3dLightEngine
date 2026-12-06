@@ -1,0 +1,169 @@
+{
+  "meta": {
+    "title": "Isaan Village Provincial Town & Actions 2D",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2d-sketch",
+  "mood": "warm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rate": "+5%"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 0.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton",
+      "accessories": [
+        {
+          "type": "backpack",
+          "color": "#1d4ed8"
+        }
+      ]
+    },
+    "ploy": {
+      "character": "char_ploy"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "s1",
+      "scene": "isaan_village",
+      "mood": "warm",
+      "lighting": "sunset",
+      "camera": "static",
+      "effects": [
+        "warm-dust"
+      ],
+      "t": "หมู่บ้านอีสาน [จูงมือกับสะพายเป้]",
+      "say": "หมู่บ้านอีสาน จูงมือกับสะพายเป้ครับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "pose": "carry_backpack",
+          "action": "hold_hands",
+          "target": "ploy",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "action": "hold_hands",
+          "target": "ton",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "s2",
+      "scene": "isaan_village",
+      "mood": "tense",
+      "lighting": "studio-key",
+      "camera": "static",
+      "effects": [],
+      "t": "ทำกาแฟหก [โดนฟาดกระเด็น]!",
+      "say": "ทำกาแฟหก โดนฟาดกระเด็น",
+      "actors": [
+        {
+          "cast": "ton",
+          "hold": "coffee_cup",
+          "at": "left",
+          "sequence": [
+            {
+              "action": "drop_spill",
+              "start": 0,
+              "end": 0.48
+            },
+            {
+              "action": "hit_launch",
+              "target": "ploy",
+              "start": 0.5,
+              "end": 0.95
+            }
+          ]
+        },
+        {
+          "cast": "ploy",
+          "hold": "wooden_staff",
+          "at": "right",
+          "sequence": [
+            {
+              "action": "staff_strike",
+              "target": "ton",
+              "start": 0.35,
+              "end": 0.72
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "s3",
+      "scene": "provincial_town",
+      "mood": "urgent",
+      "lighting": "studio-key",
+      "camera": "static",
+      "effects": [
+        "speed-lines"
+      ],
+      "t": "กลางเมือง [สาดน้ำใส่แล้วผลัก]",
+      "say": "กลางเมือง สาดน้ำใส่แล้วผลัก",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "splash_throw",
+          "hold": "coffee_cup",
+          "target": "ploy",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "action": "pushed",
+          "target": "ton",
+          "at": "right"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "s4",
+      "scene": "provincial_town",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "effects": [],
+      "t": "ยกของหนัก [กับลากเพื่อนกลับบ้าน]",
+      "say": "ยกของหนัก กับลากเพื่อนกลับบ้านครับ",
+      "actors": [
+        {
+          "cast": "ton",
+          "action": "lift_heavy",
+          "at": "left"
+        },
+        {
+          "cast": "ploy",
+          "action": "dragged",
+          "target": "ton",
+          "at": "right"
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_cafe_dress": "1.0.0#c0f3928038c4b78a",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f"
+    }
+  }
+}

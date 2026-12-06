@@ -28,7 +28,7 @@ function pickValid(manifest, field, preferred, fallback) {
  * @returns {object}
  */
 export function buildTemplateStoryboard({ slug, style, manifest, template = null, seed = 1 }) {
-  const is3d = style === "3d-diorama";
+  const is3d = style === "3d-diorama" || style === "2din3dland";
   const isAtmos = style === "2d-atmos";
   const camWide = pickValid(manifest, "cameras", ["wide-establish", "slow-push", "static"], "static");
   const camClose = pickValid(manifest, "cameras", ["close-up", "slow-push", "static"], "static");

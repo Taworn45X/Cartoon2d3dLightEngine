@@ -47,6 +47,8 @@
     "isaan_rice_field",
     "isaan_road",
     "isaan_welcome_sign",
+    "isaan_village",
+    "provincial_town",
     "city_skyline",
     "city_welcome_sign",
     "mor_lam_stage",
@@ -162,7 +164,13 @@
     "knockback",
     "fall_down",
     "ride_moto",
-    "drive_car"
+    "drive_car",
+    "carry_backpack",
+    "lift_heavy",
+    "hold_hands",
+    "dragged",
+    "pushed",
+    "hit_launch"
   ],
   "expressions": [
     "neutral",
@@ -205,7 +213,17 @@
     "knockback",
     "fall_down",
     "ride_moto",
-    "drive_car"
+    "drive_car",
+    "splash_throw",
+    "staff_strike",
+    "carry_backpack",
+    "lift_heavy",
+    "hold_hands",
+    "drag_actor",
+    "dragged",
+    "shove",
+    "pushed",
+    "hit_launch"
   ],
   "handItems": [
     "magnifier",

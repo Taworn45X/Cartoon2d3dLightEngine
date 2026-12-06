@@ -18,6 +18,17 @@ const DEFAULT_SCENE_ANCHORS = Object.freeze({
   foreground: { z: 1.15, xSpread: 0.85 },
 });
 
+/**
+ * Wide-map placement anchors tailored for `2din3dland` 2D-in-3D billboard cards
+ * (`CARD_WIDTH_M ~ 2.06m`, `CARD_HEIGHT_M = 2.45m`) so actors and props have
+ * comfortable horizontal and depth separation without crowding or clipping.
+ */
+export const WIDE_2DIN3D_ANCHORS = Object.freeze({
+  background: { z: -3.6, xSpread: 3.4 },
+  midground: { z: -1.35, xSpread: 2.35 },
+  foreground: { z: 1.05, xSpread: 1.45 },
+});
+
 // Stage-specific character landmark overrides so actors stand in natural spatial relation
 // to each 3D stage's real furniture, counter, doorway, or chalkboard.
 const STAGE_CHARACTER_LANDMARKS = Object.freeze({
@@ -223,10 +234,12 @@ export function resolveCharacterLook(catalog, actorSpec = {}, castMap = {}) {
 
 /**
  * Resolve depth-aware 3D placement for a prop or actor in a given scene.
+ * Pass `{ style: "2din3dland" }` for wide-map 2D-in-3D billboard spacing.
  */
-export function resolvePlacement(catalog, sceneName, item = {}, isCharacter = false) {
+export function resolvePlacement(catalog, sceneName, item = {}, isCharacter = false, opts = {}) {
+  const is2dIn3d = opts?.style === "2din3dland";
   const sceneItem = catalog.scenesByStage.get(sceneName) || catalog.scenesById.get(sceneName) || null;
-  const anchors = sceneItem?.anchors || DEFAULT_SCENE_ANCHORS;
+  const anchors = is2dIn3d ? WIDE_2DIN3D_ANCHORS : (sceneItem?.anchors || DEFAULT_SCENE_ANCHORS);
 
   let propMeta = null;
   if (item.asset) {
@@ -236,15 +249,19 @@ export function resolvePlacement(catalog, sceneName, item = {}, isCharacter = fa
   }
 
   const layer = item.layer || (isCharacter ? "foreground" : propMeta?.defaultLayer || "midground");
-  const slot = anchors[layer] || DEFAULT_SCENE_ANCHORS.midground;
+  const slot = anchors[layer] || (is2dIn3d ? WIDE_2DIN3D_ANCHORS.midground : DEFAULT_SCENE_ANCHORS.midground);
   const stageLandmark =
-    isCharacter && !item.layer && STAGE_CHARACTER_LANDMARKS[sceneName]?.[item.at || "center"]
+    !is2dIn3d && isCharacter && !item.layer && STAGE_CHARACTER_LANDMARKS[sceneName]?.[item.at || "center"]
       ? STAGE_CHARACTER_LANDMARKS[sceneName][item.at || "center"]
       : null;
+
+  const posArr = Array.isArray(item.pos) && item.pos.length >= 3 ? item.pos : null;
 
   let x = 0;
   if (typeof item.x === "number" && Number.isFinite(item.x)) {
     x = item.x;
+  } else if (posArr && typeof posArr[0] === "number" && Number.isFinite(posArr[0])) {
+    x = posArr[0];
   } else if (stageLandmark) {
     x = stageLandmark.x;
   } else if (item.at === "left") {
@@ -258,13 +275,21 @@ export function resolvePlacement(catalog, sceneName, item = {}, isCharacter = fa
   let y = 0;
   if (typeof item.y === "number" && Number.isFinite(item.y)) {
     y = item.y;
+  } else if (posArr && typeof posArr[1] === "number" && Number.isFinite(posArr[1])) {
+    y = posArr[1];
   } else if (item.at === "top") {
     y = 1.6;
   }
 
   let z = stageLandmark ? stageLandmark.z : slot.z;
+  if (is2dIn3d && isCharacter && !item.layer && (!item.at || item.at === "center")) {
+    // Slight depth stagger for center billboard actor so 3-actor shots form a natural V-formation
+    z = slot.z - 0.22;
+  }
   if (typeof item.z === "number" && Number.isFinite(item.z)) {
     z = item.z;
+  } else if (posArr && typeof posArr[2] === "number" && Number.isFinite(posArr[2])) {
+    z = posArr[2];
   }
 
   let rotationY = 0;

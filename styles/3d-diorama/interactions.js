@@ -13,6 +13,13 @@
  * - P4 Real state-changing actions: `put_down`, `stand_up`, `turn_to`.
  */
 
+import {
+  getStageNavMap,
+  findObstacleFreePath,
+  clampToWalkable,
+  snapPolylineToLaneSpline,
+} from "../../core/spatial/navmap.mjs";
+
 export const FURNITURE_SEAT_ANCHORS = Object.freeze({
   chair: { y: 0.5, z: 0.04, slots: { left: 0, center: 0, right: 0 } },
   sofa: { y: 0.49, z: 0.14, slots: { left: -0.44, center: 0, right: 0.44 } },
@@ -90,7 +97,42 @@ export function getHitReactAmount(action, u) {
     const k = clamp01((v - CAST_IMPACT_U) / 0.12);
     return 0.75 * Math.sin(k * Math.PI * 0.5) * (1 - smoothstep((v - 0.88) / 0.12));
   }
+  if (action === "staff_strike" && v >= 0.42 && v <= 0.78) {
+    const k = clamp01((v - 0.42) / 0.12);
+    return 0.85 * Math.sin(k * Math.PI * 0.5) * (1 - smoothstep((v - 0.64) / 0.14));
+  }
+  if (action === "shove" && v >= 0.32 && v <= 0.68) {
+    const k = clamp01((v - 0.32) / 0.12);
+    return 0.65 * Math.sin(k * Math.PI * 0.5) * (1 - smoothstep((v - 0.54) / 0.14));
+  }
   return 0;
+}
+
+const PUSH_IMPACT_SPECS = Object.freeze({
+  knockback: { dist: 0.85, slideDiv: 0.62, peakY: 0 },
+  fall_down: { dist: 0.42, slideDiv: 0.62, peakY: 0 },
+  pushed: { dist: 0.45, slideDiv: 0.72, peakY: 0 },
+  hit_launch: { dist: 1.2, slideDiv: 1.0, peakY: 0.85 },
+});
+
+function resolvePushVector(targetId, x, z, rotationY, actorBasePlacements, propPlacements) {
+  let pushX = -Math.sin(rotationY);
+  let pushZ = -Math.cos(rotationY);
+  let hitFacing = null;
+  if (targetId) {
+    const src = actorBasePlacements.get(targetId) || propPlacements.get(targetId);
+    if (src) {
+      const dx = x - src.x;
+      const dz = z - src.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1e-4) {
+        pushX = dx / d;
+        pushZ = dz / d;
+        hitFacing = Math.atan2(src.x - x, src.z - z);
+      }
+    }
+  }
+  return { pushX, pushZ, hitFacing };
 }
 
 function lerp(a, b, u) {
@@ -399,8 +441,9 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       continue;
     }
 
-    // Locomotion: walk / run / walk_in (supports multi-segment waypoints!)
+    // Locomotion: walk / run / walk_in (supports multi-segment waypoints + stage NavMap A* avoidance)
     if (st.type === "walk" || st.type === "run" || st.type === "walk_in") {
+      const navMap = getStageNavMap(shot?.scene);
       const startPt = st.from || [x, z];
       let endPt = st.to || [base.x, base.z];
       if (!st.to && st.seatOn && propPlacements.has(st.seatOn)) {
@@ -411,7 +454,14 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         const pl = propPlacements.get(st.target);
         endPt = [pl.x, pl.z + 0.55];
       }
-      const polyline = [startPt, ...(st.waypoints || []), endPt];
+      if (navMap && !st.seatOn) {
+        endPt = clampToWalkable(endPt[0], endPt[1], navMap);
+      }
+      let autoWaypoints = st.waypoints || [];
+      if ((!st.waypoints || st.waypoints.length === 0) && navMap?.staticObstacles?.length) {
+        autoWaypoints = findObstacleFreePath(startPt, endPt, navMap.staticObstacles, { navMap });
+      }
+      const polyline = [startPt, ...autoWaypoints, endPt];
 
       if (evalP >= st.start && evalP <= st.end) {
         const u = clamp01((evalP - st.start) / (st.end - st.start));
@@ -638,43 +688,85 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       continue;
     }
 
-    // Knockback / fall_down: launched or stumbled backward onto the ground and stays down
-    if (st.type === "knockback" || st.type === "fall_down") {
-      let pushX = -Math.sin(rotationY);
-      let pushZ = -Math.cos(rotationY);
-      let hitFacing = null;
-      if (st.target) {
-        if (actorBasePlacements.has(st.target)) {
-          const src = actorBasePlacements.get(st.target);
-          const dx = x - src.x;
-          const dz = z - src.z;
-          const d = Math.hypot(dx, dz);
-          if (d > 1e-4) {
-            pushX = dx / d;
-            pushZ = dz / d;
-            hitFacing = Math.atan2(src.x - x, src.z - z);
+    // Paired / carried locomotion actions with optional polyline path: carry_backpack, hold_hands, drag_actor, dragged
+    if (st.type === "carry_backpack" || st.type === "hold_hands" || st.type === "drag_actor" || st.type === "dragged") {
+      const hasMotion = Boolean(st.from || st.to || (Array.isArray(st.waypoints) && st.waypoints.length > 0));
+      const persistPose = st.type === "drag_actor" ? null : st.type;
+      if (hasMotion) {
+        const startPt = st.from || [x, z];
+        const endPt = st.to || [base.x, base.z];
+        const polyline = [startPt, ...(st.waypoints || []), endPt];
+        if (evalP >= st.start && evalP <= st.end) {
+          const u = clamp01((evalP - st.start) / (st.end - st.start));
+          const res = evaluatePolylinePath(polyline, u, rotationY);
+          x = res.x;
+          z = res.z;
+          if (res.totalDist > 0.01) rotationY = res.yaw;
+          strideDist += res.traveled;
+          isWalking = res.totalDist > 0.02 && u < 0.98;
+          if (sitBlend > 0) sitBlend = Math.max(0, sitBlend * (1 - clamp01(u / 0.2)));
+          if (sitBlend === 0) {
+            seatedOn = null;
+            seatHeight = null;
           }
-        } else if (propPlacements.has(st.target)) {
-          const src = propPlacements.get(st.target);
-          const dx = x - src.x;
-          const dz = z - src.z;
-          const d = Math.hypot(dx, dz);
-          if (d > 1e-4) {
-            pushX = dx / d;
-            pushZ = dz / d;
-            hitFacing = Math.atan2(src.x - x, src.z - z);
+          activeAction = st.type;
+          actionProgress = u;
+          if (st.pose) activePose = st.pose;
+          else if (persistPose) activePose = persistPose;
+          else if (isWalking) activePose = "walking";
+          activeTarget = st.target;
+          activeObject = st.object;
+        } else if (evalP > st.end) {
+          const res = evaluatePolylinePath(polyline, 1, rotationY);
+          if (res.totalDist > 0.001) {
+            x = res.x;
+            z = res.z;
+            strideDist += res.totalDist;
+            sitBlend = 0;
+            seatedOn = null;
+            seatHeight = null;
+            const turnU = clamp01((evalP - st.end) / 0.08);
+            const targetRot = typeof st.faceEnd === "number" ? st.faceEnd : res.endYaw;
+            rotationY = lerpAngle(res.endYaw, targetRot, smoothstep(turnU));
+          }
+          if (st.pose) activePose = st.pose;
+          else if (persistPose) activePose = persistPose;
+        }
+      } else if (evalP >= st.start && evalP <= st.end) {
+        const u = clamp01((evalP - st.start) / (st.end - st.start));
+        if (st.type !== "carry_backpack") {
+          if (sitBlend > 0) sitBlend = Math.max(0, sitBlend * (1 - clamp01(u / 0.2)));
+          if (sitBlend === 0) {
+            seatedOn = null;
+            seatHeight = null;
           }
         }
+        activeAction = st.type;
+        actionProgress = u;
+        if (st.pose) activePose = st.pose;
+        else if (persistPose) activePose = persistPose;
+        activeTarget = st.target;
+        activeObject = st.object;
+      } else if (evalP > st.end && persistPose) {
+        activePose = st.pose || persistPose;
       }
-      const knockDist = st.type === "knockback" ? 0.85 : 0.42;
+      continue;
+    }
+
+    // Impact displacement: knockback / fall_down / pushed / hit_launch
+    if (st.type in PUSH_IMPACT_SPECS) {
+      const spec = PUSH_IMPACT_SPECS[st.type];
+      const { pushX, pushZ, hitFacing } = resolvePushVector(st.target, x, z, rotationY, actorBasePlacements, propPlacements);
       const startPt = st.from || [x, z];
-      const endPt = st.to || [startPt[0] + pushX * knockDist, startPt[1] + pushZ * knockDist];
+      const endPt = st.to || [startPt[0] + pushX * spec.dist, startPt[1] + pushZ * spec.dist];
+      const baseY = init.y;
       if (evalP >= st.start && evalP <= st.end) {
         if (hitFacing !== null) rotationY = hitFacing;
         const u = clamp01((evalP - st.start) / (st.end - st.start));
-        const slideT = smoothstep(clamp01(u / 0.62));
+        const slideT = spec.slideDiv >= 1 ? u : smoothstep(clamp01(u / spec.slideDiv));
         x = lerp(startPt[0], endPt[0], slideT);
         z = lerp(startPt[1], endPt[1], slideT);
+        y = spec.peakY > 0 ? baseY + 4 * spec.peakY * u * (1 - u) : baseY;
         sitBlend = 0;
         seatedOn = null;
         seatHeight = null;
@@ -686,6 +778,7 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         if (hitFacing !== null) rotationY = hitFacing;
         x = endPt[0];
         z = endPt[1];
+        y = baseY;
         sitBlend = 0;
         seatedOn = null;
         seatHeight = null;
@@ -711,7 +804,12 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         const baseVehRot = prevVeh ? prevVeh.rotationY : vp.rotationY;
         const startPt = st.from || [baseVehX, baseVehZ];
         const endPt = st.to || [baseVehX, baseVehZ];
-        const polyline = [startPt, ...(st.waypoints || []), endPt];
+        const rawPolyline = [startPt, ...(st.waypoints || []), endPt];
+        const vehNavMap = getStageNavMap(shot?.scene);
+        const polyline =
+          hasMotion && vehNavMap && st.laneLock !== false && (!st.waypoints || st.waypoints.length === 0)
+            ? snapPolylineToLaneSpline(rawPolyline, vehNavMap)
+            : rawPolyline;
 
         let vx = baseVehX;
         let vz = baseVehZ;
@@ -719,10 +817,43 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         let wheelSpin = 0;
         let moving = false;
 
-        if (evalP >= st.start && evalP <= st.end) {
+        // Compute natural initial lane heading from the first non-zero polyline segment
+        let laneStartYaw = baseVehRot;
+        if (hasMotion) {
+          for (let pi = 0; pi < polyline.length - 1; pi++) {
+            const dx0 = polyline[pi + 1][0] - polyline[pi][0];
+            const dz0 = polyline[pi + 1][1] - polyline[pi][1];
+            if (Math.hypot(dx0, dz0) > 1e-4) {
+              laneStartYaw = Math.atan2(dx0, dz0);
+              break;
+            }
+          }
+        }
+
+        if (evalP < st.start && hasMotion) {
+          // Pre-align vehicle heading & seated driver before motion starts (prevents 90-deg snap / drift)
+          vx = polyline[0][0];
+          vz = polyline[0][1];
+          vRot = laneStartYaw;
+          const curVeh = { ...vp, x: vx, z: vz, rotationY: vRot };
+          const seat = getVehicleSeatPoint(curVeh, vp.rendererType, st.seatSlot);
+          x = seat.x;
+          y = seat.y;
+          z = seat.z;
+          rotationY = seat.rotationY;
+          sitBlend = 1;
+          seatHeight = seat.seatHeight;
+          seatedOn = vehId;
+          seatSlot = st.seatSlot;
+          ridingVehicle = vehId;
+          activePose = st.pose || st.type;
+          if (propStates && !propStates.has(vehId)) {
+            propStates.set(vehId, { x: vx, y: vp.y, z: vz, rotationY: vRot, moving: false, wheelSpin: 0 });
+          }
+        } else if (evalP >= st.start && evalP <= st.end) {
           const u = clamp01((evalP - st.start) / (st.end - st.start));
           if (hasMotion) {
-            const res = evaluatePolylinePath(polyline, u, baseVehRot);
+            const res = evaluatePolylinePath(polyline, u, laneStartYaw);
             vx = res.x;
             vz = res.z;
             vRot = res.totalDist > 0.01 ? res.yaw : baseVehRot;
@@ -815,7 +946,7 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       continue;
     }
 
-    // pick_up / hand_over / put_down / hold / look_at / drop_spill / throw_at / sword_clash / cast_spell
+    // pick_up / hand_over / put_down / hold / look_at / drop_spill / throw_at / splash_throw / sword_clash / staff_strike / cast_spell / lift_heavy / shove
     if (evalP >= st.start && evalP <= st.end) {
       activeAction = st.type;
       actionProgress = clamp01((evalP - st.start) / (st.end - st.start));
@@ -827,6 +958,9 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
           ? [Number(st.to[0]), 0, Number(st.to[1])]
           : null;
       if (st.pose) activePose = st.pose;
+      else if (st.type === "lift_heavy") activePose = "lift_heavy";
+    } else if (evalP > st.end && st.type === "lift_heavy") {
+      activePose = st.pose || "lift_heavy";
     }
   }
 
@@ -1239,7 +1373,55 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
     st.z = +(st.z + (dz / sep) * close * w).toFixed(4);
   }
 
-  // 4c. Hit reactions: targets of throw_at (u >= THROW_IMPACT_U) / cast_spell impacts flinch & get knocked back
+  // 4b2. dragged trailing behind dragger when dragged has no explicit from/to/waypoints
+  const DRAG_OVERRIDDEN_TYPES = new Set([
+    "walk", "run", "walk_in", "approach_walk", "approach_run", "sit_talk", "stand_up",
+    "knockback", "fall_down", "pushed", "hit_launch", "dragged", "zombie_walk", "sneak", "ride_moto", "drive_car",
+  ]);
+  for (const [actorId, steps] of actorStepsMap.entries()) {
+    let activeDrag = null;
+    for (let si = 0; si < steps.length; si++) {
+      const st = steps[si];
+      if (st.type !== "dragged" || p < st.start) continue;
+      if (st.from || st.to || (Array.isArray(st.waypoints) && st.waypoints.length > 0)) continue;
+      const overriddenLater = p > st.end && steps.slice(si + 1).some((later) => p >= later.start && DRAG_OVERRIDDEN_TYPES.has(later.type));
+      if (!overriddenLater) activeDrag = st;
+    }
+    if (!activeDrag) continue;
+
+    let draggerId = activeDrag.target && actorBasePlacements.has(activeDrag.target) ? activeDrag.target : null;
+    if (!draggerId) {
+      for (const [peerId, peerSteps] of actorStepsMap.entries()) {
+        if (peerId === actorId) continue;
+        if (peerSteps.some((ps) => ps.type === "drag_actor" && (!ps.target || ps.target === actorId) && Math.min(p, activeDrag.end) >= ps.start)) {
+          draggerId = peerId;
+          break;
+        }
+      }
+    }
+    if (!draggerId) continue;
+
+    const anchorP = Math.min(p, activeDrag.end);
+    const dragger = getActorPoseAt(draggerId, anchorP);
+    const victimInit = getActorPoseAt(actorId, activeDrag.start);
+    const targetSt = actorStates.get(actorId);
+    if (!dragger || !victimInit || !targetSt) continue;
+
+    const trailDist = 0.72;
+    const bx = dragger.x - Math.sin(dragger.rotationY) * trailDist;
+    const bz = dragger.z - Math.cos(dragger.rotationY) * trailDist;
+    const dragU = clamp01((p - activeDrag.start) / Math.max(0.001, activeDrag.end - activeDrag.start));
+    const catchUp = p <= activeDrag.end ? smoothstep(clamp01(dragU / 0.22)) : 1;
+    targetSt.x = +lerp(victimInit.x, bx, catchUp).toFixed(4);
+    targetSt.z = +lerp(victimInit.z, bz, catchUp).toFixed(4);
+    const dragDist = Math.hypot(targetSt.x - victimInit.x, targetSt.z - victimInit.z);
+    targetSt.strideDist += dragDist;
+    targetSt.isWalking = dragDist > 0.02 && p <= activeDrag.end && dragU < 0.98;
+    targetSt.rotationY = Math.atan2(dragger.x - targetSt.x, dragger.z - targetSt.z);
+  }
+
+  // 4c. Hit reactions: targets of throw_at / cast_spell / staff_strike / shove impacts flinch & recoil
+  const EXPLICIT_IMPACT_ACTIONS = new Set(["knockback", "fall_down", "pushed", "hit_launch", "dragged"]);
   for (const [actorId, st] of actorStates.entries()) {
     if (!st.activeTarget || st.activeTarget === actorId || !actorStates.has(st.activeTarget)) continue;
     const amount = getHitReactAmount(st.activeAction, st.actionProgress);
@@ -1248,11 +1430,11 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
     const dx = tgt.x - st.x;
     const dz = tgt.z - st.z;
     const d = Math.hypot(dx, dz) || 1;
-    if (st.activeAction === "knockback" || st.activeAction === "fall_down" || tgt.activeAction === "knockback" || tgt.activeAction === "fall_down") {
-      // Explicit knockback/fall_down already handles displacement and tumble cleanly
+    if (EXPLICIT_IMPACT_ACTIONS.has(st.activeAction) || EXPLICIT_IMPACT_ACTIONS.has(tgt.activeAction)) {
+      // Explicit displacement actions handle their own knockback/launch cleanly
     } else if ((tgt.hitReact?.amount ?? 0) >= amount) continue;
     else {
-      const knock = (st.activeAction === "throw_at" ? 0.16 : 0.1) * amount;
+      const knock = (st.activeAction === "throw_at" ? 0.16 : st.activeAction === "staff_strike" ? 0.14 : st.activeAction === "shove" ? 0.12 : 0.1) * amount;
       tgt.x = +(tgt.x + (dx / d) * knock).toFixed(4);
       tgt.z = +(tgt.z + (dz / d) * knock).toFixed(4);
       tgt.hitReact = {
@@ -1265,7 +1447,34 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
     }
   }
 
+  // 4d. Resolve inner hand side for hold_hands actors based on partner's lateral position
+  for (const [actorId, st] of actorStates.entries()) {
+    if (st.activeAction !== "hold_hands" && st.pose !== "hold_hands") continue;
+    let partner = st.activeTarget && actorStates.has(st.activeTarget) && st.activeTarget !== actorId
+      ? actorStates.get(st.activeTarget)
+      : null;
+    if (!partner) {
+      let bestDist = Infinity;
+      for (const [peerId, peer] of actorStates.entries()) {
+        if (peerId === actorId) continue;
+        if (peer.activeAction !== "hold_hands" && peer.pose !== "hold_hands") continue;
+        const dist = Math.hypot(peer.x - st.x, peer.z - st.z);
+        if (dist < bestDist) {
+          bestDist = dist;
+          partner = peer;
+        }
+      }
+    }
+    if (partner) {
+      const sideDot = (partner.x - st.x) * Math.cos(st.rotationY) - (partner.z - st.z) * Math.sin(st.rotationY);
+      st.holdHandSide = sideDot >= 0 ? "right" : "left";
+    } else {
+      st.holdHandSide = "right";
+    }
+  }
+
   // 5. Resolve world-space lookAt yaw & smooth facing toward interaction targets
+  const TARGETED_LOOK_ACTIONS = ["throw_at", "splash_throw", "sword_clash", "staff_strike", "cast_spell", "shove"];
   for (const [actorId, st] of actorStates.entries()) {
     const actor = actorBasePlacements.get(actorId).actor;
     const targetId =
@@ -1274,7 +1483,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       (st.activeAction === "hand_over" ? st.activeTarget : null) ||
       (st.activeAction === "pick_up" ? st.activeObject : null) ||
       (st.activeAction === "put_down" ? st.activeTarget : null) ||
-      (["throw_at", "sword_clash", "cast_spell"].includes(st.activeAction) ? st.activeTarget : null);
+      (TARGETED_LOOK_ACTIONS.includes(st.activeAction) ? st.activeTarget : null);
 
     let targetPos = null;
     if (targetId) {
@@ -1288,7 +1497,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         const it = itemStates.get(targetId);
         targetPos = [it.restPos[0], it.restPos[2]];
       }
-    } else if (st.activeTargetPos && ["throw_at", "sword_clash", "cast_spell"].includes(st.activeAction)) {
+    } else if (st.activeTargetPos && TARGETED_LOOK_ACTIONS.includes(st.activeAction)) {
       targetPos = [st.activeTargetPos[0], st.activeTargetPos[2]];
     }
 
@@ -1298,7 +1507,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       while (relYaw > Math.PI) relYaw -= Math.PI * 2;
       while (relYaw < -Math.PI) relYaw += Math.PI * 2;
       st.lookAtYaw = Math.max(-0.85, Math.min(0.85, relYaw));
-      if (["hand_over", "pick_up", "throw_at", "sword_clash", "cast_spell"].includes(st.activeAction) && Math.abs(relYaw) > 0.2 && st.sitBlend < 0.2) {
+      if (["hand_over", "pick_up", ...TARGETED_LOOK_ACTIONS].includes(st.activeAction) && Math.abs(relYaw) > 0.2 && st.sitBlend < 0.2) {
         st.rotationY = lerpAngle(st.rotationY, worldYaw, smoothstep(clamp01(st.actionProgress * 3)));
         st.lookAtYaw = Math.max(-0.6, Math.min(0.6, worldYaw - st.rotationY));
       }
@@ -1311,7 +1520,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       actorStates.size >= 2 &&
       !st.isWalking &&
       !st.ridingVehicle &&
-      !["knockback", "fall_down", "zombie_walk"].includes(st.activeAction || st.pose)
+      !["knockback", "fall_down", "hit_launch", "pushed", "dragged", "zombie_walk"].includes(st.activeAction || st.pose)
     ) {
       // Auto Look-At: glance naturally toward an active or nearest peer actor
       let bestPeer = null;

@@ -1,0 +1,299 @@
+{
+  "meta": {
+    "title": "กฎหมู่บ้าน: ห้ามทำน้ำหก!",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "3d-diorama",
+  "mood": "tense",
+  "seed": 404,
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "villager": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_cafe_dress@1.0.0"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0"
+    },
+    "shadow": {
+      "character": "char_boss@1.0.0"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "rule_setup",
+      "t": "ในหมู่บ้านนี้ [ห้ามทำน้ำหก] เด็ดขาด!",
+      "pause": 0.25,
+      "sfx": "pop@w:ห้ามทำน้ำหก|C*0.75",
+      "scene": "town_square",
+      "mood": "tense",
+      "lighting": "overcast",
+      "camera": "wide-establish",
+      "actors": [
+        {
+          "id": "villager",
+          "cast": "villager",
+          "action": "walk",
+          "from": [
+            -0.9,
+            0.4
+          ],
+          "to": [
+            0.3,
+            0.4
+          ],
+          "actionStart": 0,
+          "actionEnd": 0.9,
+          "hold": "coffee_cup",
+          "expression": "scared",
+          "faceStyle": "decal",
+          "indicator": "exclamation"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "visual_proof",
+      "t": "ถ้าหกแค่หยดเดียว [เงาจะมาฟาด] ทันที!",
+      "pause": 0.2,
+      "sfx": [
+        "whoosh@0.35|R*0.85",
+        "thud@0.55|L*0.95"
+      ],
+      "scene": "town_square",
+      "mood": "urgent",
+      "lighting": "dim-backlit",
+      "camera": "jolt",
+      "effects": [
+        "vignette-pulse"
+      ],
+      "actors": [
+        {
+          "id": "villager",
+          "cast": "villager",
+          "at": "left",
+          "hold": "coffee_cup",
+          "expression": "shock",
+          "faceStyle": "decal",
+          "indicator": "exclamation",
+          "sequence": [
+            {
+              "action": "drop_spill",
+              "start": 0,
+              "end": 0.45
+            },
+            {
+              "action": "knockback",
+              "start": 0.48,
+              "end": 0.95
+            }
+          ]
+        },
+        {
+          "id": "shadow",
+          "cast": "shadow",
+          "at": "right",
+          "silhouette": true,
+          "hold": "wooden_staff",
+          "action": "cast_spell",
+          "target": "villager",
+          "actionStart": 0.35,
+          "actionEnd": 0.85
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "ton_spill",
+      "t": "แต่วันนี้ ไอ้ต้นดัน [เผลอทำหก] จนได้",
+      "pause": 0.2,
+      "sfx": "pop@w:เผลอทำหก|C*0.85",
+      "scene": "cafe_shop",
+      "mood": "tense",
+      "lighting": "warm_desk",
+      "camera": "slow-push",
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "center",
+          "action": "drop_spill",
+          "hold": "coffee_cup",
+          "expression": "shock",
+          "faceStyle": "decal",
+          "indicator": "exclamation",
+          "talking": true
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "shadow_charge",
+      "t": "[เงาดำ] พุ่งเข้าใส่ พร้อมไม้เท้าคู่ใจ!",
+      "pause": 0.2,
+      "sfx": "whoosh@0.2|C*0.9",
+      "scene": "alley",
+      "mood": "horror",
+      "lighting": "dim-backlit",
+      "camera": "slow-push",
+      "effects": [
+        "speed-lines"
+      ],
+      "actors": [
+        {
+          "id": "shadow",
+          "cast": "shadow",
+          "silhouette": true,
+          "hold": "wooden_staff",
+          "action": "approach_run",
+          "from": [
+            -0.3,
+            -2.4
+          ],
+          "to": [
+            -0.15,
+            0.35
+          ],
+          "actionStart": 0,
+          "actionEnd": 0.9
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "right",
+          "pose": "scared",
+          "expression": "scared",
+          "faceStyle": "decal",
+          "indicator": "sweat"
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "ton_throw",
+      "t": "ต้นเลย [สาดแก้วชา] ใส่เท้าเงาดำเต็มๆ!",
+      "pause": 0.2,
+      "sfx": [
+        "whoosh@w:สาดแก้วชา|L*0.85",
+        "blip@0.5|R*0.85"
+      ],
+      "scene": "alley",
+      "mood": "urgent",
+      "lighting": "noir_rim",
+      "camera": "jolt",
+      "effects": [
+        "speed-lines"
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "action": "throw_at",
+          "target": "shadow",
+          "hold": "coffee_cup",
+          "expression": "serious",
+          "faceStyle": "decal"
+        },
+        {
+          "id": "shadow",
+          "cast": "shadow",
+          "at": "right",
+          "silhouette": true,
+          "hold": "wooden_staff",
+          "indicator": "exclamation",
+          "sequence": [
+            {
+              "action": "shocked",
+              "start": 0,
+              "end": 0.45
+            },
+            {
+              "action": "drop_spill",
+              "start": 0.48,
+              "end": 0.95
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "backfire_payoff",
+      "t": "ทำหกเอง ก็ [โดนกฎซัดเอง] สิครับพี่!",
+      "pause": 0.25,
+      "sfx": [
+        "thud@0.35|R*0.95",
+        "ding@w:สิครับพี่|L*0.8"
+      ],
+      "scene": "alley",
+      "mood": "playful",
+      "lighting": "studio-key",
+      "camera": "close-up",
+      "effects": [
+        "vignette-pulse"
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": -0.32,
+          "z": 0.75,
+          "pose": "arms_crossed",
+          "expression": "smug",
+          "faceStyle": "decal",
+          "talking": true
+        },
+        {
+          "id": "shadow",
+          "cast": "shadow",
+          "x": 0.42,
+          "z": 0.05,
+          "silhouette": true,
+          "hold": "wooden_staff",
+          "sequence": [
+            {
+              "action": "cast_spell",
+              "target": "shadow",
+              "start": 0,
+              "end": 0.42
+            },
+            {
+              "action": "knockback",
+              "start": 0.45,
+              "end": 0.95
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "assetLock": {
+    "catalogVersion": "1.0.0",
+    "assets": {
+      "char_boss": "1.0.0#08478db0af85b01d",
+      "char_ploy": "1.0.0#4f20060b4b3d9c9e",
+      "char_ton": "1.0.0#0afc739f621d8b92",
+      "outfit_cafe_dress": "1.0.0#c0f3928038c4b78a",
+      "outfit_police": "1.0.0#cbb5c0c28d5c3239",
+      "outfit_street_jacket": "1.0.0#0027c35ecd12c16f",
+      "scene_alley": "1.0.0#1ce86be99b00ee5a",
+      "scene_cafe_shop": "1.0.0#bfecb59031eb2ed1",
+      "scene_town_square": "1.0.0#abc6124f55afa343"
+    }
+  }
+}
