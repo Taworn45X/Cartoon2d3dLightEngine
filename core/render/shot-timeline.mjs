@@ -68,12 +68,25 @@ export function buildShotWindows(storyboard, timing) {
 /**
  * Resolve the active shot at time t.
  * @returns {{ shot: object|null, chunk: object|null, index: number, progress: number,
- *            speechProgress: number, phase: "lead"|"speech"|"tail", windowStart: number, windowEnd: number }}
+ *            speechProgress: number, phase: "lead"|"speech"|"tail", windowStart: number, windowEnd: number,
+ *            timeToSpeechSec: number, timeToEndSec: number, nextShot: object|null }}
  */
 export function resolveShotAtTime(t, storyboard, timing, windows = null) {
   const list = windows || buildShotWindows(storyboard, timing);
   if (!list.length) {
-    return { shot: null, chunk: null, index: 0, progress: 0, speechProgress: 0, phase: "lead", windowStart: 0, windowEnd: 0 };
+    return {
+      shot: null,
+      chunk: null,
+      index: 0,
+      progress: 0,
+      speechProgress: 0,
+      phase: "lead",
+      windowStart: 0,
+      windowEnd: 0,
+      timeToSpeechSec: 0,
+      timeToEndSec: 0,
+      nextShot: null,
+    };
   }
   const time = Math.max(0, Number(t) || 0);
 
@@ -98,5 +111,8 @@ export function resolveShotAtTime(t, storyboard, timing, windows = null) {
     phase,
     windowStart: w.windowStart,
     windowEnd: w.windowEnd,
+    timeToSpeechSec: Math.max(0, start - time),
+    timeToEndSec: Math.max(0, w.windowEnd - time),
+    nextShot: w.index + 1 < list.length ? list[w.index + 1].shot : null,
   };
 }

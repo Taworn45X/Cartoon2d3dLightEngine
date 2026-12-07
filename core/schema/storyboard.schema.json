@@ -124,6 +124,19 @@
           "continuity": { "type": "string", "enum": ["reset", "continue"], "default": "reset", "description": "If 'continue', inherits actor transforms, sit state, item ownership, and door angles from previous shot" },
           "mood": { "type": "string", "minLength": 1, "description": "Optional per-shot mood override (3d-diorama)" },
           "camera": { "type": "string", "default": "static" },
+          "slowPush": { "type": "boolean", "default": true, "description": "Enable/disable continuous 0.15%/frame slow-push creep on non-aerial dialogue/establishing shots" },
+          "whipPan": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Optional stateless rapid whip-pan camera sweep + directional motion blur modifier",
+            "properties": {
+              "dir": { "type": "string", "enum": ["left", "right", "up", "down"], "default": "right" },
+              "at": { "type": "number", "minimum": 0, "maximum": 1 },
+              "durFrames": { "type": "integer", "minimum": 1, "maximum": 60, "default": 7 },
+              "strength": { "type": "number", "exclusiveMinimum": 0, "maximum": 3, "default": 1 }
+            }
+          },
+          "reactionLeadFrames": { "type": "integer", "minimum": 0, "maximum": 3, "default": 2, "description": "Optional reaction/expression lookahead frames (0-3 at 30fps) before speech or impact" },
           "pose": { "type": "string" },
           "lighting": { "type": "string" },
           "comicSfx": { "type": "boolean", "default": true, "description": "Optional 2D Thai comic SFX impact lettering (default true; set false to hide)" },
@@ -168,7 +181,7 @@
                 },
                 "pose": { "type": "string" },
                 "expression": { "type": "string", "enum": ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"] },
-                "faceStyle": { "type": "string", "enum": ["3d", "decal"] },
+                "faceStyle": { "type": "string", "enum": ["3d", "decal", "bean"] },
                 "action": { "type": "string" },
                 "hold": { "type": "string" },
                 "holdGlb": { "type": "string", "minLength": 1 },

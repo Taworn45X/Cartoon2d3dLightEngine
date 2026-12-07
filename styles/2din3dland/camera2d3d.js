@@ -471,6 +471,129 @@ export function evaluateImpactKick(cameraType, progress, t, opts = {}) {
   };
 }
 
+const CONTINUOUS_PUSH_CAMERAS = new Set([
+  "static",
+  "wide-establish",
+  "close-up",
+  "close-left",
+  "close-right",
+  "over-shoulder-left",
+  "over-shoulder-right",
+  "slow-push",
+]);
+const WHIP_PAN_DIRS = new Set(["left", "right", "up", "down"]);
+
+/**
+ * Perlin C2-continuous smootherstep easing in [0, 1].
+ * Eliminates second-derivative acceleration snaps at shot boundaries.
+ *
+ * @param {number} p
+ * @returns {number}
+ */
+export function smootherstep(p) {
+  const x = Math.max(0, Math.min(1, Number(p) || 0));
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+function resolveWhipPanConfig(cameraType, opts = {}) {
+  const raw = opts.whipPan !== undefined ? opts.whipPan : opts.shot?.whipPan;
+  if (raw === false) return null;
+  if (!raw && cameraType !== "whip-pan") return null;
+  const cfg = typeof raw === "object" && raw !== null
+    ? raw
+    : typeof raw === "string"
+      ? { dir: raw }
+      : {};
+  const dir = WHIP_PAN_DIRS.has(cfg.dir) ? cfg.dir : "right";
+  const durFrames = Math.max(1, Number.isFinite(Number(cfg.durFrames)) ? Number(cfg.durFrames) : 7);
+  const strength = Math.max(0.1, Number.isFinite(Number(cfg.strength)) ? Number(cfg.strength) : 1.0);
+  const hasAt = cfg.at !== undefined && cfg.at !== null && Number.isFinite(Number(cfg.at));
+  const at = hasAt ? Math.max(0, Math.min(1, Number(cfg.at))) : null;
+  return { dir, at, hasAt, durFrames, strength };
+}
+
+function applyContinuousSlowPush(raw, bounds, pushFactor, minSafeDist, enabled) {
+  if (!enabled || pushFactor <= 1) return raw;
+  const pos = raw.position;
+  const tgt = raw.target || bounds.centroid;
+  const vx = pos[0] - tgt[0];
+  const vy = pos[1] - tgt[1];
+  const vz = pos[2] - tgt[2];
+  const curDist = Math.hypot(vx, vy, vz);
+  if (curDist <= 1e-4) return raw;
+  // Split continuous slow-push between safe dolly (~45%) and micro focal zoom (~55% in effectiveFov)
+  const dollyFactor = 1 + (pushFactor - 1) * 0.45;
+  const desiredDist = Math.max(minSafeDist, curDist / dollyFactor);
+  if (desiredDist >= curDist) return raw;
+  const scale = desiredDist / curDist;
+  return {
+    ...raw,
+    position: [tgt[0] + vx * scale, tgt[1] + vy * scale, tgt[2] + vz * scale],
+  };
+}
+
+function applyWhipPan(camState, whipCfg, progress, shotDuration) {
+  if (!whipCfg) return camState;
+  const durNorm = Math.min(1, Math.max(1e-4, (whipCfg.durFrames / 30) / Math.max(0.25, shotDuration)));
+  let u0 = 0;
+  let u1 = durNorm;
+  if (whipCfg.hasAt) {
+    u0 = Math.max(0, Math.min(1 - durNorm, whipCfg.at - durNorm * 0.5));
+    u1 = Math.min(1, u0 + durNorm);
+  }
+  const u = Math.max(0, Math.min(1, (progress - u0) / Math.max(1e-5, u1 - u0)));
+  const eased = smootherstep(u);
+  const phaseOffset = !whipCfg.hasAt || whipCfg.at < 0.35 ? eased - 1 : eased;
+  if (Math.abs(phaseOffset) <= 1e-7) return camState;
+
+  const [px, py, pz] = camState.position;
+  const [tx, ty, tz] = camState.target;
+  const vx = tx - px;
+  const vy = ty - py;
+  const vz = tz - pz;
+  const horizLen = Math.hypot(vx, vz);
+  const fx = horizLen > 1e-4 ? vx / horizLen : 0;
+  const fz = horizLen > 1e-4 ? vz / horizLen : -1;
+  const rx = -fz;
+  const rz = fx;
+  const panRad = ((28 * Math.PI) / 180) * whipCfg.strength;
+
+  if (whipCfg.dir === "left" || whipCfg.dir === "right") {
+    const sign = whipCfg.dir === "left" ? -1 : 1;
+    const delta = sign * phaseOffset;
+    const latSweep = 3.8 * whipCfg.strength;
+    const shift = delta * latSweep;
+    const theta = -delta * panRad;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const rvx = vx * cosT + vz * sinT;
+    const rvz = -vx * sinT + vz * cosT;
+    const nx = px + rx * shift;
+    const nz = pz + rz * shift;
+    return {
+      ...camState,
+      position: [nx, py, nz],
+      target: [nx + rvx, py + vy, nz + rvz],
+    };
+  }
+
+  const sign = whipCfg.dir === "down" ? -1 : 1;
+  const delta = sign * phaseOffset;
+  const vertSweep = Math.min(1.35, Math.max(0.45, py - 0.35)) * whipCfg.strength;
+  const phi = delta * panRad;
+  const cosP = Math.cos(phi);
+  const sinP = Math.sin(phi);
+  const baseHoriz = Math.max(1e-4, horizLen);
+  const rHoriz = baseHoriz * cosP - vy * sinP;
+  const rvy = baseHoriz * sinP + vy * cosP;
+  const ny = Math.max(0.25, py + delta * vertSweep);
+  return {
+    ...camState,
+    position: [px, ny, pz],
+    target: [px + fx * rHoriz, ny + rvy, pz + fz * rHoriz],
+  };
+}
+
 function applyImpactKick(camState, kick) {
   if (!kick?.active) {
     return { ...camState, roll: 0 };
@@ -493,18 +616,40 @@ function applyImpactKick(camState, kick) {
 
 /**
  * Evaluate dynamic subject-tracking camera for `2din3dland`.
- * Handles `aerial-swoop` and `helicopter-flyover` natively around the live subject centroid,
- * and applies the 9:16 margin guard + 7-frame `kickAt` impact camera shake.
+ * Handles `aerial-swoop`, `helicopter-flyover`, `wide-establish`, `whip-pan`, and `jolt`
+ * around the live subject centroid with Perlin `smootherstep` glides, continuous `0.15%/f`
+ * slow push (`fov` + safe dolly), 9:16 margin guard, and 7-frame `kickAt` impact shake.
  */
 export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, baseEvaluator, opts = {}) {
   const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
-  const ease = p * p * (3 - 2 * p);
-  const fovDeg = Number(opts.fovDeg ?? Math.max(54, railCfg?.fov ?? 54));
+  const ease = smootherstep(p);
+  const shotDuration = Math.max(0.25, Number(opts.shotDuration ?? 3.0));
+  const baseFov = Number(opts.fovDeg ?? Math.max(54, railCfg?.fov ?? 54));
   const aspect = Number(opts.aspect ?? DEFAULT_ASPECT);
-  const minDist = computeMinSafeDistance(bounds, { fovDeg, aspect, cameraType });
+
+  const shotSlowPush = opts.shot?.slowPush ?? opts.slowPush;
+  const enableSlowPush =
+    CONTINUOUS_PUSH_CAMERAS.has(cameraType) &&
+    !opts.noSlowPush &&
+    shotSlowPush !== false;
+  const localFrame = Math.max(0, p * shotDuration * 30);
+  const pushFactor = enableSlowPush ? 1 + Math.min(0.14, localFrame * 0.0015) : 1;
+  const minFovClamp = Math.min(42, baseFov);
+  const effectiveFov = enableSlowPush
+    ? Math.max(minFovClamp, Math.min(baseFov, baseFov / (1 + (pushFactor - 1) * 0.55)))
+    : baseFov;
+
+  const minDist = computeMinSafeDistance(bounds, { fovDeg: effectiveFov, aspect, cameraType });
   const [cx, cy, cz] = bounds.centroid;
   const aimY = Math.max(0.68, cy - 0.12);
   const kick = evaluateImpactKick(cameraType, p, t, opts);
+  const whipCfg = resolveWhipPanConfig(cameraType, opts);
+
+  const finalize = (clamped) => {
+    const whipped = applyWhipPan(clamped, whipCfg, p, shotDuration);
+    const kicked = applyImpactKick(whipped, kick);
+    return { ...kicked, fov: effectiveFov };
+  };
 
   if (cameraType === "aerial-swoop") {
     const angle = -0.42 + ease * 0.84;
@@ -519,7 +664,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       ],
       target: [cx, aimY, cz],
     };
-    return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
+    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
   }
 
   if (cameraType === "helicopter-flyover") {
@@ -530,7 +675,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       position: [cx + sweepX, height, cz + zDist],
       target: [cx, aimY, cz],
     };
-    return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
+    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
   }
 
   if (cameraType === "wide-establish") {
@@ -546,26 +691,31 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
     let camX = cx + (ease - 0.5) * 0.65;
     if (isIndoor && hasWalkIn && hasLeftEntrance) {
       const wu = Math.max(0, Math.min(1, Number(bounds?.walkInProgress ?? p)));
-      const wSmooth = 1 - wu * wu * (3 - 2 * wu);
+      const wSmooth = 1 - smootherstep(wu);
       const focusX = Number(bounds?.walkInFocusX ?? Math.min(cx, -3.6));
       targetX = cx + (focusX - cx) * 0.75 * wSmooth;
       camX = targetX + 0.55 * wSmooth + (ease - 0.5) * (0.65 - 0.3 * wSmooth);
       zDist = Math.min(maxIndoorZ, Math.max(zDist, basePos[2] + 1.2 * wSmooth));
     }
-    const raw = {
-      position: [camX, Math.max(cy + 1.15, 2.35), cz + zDist],
-      target: [targetX, aimY, cz],
-    };
-    return applyImpactKick(
+    const raw = applyContinuousSlowPush(
+      {
+        position: [camX, Math.max(cy + 1.15, 2.35), cz + zDist],
+        target: [targetX, aimY, cz],
+      },
+      bounds,
+      pushFactor,
+      minDist,
+      enableSlowPush
+    );
+    return finalize(
       clampCameraToSubjectBounds(raw, bounds, {
-        fovDeg,
+        fovDeg: effectiveFov,
         aspect,
         cameraType,
         indoor: isIndoor,
         maxZDist: isIndoor ? maxIndoorZ : undefined,
         preserveTargetX: isIndoor && hasWalkIn && hasLeftEntrance,
-      }),
-      kick
+      })
     );
   }
 
@@ -581,12 +731,14 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       ],
       target: baseStatic.target,
     };
-    return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
+    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
   }
 
-  const raw = typeof baseEvaluator === "function"
-    ? baseEvaluator(cameraType, railCfg, p, t, opts.railOpts || {})
+  const evalType = cameraType === "whip-pan" ? "static" : cameraType;
+  const baseRaw = typeof baseEvaluator === "function"
+    ? baseEvaluator(evalType, railCfg, p, t, opts.railOpts || {})
     : { position: railCfg?.basePos || [cx, cy + 1.4, cz + minDist], target: [cx, aimY, cz] };
+  const raw = applyContinuousSlowPush(baseRaw, bounds, pushFactor, minDist, enableSlowPush);
 
-  return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
+  return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
 }

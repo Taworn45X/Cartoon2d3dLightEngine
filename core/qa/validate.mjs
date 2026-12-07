@@ -42,6 +42,8 @@ const VALID_ACCESSORY_TYPES = [
 const VALID_LOOK_AT = ["left", "right", "camera"];
 const VALID_ENTER_FROM = ["left", "right"];
 const VALID_SEAT_SLOTS = ["left", "center", "right"];
+const VALID_FACE_STYLES = ["3d", "decal", "bean"];
+const VALID_WHIP_PAN_DIRS = ["left", "right", "up", "down"];
 const SEATABLE_TYPES = new Set(["chair", "sofa", "bench", "bed", "hospital_bed"]);
 const VEHICLE_TYPES = new Set(["dek_waen_moto", "civic_car", "racing_pickup", "car"]);
 const DOOR_TYPES = new Set(["interactive_door", "doorframe"]);
@@ -351,6 +353,33 @@ export function validateStoryboard(input, options = {}) {
         errors.push(`${p}.camera: "${cam}" is not valid for style "${sb.style}".${closestMatch(cam, manifest.cameras)} Allowed: ${manifest.cameras.join(", ")}`);
       }
 
+      if (shot.slowPush !== undefined && typeof shot.slowPush !== "boolean") {
+        errors.push(`${p}.slowPush: must be a boolean.`);
+      }
+
+      if (shot.reactionLeadFrames !== undefined && (!Number.isInteger(shot.reactionLeadFrames) || shot.reactionLeadFrames < 0 || shot.reactionLeadFrames > 3)) {
+        errors.push(`${p}.reactionLeadFrames: must be an integer between 0 and 3.`);
+      }
+
+      if (shot.whipPan !== undefined) {
+        if (!isObj(shot.whipPan)) {
+          errors.push(`${p}.whipPan: must be an object.`);
+        } else {
+          if (shot.whipPan.dir !== undefined && !VALID_WHIP_PAN_DIRS.includes(shot.whipPan.dir)) {
+            errors.push(`${p}.whipPan.dir: invalid "${shot.whipPan.dir}".${closestMatch(shot.whipPan.dir, VALID_WHIP_PAN_DIRS)} Allowed: ${VALID_WHIP_PAN_DIRS.join(", ")}`);
+          }
+          if (shot.whipPan.at !== undefined && (!isNum(shot.whipPan.at) || shot.whipPan.at < 0 || shot.whipPan.at > 1)) {
+            errors.push(`${p}.whipPan.at: must be a finite number in [0, 1].`);
+          }
+          if (shot.whipPan.durFrames !== undefined && (!Number.isInteger(shot.whipPan.durFrames) || shot.whipPan.durFrames < 1 || shot.whipPan.durFrames > 60)) {
+            errors.push(`${p}.whipPan.durFrames: must be an integer between 1 and 60.`);
+          }
+          if (shot.whipPan.strength !== undefined && (!isNum(shot.whipPan.strength) || shot.whipPan.strength <= 0 || shot.whipPan.strength > 3)) {
+            errors.push(`${p}.whipPan.strength: must be a finite number > 0 and <= 3.`);
+          }
+        }
+      }
+
       if (shot.pose !== undefined) {
         if (!isStr(shot.pose)) {
           errors.push(`${p}.pose: must be a non-empty string.`);
@@ -441,6 +470,9 @@ export function validateStoryboard(input, options = {}) {
               if (!VALID_EXPRESSIONS.includes(actor.expression)) {
                 errors.push(`${ap}.expression: "${actor.expression}" is not valid.${closestMatch(actor.expression, VALID_EXPRESSIONS)} Allowed: ${VALID_EXPRESSIONS.join(", ")}`);
               }
+            }
+            if (actor.faceStyle !== undefined && !VALID_FACE_STYLES.includes(actor.faceStyle)) {
+              errors.push(`${ap}.faceStyle: invalid "${actor.faceStyle}".${closestMatch(actor.faceStyle, VALID_FACE_STYLES)} Allowed: ${VALID_FACE_STYLES.join(", ")}`);
             }
             if (actor.action !== undefined && manifest && Array.isArray(manifest.actions) && !manifest.actions.includes(actor.action)) {
               errors.push(`${ap}.action: "${actor.action}" is not valid.${closestMatch(actor.action, manifest.actions)} Allowed: ${manifest.actions.join(", ")}`);
@@ -985,6 +1017,10 @@ export function sanitizeStoryboard(input, options = {}) {
         shot.pause = clamped;
       }
 
+      if (isObj(shot.whipPan) && shot.whipPan.dir !== undefined) {
+        snapField(shot.whipPan, "dir", VALID_WHIP_PAN_DIRS, `${sp}.whipPan.dir`, "right");
+      }
+
       if (manifest) {
         snapField(shot, "scene", manifest.scenes, `${sp}.scene`, manifest.scenes[0]);
         snapField(shot, "camera", manifest.cameras, `${sp}.camera`, "static");
@@ -1032,6 +1068,7 @@ export function sanitizeStoryboard(input, options = {}) {
             snapField(actor, "hold", manifest.handItems, `${ap}.hold`);
           }
           snapField(actor, "expression", exprAllowed, `${ap}.expression`);
+          snapField(actor, "faceStyle", VALID_FACE_STYLES, `${ap}.faceStyle`, "3d");
           snapField(actor, "at", VALID_PROP_AT, `${ap}.at`, "center");
           snapField(actor, "layer", VALID_LAYERS, `${ap}.layer`, "foreground");
           snapField(actor, "facing", VALID_FACING, `${ap}.facing`, "front");

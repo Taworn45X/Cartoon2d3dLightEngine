@@ -2,9 +2,10 @@
  * 2D-in-3D Lit Billboard Character System for `2din3dland`.
  *
  * Inspired by `claude-animated-shorts` (`cast.ts` + `cardshade.ts`):
- * - Renders `drawCharacter2D` onto a reusable per-actor offscreen Canvas2D (`1200x760`).
- * - Wraps the canvas in a `THREE.CanvasTexture` on a cel-shaded `THREE.MeshLambertMaterial`
- *   patched with `applyCardShadeShader` (`alphaTest: 0.5`, `DoubleSide`).
+ * - Renders `drawCharacter2D` lazily onto distance-tiered pooled Canvas2D buffers
+ *   (`1200x760` hero, `768x486` mid, `480x304` far) preserving exact 1200/760 aspect & 710/760 foot anchor.
+ * - Wraps the canvas in a zero-mipmap `THREE.CanvasTexture` (`generateMipmaps = false`, `LinearFilter`)
+ *   on a cel-shaded `THREE.MeshLambertMaterial` patched with `applyCardShadeShader` (`alphaTest: 0.5`, `DoubleSide`).
  * - Attaches `MeshDepthMaterial` (`RGBADepthPacking`, `alphaTest: 0.5`) so the 2D
  *   cartoon silhouette casts real 3D shadows on low-sun/dramatic presets and receives 3D sun shadows.
  * - Uses yaw-only billboarding toward the active camera + multiply-blended soft contact shadow blob.
@@ -21,13 +22,140 @@ import {
 const CARD_PX_W = 1200;
 const CARD_PX_H = 760;
 const FOOT_PX_Y = 710;
+const FOOT_ANCHOR_RATIO = FOOT_PX_Y / CARD_PX_H;
 const CARD_HEIGHT_M = 2.45;
 const CARD_WIDTH_M = CARD_HEIGHT_M * (CARD_PX_W / CARD_PX_H);
 const BASE_DRAW_SCALE = 1.25;
 
+export const BILLBOARD_TIERS = Object.freeze({
+  hero: Object.freeze({ name: "hero", width: 1200, height: 760, renderScale: 1.0 }),
+  mid: Object.freeze({ name: "mid", width: 768, height: 486, renderScale: 0.64 }),
+  far: Object.freeze({ name: "far", width: 480, height: 304, renderScale: 0.4 }),
+});
+
+const TIER_HERO_EXIT_M = 7.5;
+const TIER_HERO_ENTER_M = 6.3; // 7.5 - 1.2m hysteresis
+const TIER_FAR_ENTER_M = 16.0;
+const TIER_FAR_EXIT_M = 14.8; // 16.0 - 1.2m hysteresis
+const POOL_MAX_PER_TIER = 8;
+
 const BLINK_DUR_SEC = 4 / 30;
 const BLINK_ENVELOPE = [0.5, 1, 1, 0.5];
 const NO_BLINK_EXPRESSIONS = new Set(["shock", "pop", "surprised", "cool", "sleepy"]);
+
+/**
+ * Resolve distance tier (`"hero"`, `"mid"`, `"far"`) with ±1.2m hysteresis
+ * around 7.5m (6.3 / 7.5) and 16.0m (14.8 / 16.0).
+ */
+export function resolveBillboardTier(camDist, currentTier = null, isCloseCamera = false) {
+  if (isCloseCamera) return "hero";
+  if (camDist === undefined || camDist === null) return "hero";
+  const d = Number(camDist);
+  if (!Number.isFinite(d) || d < 0) return "hero";
+
+  if (!currentTier || !BILLBOARD_TIERS[currentTier]) {
+    if (d < TIER_HERO_EXIT_M) return "hero";
+    if (d <= TIER_FAR_ENTER_M) return "mid";
+    return "far";
+  }
+
+  if (currentTier === "hero") {
+    if (d > TIER_FAR_ENTER_M) return "far";
+    if (d >= TIER_HERO_EXIT_M) return "mid";
+    return "hero";
+  }
+
+  if (currentTier === "mid") {
+    if (d < TIER_HERO_ENTER_M) return "hero";
+    if (d > TIER_FAR_ENTER_M) return "far";
+    return "mid";
+  }
+
+  // currentTier === "far"
+  if (d < TIER_HERO_ENTER_M) return "hero";
+  if (d < TIER_FAR_EXIT_M) return "mid";
+  return "far";
+}
+
+/**
+ * Pooled Canvas2D buffer manager across distance tiers (`hero`, `mid`, `far`).
+ * Caps idle buffers per bucket to bound memory on multi-shot renders.
+ */
+export class BillboardCanvasPool {
+  constructor({ maxPerTier = POOL_MAX_PER_TIER, createCanvas = null } = {}) {
+    this.maxPerTier = Math.max(1, Number(maxPerTier) || POOL_MAX_PER_TIER);
+    this._createCanvas = createCanvas;
+    this.buckets = {
+      hero: [],
+      mid: [],
+      far: [],
+    };
+  }
+
+  _allocateCanvas(width, height) {
+    if (typeof this._createCanvas === "function") {
+      return this._createCanvas(width, height);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+
+  acquire(tier = "hero") {
+    const spec = BILLBOARD_TIERS[tier] || BILLBOARD_TIERS.hero;
+    const bucket = this.buckets[spec.name];
+    let canvas = bucket.length > 0 ? bucket.pop() : null;
+    if (!canvas) {
+      canvas = this._allocateCanvas(spec.width, spec.height);
+    } else if (canvas.width !== spec.width || canvas.height !== spec.height) {
+      canvas.width = spec.width;
+      canvas.height = spec.height;
+    }
+    const ctx = canvas.getContext("2d");
+    return { canvas, ctx, tier: spec.name, spec };
+  }
+
+  release(tier, canvas) {
+    if (!canvas) return false;
+    const spec = BILLBOARD_TIERS[tier];
+    if (!spec) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return false;
+    }
+    const bucket = this.buckets[spec.name];
+    if (bucket.includes(canvas)) return true;
+    if (bucket.length < this.maxPerTier) {
+      bucket.push(canvas);
+      return true;
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+    return false;
+  }
+
+  clear() {
+    for (const bucket of Object.values(this.buckets)) {
+      while (bucket.length > 0) {
+        const canvas = bucket.pop();
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      }
+    }
+  }
+
+  stats() {
+    const hero = this.buckets.hero.length;
+    const mid = this.buckets.mid.length;
+    const far = this.buckets.far.length;
+    return { hero, mid, far, total: hero + mid + far };
+  }
+}
+
+export const billboardCanvasPool = new BillboardCanvasPool();
 
 function blinkHash01(n) {
   const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
@@ -112,21 +240,19 @@ function ensureSharedResources(THREE) {
 
 /**
  * Create a 2D-in-3D billboard actor rig.
- * Returns `{ group, cardMesh, shadowMesh, update(opts), faceCamera(camWorldPos), setCardShade(opts), setShadowOffset(dx, dz), dispose() }`.
+ * Returns `{ group, cardMesh, shadowMesh, texture, update(opts), releaseCanvas(), getTier(), getCanvas(), faceCamera(camWorldPos), setCardShade(opts), setShadowOffset(dx, dz), dispose() }`.
  */
 export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) {
   ensureSharedResources(THREE);
+  const pool = opts?.canvasPool || billboardCanvasPool;
 
-  const canvas = document.createElement("canvas");
-  canvas.width = CARD_PX_W;
-  canvas.height = CARD_PX_H;
-  const ctx = canvas.getContext("2d");
-
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(null);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = false;
 
   const material = applyCardShadeShader(
     new THREE.MeshLambertMaterial({
@@ -176,7 +302,31 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
   group.layers?.set?.(NOINK_LAYER);
   group.add(shadowMesh, cardMesh);
 
+  let activeCanvas = null;
+  let activeCtx = null;
+  let activeTier = null;
+  let activeSpec = null;
+  let lastUploadedW = 0;
+  let lastUploadedH = 0;
   let lastDrawSig = "";
+
+  function releaseCanvas() {
+    if (activeCanvas) {
+      pool.release(activeTier, activeCanvas);
+      activeCanvas = null;
+      activeCtx = null;
+      activeTier = null;
+      activeSpec = null;
+    }
+    if (lastUploadedW > 0 || lastUploadedH > 0) {
+      texture.dispose?.();
+      lastUploadedW = 0;
+      lastUploadedH = 0;
+    }
+    texture.image = null;
+    texture.needsUpdate = false;
+    lastDrawSig = "";
+  }
 
   function update(drawOpts = {}) {
     const pose = drawOpts.pose || "idle";
@@ -186,7 +336,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const lookAt = drawOpts.lookAt || null;
     const talking = Boolean(drawOpts.talking);
     const speechAmp = typeof drawOpts.speechAmp === "number" && Number.isFinite(drawOpts.speechAmp) ? drawOpts.speechAmp : null;
-    const mood = drawOpts.mood || "calm";
+    const mood = drawOpts.mood || opts?.mood || "calm";
     const progress = Number(drawOpts.progress ?? 0);
     const actionProgress = Number(drawOpts.actionProgress ?? progress);
     const t = Number(drawOpts.t ?? 0);
@@ -203,7 +353,29 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const holdHandsSide = drawOpts.holdHandsSide || null;
     const holdHand = drawOpts.holdHand || "right";
     const faceStyle = drawOpts.faceStyle || null;
+    const inkScale =
+      typeof drawOpts.inkScale === "number" && Number.isFinite(drawOpts.inkScale)
+        ? drawOpts.inkScale
+        : null;
     const hitReact = drawOpts.hitReact || null;
+
+    const nextTier = resolveBillboardTier(drawOpts.camDist, activeTier, Boolean(drawOpts.isCloseCamera));
+    if (!activeCanvas || nextTier !== activeTier) {
+      if (activeCanvas) {
+        pool.release(activeTier, activeCanvas);
+      }
+      const acquired = pool.acquire(nextTier);
+      activeCanvas = acquired.canvas;
+      activeCtx = acquired.ctx;
+      activeTier = acquired.tier;
+      activeSpec = acquired.spec;
+      if (lastUploadedW > 0 && (lastUploadedW !== activeSpec.width || lastUploadedH !== activeSpec.height)) {
+        texture.dispose?.();
+        lastUploadedW = 0;
+        lastUploadedH = 0;
+      }
+      texture.image = activeCanvas;
+    }
 
     const qhr = Math.round(Number(hitReact?.amount || 0) * 20) / 20;
     const isTrulyIdle =
@@ -225,17 +397,20 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
       qt = Math.round(t * 30) / 30;
     }
     const qa = speechAmp === null ? "null" : speechAmp.toFixed(2);
+    const qink = inkScale === null ? "null" : inkScale.toFixed(2);
     const qp = Math.round(progress * 120) / 120;
     const qap = Math.round(actionProgress * 120) / 120;
-    const sig = `${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qhr}`;
+    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}`;
 
     if (sig !== lastDrawSig) {
       lastDrawSig = sig;
-      ctx.clearRect(0, 0, CARD_PX_W, CARD_PX_H);
-      drawCharacter2D(ctx, look, {
-        x: CARD_PX_W * 0.5,
-        y: FOOT_PX_Y,
-        scale: BASE_DRAW_SCALE,
+      const cw = activeSpec.width;
+      const ch = activeSpec.height;
+      activeCtx.clearRect(0, 0, cw, ch);
+      drawCharacter2D(activeCtx, look, {
+        x: cw * 0.5,
+        y: ch * FOOT_ANCHOR_RATIO,
+        scale: BASE_DRAW_SCALE * activeSpec.renderScale,
         pose,
         action,
         hold,
@@ -261,9 +436,13 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
         holdHandsSide,
         holdHand,
         faceStyle,
+        inkScale: inkScale ?? undefined,
         hitReact,
       });
+      texture.image = activeCanvas;
       texture.needsUpdate = true;
+      lastUploadedW = cw;
+      lastUploadedH = ch;
     }
 
     // Subtle shadow shrink when airborne (jump / hit_launch)
@@ -319,15 +498,30 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
   }
 
   function dispose() {
-    texture.dispose();
-    material.dispose();
-    depthMaterial.dispose();
+    releaseCanvas();
+    texture.dispose?.();
+    material.dispose?.();
+    depthMaterial.dispose?.();
   }
 
-  return { group, cardMesh, shadowMesh, update, faceCamera, setCardShade, setShadowOffset, dispose };
+  return {
+    group,
+    cardMesh,
+    shadowMesh,
+    texture,
+    update,
+    releaseCanvas,
+    getTier: () => activeTier,
+    getCanvas: () => activeCanvas,
+    faceCamera,
+    setCardShade,
+    setShadowOffset,
+    dispose,
+  };
 }
 
 export function disposeBillboardSharedResources() {
+  billboardCanvasPool.clear();
   if (sharedCardGeo) {
     sharedCardGeo.dispose();
     sharedCardGeo = null;

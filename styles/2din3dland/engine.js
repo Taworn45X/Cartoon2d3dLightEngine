@@ -16,6 +16,7 @@ import {
   MOOD_PRESETS,
   STAGE_CONFIGS,
   NOINK_LAYER,
+  CUTOUT_INK_LAYER,
   resolveSkyStops,
   buildStageGeometry,
   createAtmosphereRig,
@@ -25,7 +26,11 @@ import {
 } from "../3d-diorama/stages.js";
 import { buildPresetProp } from "../3d-diorama/props3d.js";
 import { buildHandProp, preloadHandPropGlb } from "../3d-diorama/character3d.js";
-import { enhanceGroupMaterials } from "../3d-diorama/textures3d.js";
+import {
+  configureTextureQuality as configureTextures3dQuality,
+  disposeTextures3dCache,
+  enhanceGroupMaterials,
+} from "../3d-diorama/textures3d.js";
 import { getForegroundEdge } from "../camera-effects.js";
 import {
   evaluateShotInteractions,
@@ -42,14 +47,23 @@ import {
 } from "../../core/assets/catalog-resolver.mjs";
 import { createBillboardActor, disposeBillboardSharedResources } from "./billboard2d.js";
 import { applyTwoToneWorldShader, updateTwoToneUniforms } from "./toonShade.js";
-import { applyToonInkOutlines, disposePaintCache, setSkipToonInkEdges } from "./paint2d3d.js";
+import {
+  applyToonInkOutlines,
+  configureTextureQuality as configurePaintQuality,
+  disposePaintCache,
+  setSkipToonInkEdges,
+} from "./paint2d3d.js";
 import { createPostPipeline } from "./postPipeline.js";
 import {
   computeActorCentroid,
   trackActiveSubjectBounds,
   evaluate2d3dCamera,
 } from "./camera2d3d.js";
-import { buildMacroWorldForStage } from "./world2d3d.js";
+import {
+  buildMacroWorldForStage,
+  configureTextureQuality as configureWorldQuality,
+  disposeWorldCaches,
+} from "./world2d3d.js";
 import {
   resolvePropGlbUrl,
   preloadPropGlb,
@@ -133,6 +147,74 @@ let activeBaseDir = "";
 let twoToneWorldMaterials = new Set();
 let lastTwoToneKey = null;
 let postPipeline = null;
+let isDraftMode = false;
+let enableBloomMode = true;
+let whipProbeCam = null;
+
+function isNodeOnLayer(node, layer) {
+  const layers = node?.layers;
+  if (!layers) return layer === 0;
+  if (typeof layers.isEnabled === "function") return layers.isEnabled(layer);
+  if (typeof layers.mask === "number") return (layers.mask & (1 << layer)) !== 0;
+  return layer === 0;
+}
+
+function classifyCutoutInkRecursive(node) {
+  if (!node) return false;
+  let found = false;
+  if (node.isMesh && node.material && !node.userData?.noInk && !node.isLight) {
+    const onNoInk = Boolean(node.layers) && isNodeOnLayer(node, NOINK_LAYER);
+    const onLayer0 = !node.layers || isNodeOnLayer(node, 0);
+    const alreadyCutout = Boolean(node.layers) && isNodeOnLayer(node, CUTOUT_INK_LAYER);
+    if (!onNoInk && (onLayer0 || alreadyCutout)) {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      const isCutout = mats.some(
+        (mat) => mat && Number(mat.alphaTest) > 0 && Boolean(mat.map || mat.alphaMap)
+      );
+      if (isCutout) {
+        node.layers?.set?.(CUTOUT_INK_LAYER);
+        found = true;
+      }
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      if (classifyCutoutInkRecursive(child)) found = true;
+    }
+  }
+  return found;
+}
+
+const CLOSE_BILLBOARD_CAMERAS = new Set([
+  "close-up",
+  "close-left",
+  "close-right",
+  "over-shoulder-left",
+  "over-shoulder-right",
+]);
+
+const IMPACT_ANTICIPATION_ACTIONS = new Set([
+  "drop_spill",
+  "pushed",
+  "knockback",
+  "hit_launch",
+  "fall_down",
+]);
+
+function inferCueExpressionFromActorSpec(spec) {
+  if (!spec) return null;
+  if (spec.expression) return spec.expression;
+  const poseOrAct = spec.pose || spec.action;
+  if (poseOrAct === "shocked" || poseOrAct === "knockback" || poseOrAct === "pushed" || poseOrAct === "hit_launch" || poseOrAct === "fall_down" || poseOrAct === "drop_spill") {
+    return "surprised";
+  }
+  if (poseOrAct === "scared" || poseOrAct === "dragged") return "scared";
+  if (poseOrAct === "cheering" || poseOrAct === "waving" || poseOrAct === "hold_hands") return "happy";
+  if (poseOrAct === "sad") return "sad";
+  if (poseOrAct === "angry" || poseOrAct === "punch_flurry" || poseOrAct === "shove") return "angry";
+  if (poseOrAct === "thinking" || poseOrAct === "look_at") return "curious";
+  return null;
+}
 
 function applyNoInkLayerRecursive(node, force = false) {
   if (!node) return;
@@ -681,6 +763,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
         indicator: prop.indicator || null,
         silhouette: Boolean(prop.silhouette),
         faceStyle: prop.faceStyle || null,
+        inkScale: prop.inkScale,
       });
       group.add(rig.group);
       actorWorlds.set(propId, { rig, look: resolved.look, prop });
@@ -773,10 +856,12 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     mood: shot?.mood || defaultMoodName,
   });
   applyNoInkLayerRecursive(group);
+  const hasCutoutInk = classifyCutoutInkRecursive(group);
 
   return {
     group,
     shot,
+    hasCutoutInk,
     propPlacements,
     propObjects,
     actorBasePlacements,
@@ -825,11 +910,21 @@ export async function init(root, storyboard, timing, opts = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+  const maxAnisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() ?? 16);
+  const isDraft = Boolean(opts?.draft || viewportWidth <= 540);
+  isDraftMode = isDraft;
+  enableBloomMode = opts?.enableBloom !== false;
+  configurePaintQuality({ maxAnisotropy, draft: isDraft });
+  configureWorldQuality({ maxAnisotropy, draft: isDraft });
+  configureTextures3dQuality({ maxAnisotropy, draft: isDraft });
+
   postPipeline = createPostPipeline({
     THREE,
     renderer,
     width: viewportWidth,
     height: viewportHeight,
+    draft: isDraft,
+    enableBloom: enableBloomMode,
   });
   setSkipToonInkEdges(Boolean(postPipeline?.active));
 
@@ -920,13 +1015,17 @@ export async function init(root, storyboard, timing, opts = {}) {
           : "plaster";
     enhanceGroupMaterials(THREE, info.stageGroup, texKind);
     applyToonInkOutlines(THREE, info.stageGroup, { skipEdges: Boolean(postPipeline?.active) });
-    buildMacroWorldForStage(THREE, info, stageKey);
+    buildMacroWorldForStage(THREE, info, stageKey, {
+      mood: defaultMoodName,
+      lighting: defaultLightingName,
+    });
     applyTwoToneToSubtree(info.stageGroup, {
       includeNoInk: true,
       lighting: defaultLightingName,
       mood: defaultMoodName,
     });
     applyNoInkLayerRecursive(info.stageGroup);
+    info.hasCutoutInk = classifyCutoutInkRecursive(info.stageGroup);
     info.stageGroup.visible = false;
     stagesRoot.add(info.stageGroup);
     stageMap.set(stageKey, info);
@@ -943,6 +1042,7 @@ export async function init(root, storyboard, timing, opts = {}) {
     280
   );
   camera.layers?.enable?.(NOINK_LAYER);
+  camera.layers?.enable?.(CUTOUT_INK_LAYER);
   camera.position.set(...activeStage.config.basePos);
   camera.lookAt(...activeStage.config.baseTarget);
 
@@ -1030,6 +1130,10 @@ export async function init(root, storyboard, timing, opts = {}) {
 
   activeShotId = activeObjects[0].shotId;
   activeObjects[0].group.visible = true;
+  for (let i = 1; i < activeObjects.length; i++) {
+    for (const rig of activeObjects[i].actorObjects?.values() || []) rig.releaseCanvas?.();
+    for (const { rig } of activeObjects[i].actorWorlds?.values() || []) rig.releaseCanvas?.();
+  }
 }
 
 export function seek(t, shot, ctx = {}) {
@@ -1157,6 +1261,19 @@ export function seek(t, shot, ctx = {}) {
     Number(ctx.windowEnd) > Number(ctx.windowStart)
       ? Number(ctx.windowEnd) - Number(ctx.windowStart)
       : 3.0;
+  const activeShotObj = shot || activeItem?.shot || null;
+  const camEvalOpts = {
+    fovDeg: desiredFov,
+    aspect: viewportWidth / viewportHeight,
+    indoor: isIndoor,
+    hasLeftEntrance,
+    shot: activeShotObj,
+    solved: activeSolved,
+    actorBasePlacements: activeItem?.actorBasePlacements,
+    fps: speechEnvelopeFps,
+    shotDuration,
+    kickAt: shot?.kickAt,
+  };
   const camState = evaluate2d3dCamera(
     camName,
     railCfg,
@@ -1164,24 +1281,94 @@ export function seek(t, shot, ctx = {}) {
     t,
     subjectBounds,
     evaluateCameraRail,
-    {
-      fovDeg: camera.fov,
-      aspect: viewportWidth / viewportHeight,
-      indoor: isIndoor,
-      hasLeftEntrance,
-      shot: shot || activeItem?.shot || null,
-      solved: activeSolved,
-      actorBasePlacements: activeItem?.actorBasePlacements,
-      fps: speechEnvelopeFps,
-      shotDuration,
-      kickAt: shot?.kickAt,
-    }
+    camEvalOpts
   );
+  if (typeof camState?.fov === "number" && Number.isFinite(camState.fov) && camState.fov !== camera.fov) {
+    camera.fov = camState.fov;
+    camera.updateProjectionMatrix();
+  }
   camera.position.set(...camState.position);
   camera.lookAt(...camState.target);
   camera.updateMatrixWorld(true);
   if (atmosphereRig?.skyDome) {
     atmosphereRig.skyDome.position.copy(camera.position);
+  }
+
+  let whipBlurVec = [0, 0];
+  const hasWhipPan =
+    (camName === "whip-pan" && activeShotObj?.whipPan !== false) ||
+    Boolean(activeShotObj?.whipPan);
+  if (hasWhipPan) {
+    const safeFps = Math.max(1, Number(speechEnvelopeFps || 30));
+    const dt = 1 / safeFps;
+    const dp = dt / Math.max(0.25, shotDuration);
+    const pPrev = Math.max(0, progress - dp);
+    const pNext = Math.min(1, progress + dp);
+    const stepFrames = Math.max(1e-4, (pNext - pPrev) / dp);
+    const camPrev = evaluate2d3dCamera(
+      camName,
+      railCfg,
+      pPrev,
+      Math.max(0, t - dt),
+      subjectBounds,
+      evaluateCameraRail,
+      camEvalOpts
+    );
+    const camNext = evaluate2d3dCamera(
+      camName,
+      railCfg,
+      pNext,
+      t + dt,
+      subjectBounds,
+      evaluateCameraRail,
+      camEvalOpts
+    );
+    if (!whipProbeCam) {
+      whipProbeCam = new THREE.PerspectiveCamera(
+        desiredFov,
+        viewportWidth / viewportHeight,
+        camera.near ?? 0.1,
+        camera.far ?? 280
+      );
+    }
+    whipProbeCam.aspect = camera.aspect;
+    whipProbeCam.near = camera.near;
+    whipProbeCam.far = camera.far;
+    whipProbeCam.updateProjectionMatrix();
+
+    const [cx, cy, cz] = subjectBounds.centroid;
+    const targetVec = new THREE.Vector3(cx, cy, cz);
+    const projectUv = (cs) => {
+      const fov = typeof cs?.fov === "number" && Number.isFinite(cs.fov) ? cs.fov : desiredFov;
+      if (whipProbeCam.fov !== fov) {
+        whipProbeCam.fov = fov;
+        whipProbeCam.updateProjectionMatrix();
+      }
+      whipProbeCam.position.set(...cs.position);
+      whipProbeCam.lookAt(...cs.target);
+      whipProbeCam.updateMatrixWorld(true);
+      if (typeof cs?.roll === "number" && Number.isFinite(cs.roll) && cs.roll !== 0) {
+        whipProbeCam.rotateZ(cs.roll);
+        whipProbeCam.updateMatrixWorld(true);
+      }
+      const pProj = targetVec.clone().project(whipProbeCam);
+      return [pProj.x * 0.5 + 0.5, pProj.y * 0.5 + 0.5];
+    };
+    const uvPrev = projectUv(camPrev);
+    const uvNext = projectUv(camNext);
+    let vx = (uvNext[0] - uvPrev[0]) / stepFrames;
+    let vy = (uvNext[1] - uvPrev[1]) / stepFrames;
+    if (!Number.isFinite(vx) || !Number.isFinite(vy)) {
+      vx = 0;
+      vy = 0;
+    }
+    const len = Math.hypot(vx, vy);
+    if (len > 0.06) {
+      const sc = 0.06 / len;
+      vx *= sc;
+      vy *= sc;
+    }
+    whipBlurVec = [vx, vy];
   }
 
   const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -1241,24 +1428,119 @@ export function seek(t, shot, ctx = {}) {
   const shadowDx = awayX * shadowOffsetDist;
   const shadowDz = awayZ * shadowOffsetDist;
 
+  const actorWorldPos = new THREE.Vector3();
+  const isCloseCamera = CLOSE_BILLBOARD_CAMERAS.has(camName);
+
   for (const item of activeObjects) {
     const isVisible = item.shotId === targetId;
     item.group.visible = isVisible;
-    if (!isVisible) continue;
+    if (!isVisible) {
+      for (const rig of item.actorObjects?.values() || []) rig.releaseCanvas?.();
+      for (const { rig } of item.actorWorlds?.values() || []) rig.releaseCanvas?.();
+      continue;
+    }
 
     item.group.rotation.y = 0;
     item.group.position.y = activeStage.config.subjectOrigin[1];
 
+    const effectiveItemShot = shot || item.shot;
     const solved = item === activeItem && activeSolved
       ? activeSolved
       : evaluateShotInteractions(
-          shot || item.shot,
+          effectiveItemShot,
           item.propPlacements,
           item.actorBasePlacements,
           progress,
           item.carryOver || null
         );
     lastInteractionSnapshot = solved;
+
+    const rawLeadFrames = effectiveItemShot?.reactionLeadFrames;
+    const leadFrames = Math.max(
+      0,
+      Math.min(
+        3,
+        rawLeadFrames !== undefined && rawLeadFrames !== null && Number.isFinite(Number(rawLeadFrames))
+          ? Number(rawLeadFrames)
+          : 2
+      )
+    );
+    const safeFps = Math.max(1, Number(speechEnvelopeFps || 30));
+    const leadSec = leadFrames / safeFps;
+    const exprProgress = Math.min(1, progress + leadSec / Math.max(0.25, shotDuration));
+    const phase = ctx.phase || (isSpeech ? "speech" : "lead");
+    const timeToSpeechSec =
+      ctx.timeToSpeechSec !== undefined && Number.isFinite(Number(ctx.timeToSpeechSec))
+        ? Math.max(0, Number(ctx.timeToSpeechSec))
+        : ctx.chunk?.start !== undefined && Number.isFinite(Number(ctx.chunk.start))
+          ? Math.max(0, Number(ctx.chunk.start) - t)
+          : Infinity;
+    const timeToEndSec =
+      ctx.timeToEndSec !== undefined && Number.isFinite(Number(ctx.timeToEndSec))
+        ? Math.max(0, Number(ctx.timeToEndSec))
+        : ctx.windowEnd !== undefined && Number.isFinite(Number(ctx.windowEnd))
+          ? Math.max(0, Number(ctx.windowEnd) - t)
+          : Infinity;
+    const nextShot = ctx.nextShot || null;
+    const isAnticipatingSpeech = leadSec > 0 && phase === "lead" && timeToSpeechSec <= leadSec;
+    const isTailCue = leadSec > 0 && Boolean(nextShot) && timeToEndSec <= leadSec;
+
+    const exprSolved =
+      leadSec > 0 && exprProgress > progress + 1e-6
+        ? evaluateShotInteractions(
+            effectiveItemShot,
+            item.propPlacements,
+            item.actorBasePlacements,
+            exprProgress,
+            item.carryOver || null
+          )
+        : solved;
+
+    const impactActorPositions = [];
+    let hasUpcomingKickAt = false;
+    if (leadSec > 0 && exprProgress > progress + 1e-6) {
+      const rawKick =
+        effectiveItemShot?.kickAt ??
+        (typeof effectiveItemShot?.impact === "object"
+          ? (effectiveItemShot.impact?.kickAt ?? effectiveItemShot.impact?.at ?? effectiveItemShot.impact?.progress)
+          : effectiveItemShot?.impact);
+      if (typeof rawKick === "number" && Number.isFinite(rawKick) && progress < rawKick && exprProgress >= rawKick) {
+        hasUpcomingKickAt = true;
+      }
+      for (const [aid, baseMeta] of item.actorBasePlacements.entries()) {
+        const curSt = solved.actorStates.get(aid);
+        const futSt = exprSolved.actorStates.get(aid);
+        if (!curSt || !futSt) continue;
+        let actorHasImpactLead =
+          (IMPACT_ANTICIPATION_ACTIONS.has(futSt.activeAction) && curSt.activeAction !== futSt.activeAction) ||
+          (IMPACT_ANTICIPATION_ACTIONS.has(futSt.pose) && curSt.pose !== futSt.pose) ||
+          ((futSt.hitReact?.amount ?? 0) > 0.08 && (curSt.hitReact?.amount ?? 0) <= 0.08);
+        if (!actorHasImpactLead && baseMeta?.actor) {
+          for (const step of normalizeActorSteps(baseMeta.actor, baseMeta)) {
+            if (!IMPACT_ANTICIPATION_ACTIONS.has(step.type)) continue;
+            const dur = Math.max(0.001, step.end - step.start);
+            if (step.type === "drop_spill") {
+              const dropP = step.start + dur * 0.15;
+              const impactP = step.start + dur * 0.44;
+              if (
+                (progress < step.start && exprProgress >= step.start) ||
+                (progress < dropP && exprProgress >= dropP) ||
+                (progress < impactP && exprProgress >= impactP)
+              ) {
+                actorHasImpactLead = true;
+                break;
+              }
+            } else if (progress < step.start && exprProgress >= step.start) {
+              actorHasImpactLead = true;
+              break;
+            }
+          }
+        }
+        if (actorHasImpactLead) {
+          impactActorPositions.push({ actorId: aid, x: futSt.x, z: futSt.z });
+        }
+      }
+    }
 
     // Map owned world-space item per actor
     const actorHeldItem = new Map();
@@ -1273,10 +1555,26 @@ export function seek(t, shot, ctx = {}) {
       const ab = item.actorBasePlacements.get(aid)?.actor;
       return (ab?.talking ?? r.group.userData.talkingOverride) === true;
     });
+    let speakerActorId = null;
+    for (let si = 0; si < actorEntries.length; si++) {
+      const [aid, r] = actorEntries[si];
+      const ab = item.actorBasePlacements.get(aid)?.actor;
+      const isSpk =
+        ab?.talking !== undefined
+          ? Boolean(ab.talking)
+          : r.group.userData.talkingOverride !== undefined
+            ? Boolean(r.group.userData.talkingOverride)
+            : !hasExplicitSpeaker && (actorEntries.length === 1 || si === 0);
+      if (isSpk) {
+        speakerActorId = aid;
+        break;
+      }
+    }
 
     actorEntries.forEach(([actorId, rig], idx) => {
       const st = solved.actorStates.get(actorId);
       if (!st) return;
+      const exprSt = exprSolved?.actorStates?.get(actorId) || st;
       const baseMeta = item.actorBasePlacements.get(actorId);
       const baseScale = Number(baseMeta?.scale ?? 1.0);
       const vehType = st.ridingVehicle ? item.propPlacements.get(st.ridingVehicle)?.rendererType : null;
@@ -1290,14 +1588,38 @@ export function seek(t, shot, ctx = {}) {
       if (rig.shadowMesh) {
         rig.shadowMesh.visible = !seatTune;
       }
+      rig.group.updateWorldMatrix?.(true, false);
+      if (typeof rig.group.getWorldPosition === "function") {
+        rig.group.getWorldPosition(actorWorldPos);
+      } else {
+        actorWorldPos.set(
+          (item.group.position?.x || 0) + st.x,
+          (item.group.position?.y || 0) + yFinal,
+          (item.group.position?.z || 0) + st.z
+        );
+      }
+      const camDist =
+        typeof camera.position.distanceTo === "function"
+          ? camera.position.distanceTo(actorWorldPos)
+          : Math.hypot(
+              camera.position.x - actorWorldPos.x,
+              camera.position.y - actorWorldPos.y,
+              camera.position.z - actorWorldPos.z
+            );
 
       const actorBase = baseMeta?.actor;
-      const talking =
+      const isDesignatedSpeaker =
         actorBase?.talking !== undefined
-          ? Boolean(actorBase.talking) && isSpeech
+          ? Boolean(actorBase.talking)
           : rig.group.userData.talkingOverride !== undefined
-            ? Boolean(rig.group.userData.talkingOverride) && isSpeech
-            : isSpeech && !hasExplicitSpeaker && (actorEntries.length === 1 || idx === 0);
+            ? Boolean(rig.group.userData.talkingOverride)
+            : !hasExplicitSpeaker && (actorEntries.length === 1 || idx === 0);
+      const talking = isDesignatedSpeaker && (isSpeech || isAnticipatingSpeech);
+      const effectiveSpeechAmp = isSpeech
+        ? speechAmp
+        : isDesignatedSpeaker && isAnticipatingSpeech
+          ? (speechAmp !== null ? Math.max(0.26, speechAmp) : 0.26)
+          : speechAmp;
 
       // Determine screen-relative facing, back-view, and local eye gaze for 2D character drawing
       actorForward.set(Math.sin(st.rotationY), 0, Math.cos(st.rotationY));
@@ -1311,7 +1633,11 @@ export function seek(t, shot, ctx = {}) {
             ? "car"
             : null;
       const frontView = Boolean(inVehicle && dotForward < -0.4 && Math.abs(dotRight) <= 0.5);
-      const headYaw = st.rotationY + (st.lookAtYaw || 0);
+      const leadLookAtYaw =
+        leadSec > 0 && Math.abs(exprSt.lookAtYaw || 0) > Math.abs(st.lookAtYaw || 0) + 0.05
+          ? exprSt.lookAtYaw
+          : st.lookAtYaw;
+      const headYaw = st.rotationY + (leadLookAtYaw || 0);
       const headDotRight = Math.sin(headYaw) * camRight.x + Math.cos(headYaw) * camRight.z;
       let derivedLookAt = actorBase?.lookAt || null;
       if (frontView && Math.abs(dotRight) <= 0.35) {
@@ -1324,6 +1650,72 @@ export function seek(t, shot, ctx = {}) {
       } else if (derivedLookAt === "left" || derivedLookAt === "right") {
         const screenLook = derivedLookAt === "left" ? -1 : 1;
         derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
+      }
+
+      const steerLookTowardWorldPos = (wx, wz) => {
+        const dx = wx - st.x;
+        const dz = wz - st.z;
+        const d = Math.hypot(dx, dz);
+        if (d <= 0.05) return;
+        const dot = (dx / d) * camRight.x + (dz / d) * camRight.z;
+        if (Math.abs(dot) > 0.14) {
+          const screenLook = dot < 0 ? -1 : 1;
+          derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
+        }
+      };
+
+      if (isAnticipatingSpeech && !actorBase?.lookAt && !frontView) {
+        if (!isDesignatedSpeaker && speakerActorId && solved.actorStates.has(speakerActorId)) {
+          const spk = solved.actorStates.get(speakerActorId);
+          steerLookTowardWorldPos(spk.x, spk.z);
+        } else if (isDesignatedSpeaker && actorEntries.length === 1 && derivedLookAt === null) {
+          derivedLookAt = "camera";
+        }
+      }
+
+      let effectiveExpression = actorBase?.expression || null;
+      if (impactActorPositions.length > 0 || hasUpcomingKickAt) {
+        if (!effectiveExpression || effectiveExpression === "neutral") {
+          effectiveExpression = "surprised";
+        }
+        if (!actorBase?.lookAt && !frontView && impactActorPositions.length > 0) {
+          const peerImpact = impactActorPositions.find((p) => p.actorId !== actorId);
+          if (peerImpact) {
+            steerLookTowardWorldPos(peerImpact.x, peerImpact.z);
+          }
+        }
+      }
+
+      if (isTailCue) {
+        const nextActors = Array.isArray(nextShot?.actors) ? nextShot.actors : [];
+        const nextActorSpec =
+          nextActors.find((a) => a?.id && a.id === actorId) ||
+          (actorBase?.cast ? nextActors.find((a) => a?.cast === actorBase.cast) : null) ||
+          (nextActors.length === 1 && actorEntries.length === 1 ? nextActors[0] : null);
+        const tailExpr = inferCueExpressionFromActorSpec(nextActorSpec);
+        if (tailExpr) {
+          effectiveExpression = tailExpr;
+        }
+        if (nextActorSpec?.lookAt === "camera") {
+          derivedLookAt = "camera";
+        } else if (nextActorSpec?.lookAt === "left" || nextActorSpec?.lookAt === "right") {
+          const screenLook = nextActorSpec.lookAt === "left" ? -1 : 1;
+          derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
+        } else if (!actorBase?.lookAt && !frontView) {
+          const incomingCueActor = nextActors.find(
+            (a) =>
+              a &&
+              a !== nextActorSpec &&
+              (a.enterFrom === "left" ||
+                a.enterFrom === "right" ||
+                (a.talking === true && (a.at === "left" || a.at === "right")))
+          );
+          if (incomingCueActor) {
+            const cueSide = incomingCueActor.enterFrom || incomingCueActor.at;
+            const screenLook = cueSide === "left" ? -1 : 1;
+            derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
+          }
+        }
       }
 
       let holdItem = actorHeldItem.get(actorId) || actorBase?.hold || null;
@@ -1360,11 +1752,14 @@ export function seek(t, shot, ctx = {}) {
         pose,
         action: animAction,
         hold: holdItem,
-        expression: actorBase?.expression || null,
+        expression: effectiveExpression,
         lookAt: derivedLookAt,
         talking,
-        speechAmp,
+        speechAmp: effectiveSpeechAmp,
         mood: moodName,
+        inkScale: actorBase?.inkScale,
+        camDist,
+        isCloseCamera,
         progress: st.actionProgress,
         actionProgress: st.actionProgress,
         t,
@@ -1401,7 +1796,39 @@ export function seek(t, shot, ctx = {}) {
       }
     });
 
-    for (const { rig } of item.actorWorlds.values()) {
+    for (const { rig, look, prop } of item.actorWorlds.values()) {
+      rig.group.updateWorldMatrix?.(true, false);
+      if (typeof rig.group.getWorldPosition === "function") {
+        rig.group.getWorldPosition(actorWorldPos);
+      } else {
+        actorWorldPos.set(
+          (item.group.position?.x || 0) + (rig.group.position?.x || 0),
+          (item.group.position?.y || 0) + (rig.group.position?.y || 0),
+          (item.group.position?.z || 0) + (rig.group.position?.z || 0)
+        );
+      }
+      const propCamDist =
+        typeof camera.position.distanceTo === "function"
+          ? camera.position.distanceTo(actorWorldPos)
+          : Math.hypot(
+              camera.position.x - actorWorldPos.x,
+              camera.position.y - actorWorldPos.y,
+              camera.position.z - actorWorldPos.z
+            );
+      rig.update({
+        pose: prop.pose || effectiveItemShot?.pose || "idle",
+        expression: prop.expression || look?.face?.expression || null,
+        lookAt: prop.lookAt || null,
+        mood: moodName,
+        inkScale: prop?.inkScale,
+        camDist: propCamDist,
+        isCloseCamera,
+        indicator: prop.indicator || null,
+        silhouette: Boolean(prop.silhouette),
+        faceStyle: prop.faceStyle || null,
+        t,
+        progress,
+      });
       rig.setCardShade?.({
         lighting: lightingName,
         mood: moodName,
@@ -1486,6 +1913,10 @@ export function seek(t, shot, ctx = {}) {
       vignetteStrength: grade?.vignetteStrength,
       vignetteColor: grade?.vignetteColor,
       t,
+      hasCutoutInk: Boolean(activeStage?.hasCutoutInk || activeItem?.hasCutoutInk),
+      draft: isDraftMode,
+      enableBloom: enableBloomMode,
+      whipBlurVec,
       fogColor: scene.fog?.color ?? null,
       fogNear: scene.fog?.isFog ? scene.fog.near : undefined,
       fogFar: scene.fog?.isFog ? scene.fog.far : undefined,
@@ -1614,7 +2045,12 @@ export function dispose() {
   disposeVfxResources();
   disposeBillboardSharedResources();
   disposePaintCache();
+  disposeTextures3dCache();
+  disposeWorldCaches();
   clearPropGlbCache();
+  isDraftMode = false;
+  enableBloomMode = true;
+  whipProbeCam = null;
   if (sharedPropShadowGeo) {
     sharedPropShadowGeo.dispose();
     sharedPropShadowGeo = null;

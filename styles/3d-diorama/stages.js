@@ -491,7 +491,7 @@ export function resolveMoodPreset(moodName) {
 }
 
 /**
- * Compute mood-specific post-grading parameters (exposure, tint, vignette).
+ * Compute mood-specific post-grading parameters (exposure, tint, vignette, HDR bloom).
  */
 export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   const mood = resolveMoodPreset(moodName);
@@ -536,10 +536,46 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   exposure = Math.max(0.9, Math.min(1.16, +exposure.toFixed(3)));
   vignetteStrength = Math.max(0.08, Math.min(0.68, +vignetteStrength.toFixed(3)));
 
-  return { exposure, gradeTint, vignetteStrength, vignetteColor, atmosphereWash };
+  // Selective HDR bloom calibration (safely above toonShade linear diffuse peak ~1.45)
+  let bloomStrength = 0.16;
+  let bloomThreshold = 1.58;
+  const bloomRadius = 0.85;
+  const isNightLighting =
+    lightingName === "moonlight" ||
+    lightingName === "cold_corridor" ||
+    lightingName === "neon-rim" ||
+    lightingName === "noir_rim" ||
+    lightingName === "flicker" ||
+    lightingName === "dim-backlit";
+  const isDramaticLighting =
+    lightingName === "sunset" ||
+    lightingName === "candle" ||
+    lightingName === "warm_desk";
+  const isNightMood = moodName === "horror" || moodName === "dread" || moodName === "hollow";
+  const isDramaticMood = moodName === "warm" || moodName === "urgent" || moodName === "tense";
+
+  if (isNightLighting || (!isDramaticLighting && isNightMood)) {
+    bloomStrength = 0.36;
+    bloomThreshold = 1.45;
+  } else if (isDramaticLighting || isDramaticMood) {
+    bloomStrength = 0.26;
+    bloomThreshold = 1.5;
+  }
+
+  return {
+    exposure,
+    gradeTint,
+    vignetteStrength,
+    vignetteColor,
+    atmosphereWash,
+    bloomStrength,
+    bloomThreshold,
+    bloomRadius,
+  };
 }
 
 export const NOINK_LAYER = 1;
+export const CUTOUT_INK_LAYER = 2;
 
 const DEG2RAD = Math.PI / 180;
 const DARK_SKY_MOODS = new Set(["dread", "horror", "hollow"]);
@@ -1016,7 +1052,7 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     // Built-in lived-in living room landmarks: sofa, framed wall art, floor lamp, shelf
     const sofaMat = new THREE.MeshStandardMaterial({ color: 0x3b6ea5, roughness: 0.78 });
     const woodMatLiv = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.65 });
-    const lampGlow = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.2 });
+    const lampGlow = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 2.6 });
     const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 0.85), sofaMat);
     sofaSeat.position.set(0, 0.32, -1.75);
     const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.62, 0.22), sofaMat);
@@ -1071,7 +1107,7 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     const darkTopMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.2 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.75 });
     const cupMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
-    const warmLampMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.4 });
+    const warmLampMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 3.0 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, roughness: 0.1 });
     const rugBorderMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.9 });
     const rugInnerMat = new THREE.MeshStandardMaterial({ color: 0xd6b48a, roughness: 0.92 });
@@ -1187,7 +1223,7 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     bedFrame.position.set(0, 0.42, -1.75);
     const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.22, 0.88), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }));
     mattress.position.set(0, 0.68, -1.75);
-    const monitorScreen = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.08), new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x10b981, emissiveIntensity: 0.55 }));
+    const monitorScreen = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.08), new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x10b981, emissiveIntensity: 2.4 }));
     monitorScreen.position.set(1.35, 1.52, -1.8);
     const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatHosp);
     leftWall.position.set(-4.8, 3.8, 0);
@@ -1383,6 +1419,12 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
     if (sunTex) {
       const sunMat = new THREE.SpriteMaterial({
         map: sunTex,
+        color:
+          typeof THREE.Color === "function" && (initSky.theme === "sunset" || moodName === "warm" || lightingName === "sunset")
+            ? new THREE.Color(1.8, 1.35, 0.9)
+            : typeof THREE.Color === "function"
+              ? new THREE.Color(1.0, 1.0, 1.0)
+              : undefined,
         transparent: true,
         opacity: 0.85,
         blending: THREE.AdditiveBlending,
@@ -1702,6 +1744,13 @@ export function updateAtmosphere(rig, opts = {}) {
     if (rig.sunGlow.visible) {
       const s = 74 + Math.sin(t * 0.8) * 1.5;
       rig.sunGlow.scale.set(s, s, 1);
+      if (rig.sunGlow.material?.color?.setRGB) {
+        if (effLighting === "sunset" || effMood === "warm" || skyInfo.theme === "sunset") {
+          rig.sunGlow.material.color.setRGB(1.8, 1.35, 0.9);
+        } else {
+          rig.sunGlow.material.color.setRGB(1.0, 1.0, 1.0);
+        }
+      }
     }
   }
   if (rig.cloudGroup) {
@@ -1891,13 +1940,18 @@ const HANDHELD_RAIL_AMPLITUDES = new Map([
   ["slow-push", 0.002],
 ]);
 
+export function smootherstep(p) {
+  const x = Math.max(0, Math.min(1, Number(p) || 0));
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
 /**
  * Compute deterministic camera position & target along safe 9:16 rails,
  * with optional dynamic impact punch/shake for `sword_clash` & `cast_spell` (0.40..0.72).
  */
 export function evaluateCameraRail(cameraType = "slow-push", railConfig, progress = 0, t = 0, opts = {}) {
   const p = Math.max(0, Math.min(1, progress));
-  const ease = p * p * (3 - 2 * p);
+  const ease = smootherstep(p);
   const [bx, by, bz] = railConfig.basePos;
   const [tx, ty, tz] = railConfig.baseTarget;
 

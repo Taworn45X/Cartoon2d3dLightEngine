@@ -84,3 +84,44 @@ test("chunks are matched by key even if timing order differs; legacy fallback by
   const noTiming = resolveShotAtTime(4, sb, { duration: 6 });
   assert.equal(noTiming.shot.id, "b");
 });
+
+test("WP4 shot-timeline exposes timeToSpeechSec, timeToEndSec, and nextShot across lead, speech, and tail", () => {
+  const empty = resolveShotAtTime(0, { shots: [] }, { duration: 1 });
+  assert.equal(empty.timeToSpeechSec, 0);
+  assert.equal(empty.timeToEndSec, 0);
+  assert.equal(empty.nextShot, null);
+
+  // In smoke-3d: s1 chunk [0.5, 3.633] (window [0, 3.633]), s2 chunk [3.903, 6.86] (window [3.633, 8.01])
+  const lead1 = resolveShotAtTime(0.45, smokeSb, smokeTm);
+  assert.equal(lead1.shot.id, "s1");
+  assert.equal(lead1.phase, "lead");
+  assert.ok(Math.abs(lead1.timeToSpeechSec - 0.05) < 1e-6);
+  assert.ok(Math.abs(lead1.timeToEndSec - (3.633 - 0.45)) < 1e-6);
+  assert.equal(lead1.nextShot?.id, "s2");
+
+  const speech1 = resolveShotAtTime(3.55, smokeSb, smokeTm);
+  assert.equal(speech1.shot.id, "s1");
+  assert.equal(speech1.phase, "speech");
+  assert.equal(speech1.timeToSpeechSec, 0);
+  assert.ok(Math.abs(speech1.timeToEndSec - (3.633 - 3.55)) < 1e-6);
+  assert.equal(speech1.nextShot?.id, "s2");
+
+  const lead2 = resolveShotAtTime(3.85, smokeSb, smokeTm);
+  assert.equal(lead2.shot.id, "s2");
+  assert.equal(lead2.phase, "lead");
+  assert.ok(Math.abs(lead2.timeToSpeechSec - (3.903 - 3.85)) < 1e-6);
+  assert.ok(Math.abs(lead2.timeToEndSec - (8.01 - 3.85)) < 1e-6);
+  assert.equal(lead2.nextShot, null);
+
+  const tail2 = resolveShotAtTime(7.9, smokeSb, smokeTm);
+  assert.equal(tail2.shot.id, "s2");
+  assert.equal(tail2.phase, "tail");
+  assert.equal(tail2.timeToSpeechSec, 0);
+  assert.ok(Math.abs(tail2.timeToEndSec - (8.01 - 7.9)) < 1e-6);
+  assert.equal(tail2.nextShot, null);
+
+  const pastEnd = resolveShotAtTime(99, smokeSb, smokeTm);
+  assert.equal(pastEnd.timeToSpeechSec, 0);
+  assert.equal(pastEnd.timeToEndSec, 0);
+  assert.equal(pastEnd.nextShot, null);
+});

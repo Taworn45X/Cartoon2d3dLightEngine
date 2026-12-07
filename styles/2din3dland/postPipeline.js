@@ -1,16 +1,19 @@
 /**
- * Pure Three.js 5-Pass Post-Processing Pipeline for `2din3dland` (WebGL2 + SwiftShader safe).
+ * Pure Three.js Multi-Pass Post-Processing Pipeline for `2din3dland` (WebGL2 + SwiftShader safe).
  *
- * Pass 1: Full Scene (Layer 0 + NOINK_LAYER = 1) -> `mainRT` (HalfFloat HDR + DepthTexture)
- * Pass 2: Layer-0 Only World Normal + Depth -> `worldRT` (`MeshNormalMaterial` override + DepthTexture)
- * Pass 3: `InkPass` (1/z signed 2nd-diff silhouettes + 50°-65° normal creases + distance taper + main-depth occlusion + fog-tinted #0b0a0c gamma composite) -> `inkRT`
+ * Pass 1: Full Scene (Layer 0 + NOINK_LAYER = 1 + CUTOUT_INK_LAYER = 2) -> `mainRT` (HalfFloat HDR + DepthTexture)
+ * Pass 2a: Layer-0 Only World Normal + Depth -> `worldRT` (`MeshNormalMaterial` override + DepthTexture)
+ * Pass 2b: `CUTOUT_INK_LAYER = 2` Alpha-Cutout Normals + Depth -> `worldRT` (cached `cutoutNormalMat`, bypassed when empty)
+ * Pass 3: `InkPass` (1/z signed 2nd-diff silhouettes + 50°-65° normal creases + distance taper + neighbor main-depth occlusion guard + fog-tinted #0b0a0c gamma composite) -> `inkRT`
  * Pass 4: `LensBlurPass` (32-tap Vogel golden-angle thin-lens DOF, bypassed when `cInf <= 0.1`) -> `dofRT`
- * Pass 5: `GradePass` (Khronos `NeutralToneMapping` + midtone curve lift + zone saturation + BT.709 3-way tint + radial vignette) -> screen
+ * Pass 5: Selective 6-Level Mipmap HDR Bloom (`bloomDownRT[0..5]` + `bloomUpRT[0..4]`, bypassed when `draft` / `enableBloom === false` / `bloomStrength <= 0.005`)
+ * Pass 6: `GradePass` (optional 9-tap `uWhipBlur` + HDR bloom add + Khronos `NeutralToneMapping` + midtone curve lift + zone saturation + BT.709 3-way tint + radial vignette) -> screen
  *
- * Falls back gracefully to `renderer.render(scene, camera)` if depth/half-float targets are unavailable.
+ * Falls back gracefully to `renderer.render(scene, camera)` if depth/half-float targets are unavailable,
+ * and disables bloom cleanly if bloom FBOs fail completeness checks.
  */
 
-import { NOINK_LAYER, getMoodPostGrade } from "../3d-diorama/stages.js";
+import { NOINK_LAYER, CUTOUT_INK_LAYER, getMoodPostGrade } from "../3d-diorama/stages.js";
 
 export const FULLSCREEN_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -43,6 +46,16 @@ float depthToInvZ( float d ) {
   float invNear = 1.0 / max( uNear, 0.001 );
   float invFar = 1.0 / max( uFar, uNear + 0.01 );
   return mix( invNear, invFar, clamp( d, 0.0, 1.0 ) );
+}
+
+float sampleMainOcclusion( vec2 uv, float wD ) {
+  if ( wD >= 0.9995 ) {
+    float mD = texture2D( tMainDepth, uv ).r;
+    return mD >= 0.9995 ? 1.0 : 0.0;
+  }
+  float wZ = 1.0 / max( depthToInvZ( wD ), 1e-6 );
+  float mZ = 1.0 / max( depthToInvZ( texture2D( tMainDepth, uv ).r ), 1e-6 );
+  return smoothstep( wZ * 0.955, wZ * 0.992, mZ );
 }
 
 vec3 decodeNormal( vec2 uv ) {
@@ -122,6 +135,12 @@ void main() {
   if ( dD2p < 0.9995 ) minDot1 = min( minDot1, dot( nC, decodeNormal( vUv + oD2 ) ) );
   if ( dD2n < 0.9995 ) minDot1 = min( minDot1, dot( nC, decodeNormal( vUv - oD2 ) ) );
 
+  float minMainOcc = 1.0;
+  minMainOcc = min( minMainOcc, sampleMainOcclusion( vUv + oX, dXp ) );
+  minMainOcc = min( minMainOcc, sampleMainOcclusion( vUv - oX, dXn ) );
+  minMainOcc = min( minMainOcc, sampleMainOcclusion( vUv + oY, dYp ) );
+  minMainOcc = min( minMainOcc, sampleMainOcclusion( vUv - oY, dYn ) );
+
   // cos(65 deg) = 0.4226, cos(50 deg) = 0.6428
   float normalEdge1 = 1.0 - smoothstep( 0.4226, 0.6428, clamp( minDot1, -1.0, 1.0 ) );
   float edge = max( depthEdge1, normalEdge1 * 0.9 );
@@ -148,12 +167,19 @@ void main() {
     if ( d2Yn < 0.9995 ) minDot2 = min( minDot2, dot( nC, decodeNormal( vUv - o2Y ) ) );
     float normalEdge2 = 1.0 - smoothstep( 0.4226, 0.6428, clamp( minDot2, -1.0, 1.0 ) );
 
-    edge = max( edge, max( depthEdge2, normalEdge2 * 0.85 ) * outerWeight );
+    float minMainOcc2 = minMainOcc;
+    minMainOcc2 = min( minMainOcc2, sampleMainOcclusion( vUv + o2X, d2Xp ) );
+    minMainOcc2 = min( minMainOcc2, sampleMainOcclusion( vUv - o2X, d2Xn ) );
+    minMainOcc2 = min( minMainOcc2, sampleMainOcclusion( vUv + o2Y, d2Yp ) );
+    minMainOcc2 = min( minMainOcc2, sampleMainOcclusion( vUv - o2Y, d2Yn ) );
+
+    edge = max( edge, max( depthEdge2, normalEdge2 * 0.85 ) * outerWeight * minMainOcc2 );
   }
 
   float subPxScale = clamp( widthPx / 1.65, 0.55, 1.0 );
   float fogFactor = computeFogFactor( worldZ );
-  float inkAlpha = clamp( edge * occlusion * subPxScale * 0.9 * ( 1.0 - fogFactor * 0.72 ), 0.0, 1.0 );
+  float occGuard = min( occlusion, minMainOcc );
+  float inkAlpha = clamp( edge * occGuard * subPxScale * 0.9 * ( 1.0 - fogFactor * 0.72 ), 0.0, 1.0 );
 
   if ( inkAlpha <= 0.001 ) {
     gl_FragColor = vec4( mainCol, 1.0 );
@@ -248,11 +274,207 @@ void main() {
 }
 `;
 
+export const CUTOUT_NORMAL_VERT = /* glsl */ `
+uniform mat3 uUvTransform;
+uniform mat3 uAlphaUvTransform;
+varying vec3 vNormal;
+varying vec2 vMapUv;
+varying vec2 vAlphaUv;
+
+void main() {
+  vec3 uvHom = vec3( uv, 1.0 );
+  vMapUv = ( uUvTransform * uvHom ).xy;
+  vAlphaUv = ( uAlphaUvTransform * uvHom ).xy;
+
+  vec3 transformedNormal = normal;
+  #ifdef USE_INSTANCING
+    mat3 m = mat3( instanceMatrix );
+    transformedNormal /= max( vec3( dot( m[0], m[0] ), dot( m[1], m[1] ), dot( m[2], m[2] ) ), vec3( 1e-6 ) );
+    transformedNormal = m * transformedNormal;
+  #endif
+  vec3 viewNormal = normalMatrix * transformedNormal;
+  float nLenSq = dot( viewNormal, viewNormal );
+  vNormal = nLenSq > 1e-6 ? viewNormal * inversesqrt( nLenSq ) : vec3( 0.0, 0.0, 1.0 );
+
+  vec4 mvPosition = vec4( position, 1.0 );
+  #ifdef USE_INSTANCING
+    mvPosition = instanceMatrix * mvPosition;
+  #endif
+  gl_Position = projectionMatrix * modelViewMatrix * mvPosition;
+}
+`;
+
+export const CUTOUT_NORMAL_FRAG = /* glsl */ `
+precision highp float;
+varying vec3 vNormal;
+varying vec2 vMapUv;
+varying vec2 vAlphaUv;
+
+uniform sampler2D uMap;
+uniform sampler2D uAlphaMap;
+uniform float uHasMap;
+uniform float uHasAlphaMap;
+uniform float uAlphaTest;
+
+void main() {
+  float alpha = 1.0;
+  if ( uHasMap > 0.5 ) {
+    alpha *= texture2D( uMap, vMapUv ).a;
+  }
+  if ( uHasAlphaMap > 0.5 ) {
+    alpha *= texture2D( uAlphaMap, vAlphaUv ).g;
+  }
+  if ( alpha < uAlphaTest ) discard;
+
+  float lenSq = dot( vNormal, vNormal );
+  vec3 n = lenSq > 1e-6 ? vNormal * inversesqrt( lenSq ) : vec3( 0.0, 0.0, 1.0 );
+  if ( !gl_FrontFacing ) n = -n;
+  gl_FragColor = vec4( normalize( n ) * 0.5 + 0.5, 1.0 );
+}
+`;
+
+export const BLOOM_PREFILTER_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+
+uniform sampler2D tColor;
+uniform vec2 uTexel;
+uniform float uBloomThreshold;
+uniform float uBloomKnee;
+
+float karisWeight( vec3 c ) {
+  float luma = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+  return 1.0 / ( 1.0 + max( luma, 0.0 ) );
+}
+
+vec3 extractBloom( vec3 rawCol ) {
+  vec3 col = min( max( rawCol, vec3( 0.0 ) ), vec3( 16.0 ) );
+  float br = max( col.r, max( col.g, col.b ) );
+  float knee = max( uBloomKnee, 1e-4 );
+  float rq = clamp( br - uBloomThreshold + knee, 0.0, 2.0 * knee );
+  rq = ( rq * rq ) / ( 4.0 * knee );
+  float weight = max( rq, br - uBloomThreshold ) / max( br, 1e-4 );
+  return col * max( weight, 0.0 );
+}
+
+void main() {
+  vec2 h = uTexel * 0.5;
+  vec3 c0 = extractBloom( texture2D( tColor, clamp( vUv + vec2( -h.x, -h.y ), vec2( 0.001 ), vec2( 0.999 ) ) ).rgb );
+  vec3 c1 = extractBloom( texture2D( tColor, clamp( vUv + vec2(  h.x, -h.y ), vec2( 0.001 ), vec2( 0.999 ) ) ).rgb );
+  vec3 c2 = extractBloom( texture2D( tColor, clamp( vUv + vec2( -h.x,  h.y ), vec2( 0.001 ), vec2( 0.999 ) ) ).rgb );
+  vec3 c3 = extractBloom( texture2D( tColor, clamp( vUv + vec2(  h.x,  h.y ), vec2( 0.001 ), vec2( 0.999 ) ) ).rgb );
+
+  float w0 = karisWeight( c0 );
+  float w1 = karisWeight( c1 );
+  float w2 = karisWeight( c2 );
+  float w3 = karisWeight( c3 );
+  vec3 avg = ( c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 ) / max( w0 + w1 + w2 + w3, 1e-4 );
+  gl_FragColor = vec4( avg, 1.0 );
+}
+`;
+
+export const BLOOM_DOWNSAMPLE_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+
+uniform sampler2D tColor;
+uniform vec2 uTexel;
+uniform float uLevel;
+
+float karisWeight( vec3 c ) {
+  float luma = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+  return 1.0 / ( 1.0 + max( luma, 0.0 ) );
+}
+
+vec3 sampleTap( vec2 offset ) {
+  return max( texture2D( tColor, clamp( vUv + offset * uTexel, vec2( 0.001 ), vec2( 0.999 ) ) ).rgb, vec3( 0.0 ) );
+}
+
+void main() {
+  if ( uLevel < 0.5 ) {
+    // Level 0: 13-tap Karis-weighted Jimenez downsample
+    vec3 a = sampleTap( vec2( -2.0,  2.0 ) );
+    vec3 b = sampleTap( vec2(  0.0,  2.0 ) );
+    vec3 c = sampleTap( vec2(  2.0,  2.0 ) );
+    vec3 d = sampleTap( vec2( -1.0,  1.0 ) );
+    vec3 e = sampleTap( vec2(  1.0,  1.0 ) );
+    vec3 f = sampleTap( vec2( -2.0,  0.0 ) );
+    vec3 g = sampleTap( vec2(  0.0,  0.0 ) );
+    vec3 h = sampleTap( vec2(  2.0,  0.0 ) );
+    vec3 i = sampleTap( vec2( -1.0, -1.0 ) );
+    vec3 j = sampleTap( vec2(  1.0, -1.0 ) );
+    vec3 k = sampleTap( vec2( -2.0, -2.0 ) );
+    vec3 l = sampleTap( vec2(  0.0, -2.0 ) );
+    vec3 m = sampleTap( vec2(  2.0, -2.0 ) );
+
+    vec3 g0 = ( d + e + i + j ) * 0.25;
+    vec3 g1 = ( a + b + f + g ) * 0.25;
+    vec3 g2 = ( b + c + g + h ) * 0.25;
+    vec3 g3 = ( f + g + k + l ) * 0.25;
+    vec3 g4 = ( g + h + l + m ) * 0.25;
+
+    float w0 = karisWeight( g0 ) * 0.5;
+    float w1 = karisWeight( g1 ) * 0.125;
+    float w2 = karisWeight( g2 ) * 0.125;
+    float w3 = karisWeight( g3 ) * 0.125;
+    float w4 = karisWeight( g4 ) * 0.125;
+
+    vec3 outCol = ( g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4 ) / max( w0 + w1 + w2 + w3 + w4, 1e-4 );
+    gl_FragColor = vec4( outCol, 1.0 );
+    return;
+  }
+
+  // Levels 1-5: fast 5-tap energy-preserving box/cross downsample
+  vec3 cCenter = sampleTap( vec2(  0.0,  0.0 ) );
+  vec3 cTL     = sampleTap( vec2( -1.0,  1.0 ) );
+  vec3 cTR     = sampleTap( vec2(  1.0,  1.0 ) );
+  vec3 cBL     = sampleTap( vec2( -1.0, -1.0 ) );
+  vec3 cBR     = sampleTap( vec2(  1.0, -1.0 ) );
+  vec3 fastCol = cCenter * 0.5 + ( cTL + cTR + cBL + cBR ) * 0.125;
+  gl_FragColor = vec4( fastCol, 1.0 );
+}
+`;
+
+export const BLOOM_UPSAMPLE_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+
+uniform sampler2D tPrevUp;
+uniform sampler2D tDown;
+uniform vec2 uTexel;
+uniform float uBloomRadius;
+
+vec3 sampleUp( vec2 offset ) {
+  return max( texture2D( tPrevUp, clamp( vUv + offset, vec2( 0.001 ), vec2( 0.999 ) ) ).rgb, vec3( 0.0 ) );
+}
+
+void main() {
+  vec2 d = uTexel * max( uBloomRadius, 0.1 );
+  vec3 up =
+      sampleUp( vec2( -d.x,  d.y ) ) * 1.0
+    + sampleUp( vec2(  0.0,  d.y ) ) * 2.0
+    + sampleUp( vec2(  d.x,  d.y ) ) * 1.0
+    + sampleUp( vec2( -d.x,  0.0 ) ) * 2.0
+    + sampleUp( vec2(  0.0,  0.0 ) ) * 4.0
+    + sampleUp( vec2(  d.x,  0.0 ) ) * 2.0
+    + sampleUp( vec2( -d.x, -d.y ) ) * 1.0
+    + sampleUp( vec2(  0.0, -d.y ) ) * 2.0
+    + sampleUp( vec2(  d.x, -d.y ) ) * 1.0;
+  up *= ( 1.0 / 16.0 );
+
+  vec3 down = max( texture2D( tDown, clamp( vUv, vec2( 0.001 ), vec2( 0.999 ) ) ).rgb, vec3( 0.0 ) );
+  gl_FragColor = vec4( mix( down, up, 0.65 ), 1.0 );
+}
+`;
+
 export const GRADE_FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 
 uniform sampler2D tColor;
+uniform sampler2D tBloom;
+uniform float uBloomStrength;
+uniform vec2 uWhipBlur;
 uniform float uExposure;
 uniform float uMidLift;
 uniform vec3 uSatZone;
@@ -289,7 +511,21 @@ vec3 linearToSRGBVec( vec3 c ) {
 }
 
 void main() {
-  vec3 lin = max( texture2D( tColor, vUv ).rgb, vec3( 0.0 ) ) * uExposure;
+  vec3 baseCol = max( texture2D( tColor, vUv ).rgb, vec3( 0.0 ) );
+  if ( length( uWhipBlur ) > 0.002 ) {
+    vec3 blurAccum = baseCol;
+    for ( int i = -4; i <= 4; i++ ) {
+      if ( i == 0 ) continue;
+      float offsetT = float( i ) / 4.0;
+      vec2 suv = clamp( vUv + uWhipBlur * offsetT, vec2( 0.001 ), vec2( 0.999 ) );
+      blurAccum += max( texture2D( tColor, suv ).rgb, vec3( 0.0 ) );
+    }
+    baseCol = blurAccum / 9.0;
+  }
+  vec3 lin = baseCol * uExposure;
+  if ( uBloomStrength > 0.005 ) {
+    lin += max( texture2D( tBloom, vUv ).rgb, vec3( 0.0 ) ) * uBloomStrength;
+  }
   vec3 mapped = clamp( neutralToneMapping( lin ), 0.0, 1.0 );
 
   float lumaLin = dot( mapped, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -325,6 +561,11 @@ export const POST_SHADERS = Object.freeze({
   FULLSCREEN_VERT,
   INK_FRAG,
   LENS_BLUR_FRAG,
+  CUTOUT_NORMAL_VERT,
+  CUTOUT_NORMAL_FRAG,
+  BLOOM_PREFILTER_FRAG,
+  BLOOM_DOWNSAMPLE_FRAG,
+  BLOOM_UPSAMPLE_FRAG,
   GRADE_FRAG,
 });
 
@@ -477,6 +718,18 @@ export function resolveGradeConfig(opts = {}) {
   }
 
   const vignetteColor = parseCssHexToSrgbTuple(opts.vignetteColor || baseGrade.vignetteColor);
+  const bloomDisabled = opts.enableBloom === false || Boolean(opts.draft);
+  const bloomStrength = bloomDisabled
+    ? 0
+    : Number.isFinite(Number(opts.bloomStrength))
+      ? Math.max(0, Number(opts.bloomStrength))
+      : Number(baseGrade.bloomStrength ?? 0.16);
+  const bloomThreshold = Number.isFinite(Number(opts.bloomThreshold))
+    ? Math.max(0.1, Number(opts.bloomThreshold))
+    : Number(baseGrade.bloomThreshold ?? 1.55);
+  const bloomRadius = Number.isFinite(Number(opts.bloomRadius))
+    ? Math.max(0.1, Math.min(2.0, Number(opts.bloomRadius)))
+    : Number(baseGrade.bloomRadius ?? 0.85);
 
   return {
     presetKey,
@@ -488,6 +741,9 @@ export function resolveGradeConfig(opts = {}) {
     tintHigh: preset.tintHigh,
     vignetteStrength,
     vignetteColor,
+    bloomStrength,
+    bloomThreshold,
+    bloomRadius,
   };
 }
 
@@ -509,6 +765,7 @@ function applyColorValue(THREE, target, val) {
 function makeFallbackPipeline(renderer) {
   return {
     active: false,
+    bloomActive: false,
     render(scene, camera) {
       if (renderer && scene && camera) {
         renderer.render(scene, camera);
@@ -519,11 +776,58 @@ function makeFallbackPipeline(renderer) {
   };
 }
 
+function isOnLayer(obj, layer) {
+  const layers = obj?.layers;
+  if (!layers) return layer === 0;
+  if (typeof layers.isEnabled === "function") return layers.isEnabled(layer);
+  if (typeof layers.mask === "number") return (layers.mask & (1 << layer)) !== 0;
+  return false;
+}
+
+function collectVisibleCutoutMeshes(root, out = []) {
+  if (!root || root.visible === false) return out;
+  if (root.isMesh && isOnLayer(root, CUTOUT_INK_LAYER)) {
+    out.push(root);
+  }
+  const children = root.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i++) {
+      collectVisibleCutoutMeshes(children[i], out);
+    }
+  }
+  return out;
+}
+
+function makeMat3Identity(THREE) {
+  if (typeof THREE.Matrix3 === "function") {
+    return new THREE.Matrix3();
+  }
+  return {
+    elements: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    identity() {
+      this.elements = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+      return this;
+    },
+    copy(m) {
+      if (Array.isArray(m?.elements)) this.elements = [...m.elements];
+      return this;
+    },
+  };
+}
+
 /**
- * Create the 5-pass `PostPipeline` (`InkPass`, `LensBlurPass`, `GradePass`).
+ * Create the multi-pass `PostPipeline` (`InkPass`, `LensBlurPass`, 6-level `Bloom`, `GradePass`).
  * Automatically checks WebGL2/depth/half-float FBO completeness and falls back cleanly.
  */
-export function createPostPipeline({ THREE, renderer, width = 1080, height = 1920 } = {}) {
+export function createPostPipeline(initOpts = {}) {
+  const {
+    THREE,
+    renderer,
+    width = 1080,
+    height = 1920,
+    enableBloom = true,
+    draft = false,
+  } = initOpts || {};
   if (
     !THREE ||
     !renderer ||
@@ -583,6 +887,9 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
   let worldRT = null;
   let inkRT = null;
   let dofRT = null;
+  let bloomDownRT = [];
+  let bloomUpRT = [];
+  let bloomActive = false;
 
   const verifyFbo = (rt) => {
     const prev = renderer.getRenderTarget();
@@ -663,9 +970,140 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
     return makeFallbackPipeline(renderer);
   }
 
+  // Selective 6-level mipmap HDR bloom pyramid (bloomDownRT[0..5] + bloomUpRT[0..4])
+  if (enableBloom !== false && !draft) {
+    const bloomTargets = [];
+    try {
+      let bloomOk = true;
+      for (let i = 0; i < 6; i++) {
+        const bw = Math.max(1, Math.floor(curWidth / (1 << (i + 1))));
+        const bh = Math.max(1, Math.floor(curHeight / (1 << (i + 1))));
+        const downRT = new THREE.WebGLRenderTarget(bw, bh, {
+          type: THREE.HalfFloatType,
+          format: THREE.RGBAFormat,
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          generateMipmaps: false,
+          depthBuffer: false,
+          stencilBuffer: false,
+        });
+        bloomTargets.push(downRT);
+        bloomDownRT.push(downRT);
+
+        if (i < 5) {
+          const upRT = new THREE.WebGLRenderTarget(bw, bh, {
+            type: THREE.HalfFloatType,
+            format: THREE.RGBAFormat,
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            generateMipmaps: false,
+            depthBuffer: false,
+            stencilBuffer: false,
+          });
+          bloomTargets.push(upRT);
+          bloomUpRT.push(upRT);
+        }
+      }
+
+      for (const rt of bloomTargets) {
+        if (!verifyFbo(rt)) {
+          bloomOk = false;
+          break;
+        }
+      }
+
+      if (bloomOk) {
+        bloomActive = true;
+      } else {
+        for (const t of bloomTargets) t.dispose?.();
+        bloomDownRT = [];
+        bloomUpRT = [];
+        bloomActive = false;
+      }
+    } catch {
+      for (const t of bloomTargets) t.dispose?.();
+      bloomDownRT = [];
+      bloomUpRT = [];
+      bloomActive = false;
+    }
+  }
+
   const normalOverrideMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   const normalClearColor = new THREE.Color(0x8080ff);
   const savedClearColor = new THREE.Color();
+
+  let whiteTex1x1 = null;
+  if (typeof THREE.DataTexture === "function") {
+    whiteTex1x1 = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    whiteTex1x1.needsUpdate = true;
+  }
+
+  const cutoutMatCache = new WeakMap();
+  const cutoutMatList = [];
+  const getCutoutNormalMat = (origMat) => {
+    let mat = cutoutMatCache.get(origMat);
+    if (!mat) {
+      mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uMap: { value: whiteTex1x1 },
+          uAlphaMap: { value: whiteTex1x1 },
+          uHasMap: { value: 0.0 },
+          uHasAlphaMap: { value: 0.0 },
+          uAlphaTest: { value: 0.5 },
+          uUvTransform: { value: makeMat3Identity(THREE) },
+          uAlphaUvTransform: { value: makeMat3Identity(THREE) },
+        },
+        vertexShader: CUTOUT_NORMAL_VERT,
+        fragmentShader: CUTOUT_NORMAL_FRAG,
+        side: origMat?.side ?? THREE.DoubleSide,
+        depthTest: true,
+        depthWrite: true,
+        toneMapped: false,
+      });
+      cutoutMatCache.set(origMat, mat);
+      cutoutMatList.push(mat);
+    }
+
+    const mapTex = origMat?.map || null;
+    const alphaTex = origMat?.alphaMap || null;
+    mat.uniforms.uHasMap.value = mapTex ? 1.0 : 0.0;
+    mat.uniforms.uMap.value = mapTex || whiteTex1x1;
+    mat.uniforms.uHasAlphaMap.value = alphaTex ? 1.0 : 0.0;
+    mat.uniforms.uAlphaMap.value = alphaTex || whiteTex1x1;
+    mat.uniforms.uAlphaTest.value = Math.max(0, Number(origMat?.alphaTest) || 0);
+
+    if (mapTex) {
+      if (mapTex.matrixAutoUpdate && typeof mapTex.updateMatrix === "function") {
+        mapTex.updateMatrix();
+      }
+      if (mapTex.matrix) {
+        mat.uniforms.uUvTransform.value.copy(mapTex.matrix);
+      } else {
+        mat.uniforms.uUvTransform.value.identity();
+      }
+    } else {
+      mat.uniforms.uUvTransform.value.identity();
+    }
+
+    if (alphaTex) {
+      if (alphaTex.matrixAutoUpdate && typeof alphaTex.updateMatrix === "function") {
+        alphaTex.updateMatrix();
+      }
+      if (alphaTex.matrix) {
+        mat.uniforms.uAlphaUvTransform.value.copy(alphaTex.matrix);
+      } else {
+        mat.uniforms.uAlphaUvTransform.value.identity();
+      }
+    } else {
+      mat.uniforms.uAlphaUvTransform.value.identity();
+    }
+
+    const desiredSide = origMat?.side ?? THREE.DoubleSide;
+    if (desiredSide !== undefined && mat.side !== desiredSide) {
+      mat.side = desiredSide;
+    }
+    return mat;
+  };
 
   const inkUniforms = {
     tMainColor: { value: mainRT.texture },
@@ -710,8 +1148,55 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
     toneMapped: false,
   });
 
+  const bloomPrefilterUniforms = {
+    tColor: { value: inkRT.texture },
+    uTexel: { value: new THREE.Vector2(1 / curWidth, 1 / curHeight) },
+    uBloomThreshold: { value: 1.55 },
+    uBloomKnee: { value: 0.25 },
+  };
+  const bloomPrefilterMat = new THREE.ShaderMaterial({
+    uniforms: bloomPrefilterUniforms,
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: BLOOM_PREFILTER_FRAG,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+
+  const bloomDownsampleUniforms = {
+    tColor: { value: inkRT.texture },
+    uTexel: { value: new THREE.Vector2(1 / curWidth, 1 / curHeight) },
+    uLevel: { value: 0.0 },
+  };
+  const bloomDownsampleMat = new THREE.ShaderMaterial({
+    uniforms: bloomDownsampleUniforms,
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: BLOOM_DOWNSAMPLE_FRAG,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+
+  const bloomUpsampleUniforms = {
+    tPrevUp: { value: inkRT.texture },
+    tDown: { value: inkRT.texture },
+    uTexel: { value: new THREE.Vector2(1 / curWidth, 1 / curHeight) },
+    uBloomRadius: { value: 0.85 },
+  };
+  const bloomUpsampleMat = new THREE.ShaderMaterial({
+    uniforms: bloomUpsampleUniforms,
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: BLOOM_UPSAMPLE_FRAG,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+
   const gradeUniforms = {
     tColor: { value: inkRT.texture },
+    tBloom: { value: inkRT.texture },
+    uBloomStrength: { value: 0.0 },
+    uWhipBlur: { value: new THREE.Vector2(0, 0) },
     uExposure: { value: 1.0 },
     uMidLift: { value: 0.025 },
     uSatZone: { value: new THREE.Vector3(0.98, 1.04, 1.0) },
@@ -754,6 +1239,17 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
     inkRT.setSize(curWidth, curHeight);
     dofRT.setSize(curWidth, curHeight);
 
+    if (bloomActive && bloomDownRT.length === 6 && bloomUpRT.length === 5) {
+      for (let i = 0; i < 6; i++) {
+        const bw = Math.max(1, Math.floor(curWidth / (1 << (i + 1))));
+        const bh = Math.max(1, Math.floor(curHeight / (1 << (i + 1))));
+        bloomDownRT[i].setSize(bw, bh);
+        if (i < 5) {
+          bloomUpRT[i].setSize(bw, bh);
+        }
+      }
+    }
+
     inkUniforms.uResolution.value.set(curWidth, curHeight);
     inkUniforms.uTexel.value.set(1 / curWidth, 1 / curHeight);
     dofUniforms.uResolution.value.set(curWidth, curHeight);
@@ -779,15 +1275,16 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
     const prevClearAlpha = typeof renderer.getClearAlpha === "function" ? renderer.getClearAlpha() : 1;
 
     try {
-      // Pass 1: Full scene HDR (layer 0 + NOINK_LAYER = 1) -> mainRT
+      // Pass 1: Full scene HDR (layer 0 + NOINK_LAYER = 1 + CUTOUT_INK_LAYER = 2) -> mainRT
       camera.layers.enable(0);
       camera.layers.enable(NOINK_LAYER);
+      camera.layers.enable(CUTOUT_INK_LAYER);
       renderer.autoClear = true;
       renderer.setRenderTarget(mainRT);
       renderer.clear(true, true, false);
       renderer.render(scene, camera);
 
-      // Pass 2: Layer-0 only World Normal + Depth -> worldRT
+      // Pass 2a: Layer-0 only World Normal + Depth -> worldRT
       camera.layers.set(0);
       scene.overrideMaterial = normalOverrideMat;
       scene.background = null;
@@ -797,12 +1294,45 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
       renderer.clear(true, true, false);
       renderer.render(scene, camera);
 
+      // Pass 2b: CUTOUT_INK_LAYER (2) alpha-cutout normals + depth -> worldRT
+      const cutoutMeshes = Array.isArray(opts.cutoutMeshes)
+        ? opts.cutoutMeshes
+        : opts.hasCutoutInk === false
+          ? []
+          : collectVisibleCutoutMeshes(scene);
+      if (cutoutMeshes.length > 0) {
+        const savedMeshMats = [];
+        try {
+          for (let i = 0; i < cutoutMeshes.length; i++) {
+            const mesh = cutoutMeshes[i];
+            if (!mesh || !mesh.material) continue;
+            savedMeshMats.push([mesh, mesh.material]);
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map((m) => getCutoutNormalMat(m));
+            } else {
+              mesh.material = getCutoutNormalMat(mesh.material);
+            }
+          }
+          if (savedMeshMats.length > 0) {
+            scene.overrideMaterial = null;
+            camera.layers.set(CUTOUT_INK_LAYER);
+            renderer.autoClear = false;
+            renderer.render(scene, camera);
+          }
+        } finally {
+          for (let i = 0; i < savedMeshMats.length; i++) {
+            savedMeshMats[i][0].material = savedMeshMats[i][1];
+          }
+        }
+      }
+
       // Restore scene/camera/shadow state before screen-space passes
       scene.overrideMaterial = prevOverride;
       scene.background = prevBackground;
       if (renderer.shadowMap) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
       camera.layers.mask = prevCameraMask;
       renderer.setClearColor(savedClearColor, prevClearAlpha);
+      renderer.autoClear = true;
 
       // Pass 3: Screen-space InkPass -> inkRT
       const nearZ = Number(camera.near) || 0.1;
@@ -860,7 +1390,6 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
         gradeInputTex = dofRT.texture;
       }
 
-      // Pass 5: NeutralToneMapping + GLSL GradePass -> screen (prevTarget)
       const gradeCfg = resolveGradeConfig({
         mood: opts.mood,
         lighting: opts.lighting,
@@ -868,10 +1397,89 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
         exposure: opts.exposure ?? renderer.toneMappingExposure ?? 1.0,
         vignetteStrength: opts.vignetteStrength,
         vignetteColor: opts.vignetteColor,
+        bloomStrength: opts.bloomStrength,
+        bloomThreshold: opts.bloomThreshold,
+        bloomRadius: opts.bloomRadius,
+        enableBloom: opts.enableBloom,
+        draft: opts.draft,
         t: opts.t,
       });
 
+      // Pass 5: Selective 6-level mipmap HDR Bloom (bypassed when disabled/draft/strength <= 0.005)
+      let bloomTex = inkRT.texture;
+      let activeBloomStrength = 0.0;
+      const runBloom =
+        bloomActive &&
+        bloomDownRT.length === 6 &&
+        bloomUpRT.length === 5 &&
+        opts.enableBloom !== false &&
+        !opts.draft &&
+        gradeCfg.bloomStrength > 0.005;
+
+      if (runBloom) {
+        // 5a: Soft-knee HDR prefilter -> bloomDownRT[0]
+        bloomPrefilterUniforms.tColor.value = gradeInputTex;
+        bloomPrefilterUniforms.uTexel.value.set(1 / curWidth, 1 / curHeight);
+        bloomPrefilterUniforms.uBloomThreshold.value = gradeCfg.bloomThreshold;
+        bloomPrefilterUniforms.uBloomKnee.value = Number.isFinite(Number(opts.bloomKnee))
+          ? Math.max(0.01, Number(opts.bloomKnee))
+          : 0.25;
+
+        fsMesh.material = bloomPrefilterMat;
+        renderer.setRenderTarget(bloomDownRT[0]);
+        renderer.clear(true, false, false);
+        renderer.render(fsScene, fsCamera);
+
+        // 5b: Downsample pyramid bloomDownRT[0] -> bloomDownRT[5]
+        fsMesh.material = bloomDownsampleMat;
+        for (let i = 0; i < 5; i++) {
+          const srcRT = bloomDownRT[i];
+          const dstRT = bloomDownRT[i + 1];
+          bloomDownsampleUniforms.tColor.value = srcRT.texture;
+          bloomDownsampleUniforms.uTexel.value.set(1 / Math.max(1, srcRT.width), 1 / Math.max(1, srcRT.height));
+          bloomDownsampleUniforms.uLevel.value = i;
+          renderer.setRenderTarget(dstRT);
+          renderer.clear(true, false, false);
+          renderer.render(fsScene, fsCamera);
+        }
+
+        // 5c: 9-tap tent upsample pyramid bloomDownRT[5] + bloomDownRT[k] -> bloomUpRT[k]
+        fsMesh.material = bloomUpsampleMat;
+        bloomUpsampleUniforms.uBloomRadius.value = gradeCfg.bloomRadius;
+        for (let k = 4; k >= 0; k--) {
+          const prevRT = k === 4 ? bloomDownRT[5] : bloomUpRT[k + 1];
+          const downRT = bloomDownRT[k];
+          const dstRT = bloomUpRT[k];
+          bloomUpsampleUniforms.tPrevUp.value = prevRT.texture;
+          bloomUpsampleUniforms.tDown.value = downRT.texture;
+          bloomUpsampleUniforms.uTexel.value.set(1 / Math.max(1, prevRT.width), 1 / Math.max(1, prevRT.height));
+          renderer.setRenderTarget(dstRT);
+          renderer.clear(true, false, false);
+          renderer.render(fsScene, fsCamera);
+        }
+
+        bloomTex = bloomUpRT[0].texture;
+        activeBloomStrength = gradeCfg.bloomStrength;
+      }
+
+      // Pass 6: Whip-pan 9-tap blur + HDR bloom add + NeutralToneMapping + GLSL GradePass -> screen (prevTarget)
+      const wb = opts.whipBlurVec;
+      if (Array.isArray(wb) && wb.length >= 2) {
+        const vx = Number(wb[0]) || 0;
+        const vy = Number(wb[1]) || 0;
+        gradeUniforms.uWhipBlur.value.set(
+          Number.isFinite(vx) ? vx : 0,
+          Number.isFinite(vy) ? vy : 0
+        );
+      } else if (wb && typeof wb === "object" && "x" in wb && "y" in wb) {
+        gradeUniforms.uWhipBlur.value.set(Number(wb.x) || 0, Number(wb.y) || 0);
+      } else {
+        gradeUniforms.uWhipBlur.value.set(0, 0);
+      }
+
       gradeUniforms.tColor.value = gradeInputTex;
+      gradeUniforms.tBloom.value = bloomTex;
+      gradeUniforms.uBloomStrength.value = activeBloomStrength;
       gradeUniforms.uExposure.value = gradeCfg.exposure;
       gradeUniforms.uMidLift.value = gradeCfg.midLift;
       gradeUniforms.uSatZone.value.set(...gradeCfg.satZone);
@@ -893,6 +1501,7 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
       camera.layers.mask = prevCameraMask;
       camera.layers.enable(0);
       camera.layers.enable(NOINK_LAYER);
+      camera.layers.enable(CUTOUT_INK_LAYER);
       renderer.setClearColor(savedClearColor, prevClearAlpha);
       renderer.setRenderTarget(prevTarget);
       renderer.autoClear = prevAutoClear;
@@ -909,20 +1518,32 @@ export function createPostPipeline({ THREE, renderer, width = 1080, height = 192
     if (disposed) return;
     disposed = true;
     active = false;
-    for (const rt of [mainRT, worldRT, inkRT, dofRT]) {
+    bloomActive = false;
+    for (const rt of [mainRT, worldRT, inkRT, dofRT, ...bloomDownRT, ...bloomUpRT]) {
       rt?.depthTexture?.dispose?.();
       rt?.dispose?.();
     }
+    bloomDownRT = [];
+    bloomUpRT = [];
     fsGeo?.dispose?.();
     normalOverrideMat?.dispose?.();
     inkMat?.dispose?.();
     dofMat?.dispose?.();
+    bloomPrefilterMat?.dispose?.();
+    bloomDownsampleMat?.dispose?.();
+    bloomUpsampleMat?.dispose?.();
     gradeMat?.dispose?.();
+    for (const cm of cutoutMatList) cm?.dispose?.();
+    cutoutMatList.length = 0;
+    whiteTex1x1?.dispose?.();
   }
 
   return {
     get active() {
       return active && !disposed;
+    },
+    get bloomActive() {
+      return active && !disposed && bloomActive;
     },
     render,
     resize,

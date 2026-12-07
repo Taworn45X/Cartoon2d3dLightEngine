@@ -154,227 +154,574 @@ export function isInCameraOrPlayCorridor(x, z, halfW = 0, halfD = 0) {
   return inPlayZone || inCameraCorridor;
 }
 
+const archTexCache = new Map();
+const archGrainCache = new Map();
+const trackedStageMatCaches = new Set();
+const trackedWorldMaterials = new Set();
+
+const textureQuality = {
+  maxAnisotropy: 16,
+  draft: false,
+};
+
+const DARK_WORLD_MOODS = new Set(["horror", "dread", "hollow"]);
+const DARK_WORLD_LIGHTINGS = new Set([
+  "moonlight",
+  "cold_corridor",
+  "neon-rim",
+  "noir_rim",
+  "flicker",
+  "dim-backlit",
+  "candle",
+  "warm_desk",
+]);
+const BRIGHT_OR_DRAMATIC_LIGHTINGS = new Set(["day", "overcast", "sunset"]);
+
+function isDarkWorldPreset(opts = {}) {
+  if (opts?.isDarkPreset !== undefined) return Boolean(opts.isDarkPreset);
+  if (opts?.isDark !== undefined) return Boolean(opts.isDark);
+  if (opts?.darkPreset !== undefined) return Boolean(opts.darkPreset);
+  const lighting = typeof opts?.lighting === "string" ? opts.lighting.toLowerCase() : "";
+  const mood = typeof opts?.mood === "string" ? opts.mood.toLowerCase() : "";
+  const stageKey = typeof opts?.stageKey === "string" ? opts.stageKey.toLowerCase() : "";
+  if (DARK_WORLD_LIGHTINGS.has(lighting)) return true;
+  if (DARK_WORLD_MOODS.has(mood) && !BRIGHT_OR_DRAMATIC_LIGHTINGS.has(lighting)) return true;
+  if (/night|haunted|alley|dark/.test(stageKey) && lighting !== "day" && lighting !== "overcast") return true;
+  return false;
+}
+
+/**
+ * Configure shared texture quality options (`maxAnisotropy`, `draft`) for `world2d3d`.
+ * Merges partial updates safely and returns normalized `{ maxAnisotropy, draft }`.
+ */
+export function configureTextureQuality(opts = {}) {
+  if (opts && typeof opts === "object") {
+    if (opts.maxAnisotropy !== undefined && opts.maxAnisotropy !== null && opts.maxAnisotropy !== "") {
+      const aniso = Number(opts.maxAnisotropy);
+      if (Number.isFinite(aniso)) {
+        textureQuality.maxAnisotropy = Math.max(1, Math.min(16, aniso));
+      }
+    }
+    if (opts.draft !== undefined) {
+      textureQuality.draft = Boolean(opts.draft);
+    }
+  }
+  return {
+    maxAnisotropy: textureQuality.maxAnisotropy,
+    draft: textureQuality.draft,
+  };
+}
+
+function releaseCanvasBacking(cv) {
+  if (!cv || typeof cv !== "object") return;
+  try {
+    if (typeof cv.width === "number") cv.width = 0;
+    if (typeof cv.height === "number") cv.height = 0;
+  } catch {
+    // Ignore read-only mock image descriptors
+  }
+}
+
+/**
+ * Dispose cached materials, procedural architectural textures, grain tiles,
+ * and water rig references created by `world2d3d.js`.
+ */
+export function disposeWorldCaches() {
+  for (const tex of archTexCache.values()) {
+    tex?.dispose?.();
+    releaseCanvasBacking(tex?.image);
+  }
+  archTexCache.clear();
+
+  for (const tile of archGrainCache.values()) {
+    releaseCanvasBacking(tile);
+  }
+  archGrainCache.clear();
+
+  for (const cache of trackedStageMatCaches) {
+    if (cache && typeof cache.values === "function") {
+      for (const entry of cache.values()) {
+        entry?.dispose?.();
+        releaseCanvasBacking(entry?.image);
+      }
+      cache.clear?.();
+    }
+  }
+  trackedStageMatCaches.clear();
+
+  for (const mat of trackedWorldMaterials) {
+    mat?.dispose?.();
+  }
+  trackedWorldMaterials.clear();
+
+  cachedWaterRigScene = null;
+  cachedWaterRig = null;
+}
+
+function getArchGrainTile(kind, seed) {
+  const key = `${kind}|${seed}`;
+  if (archGrainCache.has(key)) return archGrainCache.get(key);
+  if (typeof document === "undefined") return null;
+  const ts = 256;
+  const tile = document.createElement("canvas");
+  tile.width = ts;
+  tile.height = ts;
+  const tg = tile.getContext("2d");
+  if (!tg) return null;
+  const rng = makePrng(seed);
+  if (typeof tg.createImageData === "function" && typeof tg.putImageData === "function") {
+    const img = tg.createImageData(ts, ts);
+    const d = img.data;
+    const isDark = kind === "asphalt_isaan";
+    for (let i = 0; i < d.length; i += 4) {
+      if (rng() < 0.45) {
+        const bright = rng() > 0.5;
+        d[i] = bright ? 255 : 26;
+        d[i + 1] = bright ? 250 : 20;
+        d[i + 2] = bright ? 240 : 26;
+        d[i + 3] = bright
+          ? Math.floor((isDark ? 18 : 14) + rng() * 14)
+          : Math.floor((isDark ? 34 : 24) + rng() * 18);
+      }
+    }
+    tg.putImageData(img, 0, 0);
+  } else {
+    for (let i = 0; i < 600; i++) {
+      tg.fillStyle = i % 2 === 0 ? "rgba(255,250,240,0.08)" : "rgba(26,20,26,0.12)";
+      tg.fillRect(rng() * ts, rng() * ts, 2, 2);
+    }
+  }
+  archGrainCache.set(key, tile);
+  return tile;
+}
+
+function stampArchGrain(g, w, h, kind, seed, alpha = 1) {
+  const tile = getArchGrainTile(kind, seed);
+  if (!tile) return;
+  g.save();
+  g.globalAlpha = alpha;
+  if (typeof g.createPattern === "function") {
+    const pat = g.createPattern(tile, "repeat");
+    if (pat) {
+      g.fillStyle = pat;
+      g.fillRect(0, 0, w, h);
+      g.restore();
+      return;
+    }
+  }
+  for (let y = 0; y < h; y += 256) {
+    for (let x = 0; x < w; x += 256) {
+      g.drawImage(tile, x, y);
+    }
+  }
+  g.restore();
+}
+
+function drawArchDualSeam(g, pts, lineWidth, darkAlpha = 0.34, lightAlpha = 0.14, bevelOffset = 1.5) {
+  if (!pts.length) return;
+  g.save();
+  g.lineCap = "round";
+  g.lineJoin = "round";
+
+  g.strokeStyle = `rgba(255,250,240,${lightAlpha})`;
+  g.lineWidth = Math.max(1, lineWidth * 0.65);
+  g.beginPath();
+  g.moveTo(pts[0][0] - bevelOffset, pts[0][1] - bevelOffset);
+  for (let i = 1; i < pts.length; i++) {
+    g.lineTo(pts[i][0] - bevelOffset, pts[i][1] - bevelOffset);
+  }
+  g.stroke();
+
+  g.strokeStyle = `rgba(26,20,26,${darkAlpha})`;
+  g.lineWidth = lineWidth;
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    g.lineTo(pts[i][0], pts[i][1]);
+  }
+  g.stroke();
+  g.restore();
+}
+
 function makeMat(THREE, cache, color, opts = {}) {
-  const key = `${color}|${opts.roughness ?? 0.85}|${opts.metalness ?? 0.04}|${opts.emissive ?? ""}|${opts.opacity ?? 1}|${opts.texKind ?? ""}|${opts.texText ?? ""}`;
-  if (!cache.has(key)) {
+  const emissiveIntensity = opts.emissive ? (opts.emissiveIntensity ?? 0.5) : "";
+  const texTierKey = opts.texKind ? `${textureQuality.draft ? "d" : "h"}:${Math.min(16, textureQuality.maxAnisotropy)}` : "";
+  const key = `${color}|${opts.roughness ?? 0.85}|${opts.metalness ?? 0.04}|${opts.emissive ?? ""}|${emissiveIntensity}|${opts.opacity ?? 1}|${opts.side ?? ""}|${opts.texKind ?? ""}|${opts.texText ?? ""}|${texTierKey}`;
+  if (!cache?.has?.(key)) {
     const map = opts.texKind ? getArchTexture(THREE, cache, opts.texKind, color, opts.texText) : null;
-    cache.set(
-      key,
-      new THREE.MeshStandardMaterial({
-        color: map && (opts.texKind === "shop_sign" || opts.texKind === "road_sign" || opts.texKind === "striped_awning" || opts.texKind === "brick" || opts.texKind === "asphalt_isaan" || opts.texKind === "laterite_shoulder" || opts.texKind === "thatch_roof" || opts.texKind === "woven_bamboo" || opts.texKind === "red_dirt_road") ? 0xffffff : color,
-        ...(map ? { map } : {}),
-        roughness: opts.roughness ?? 0.85,
-        metalness: opts.metalness ?? 0.04,
-        ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}),
-        ...(opts.opacity !== undefined && opts.opacity < 1 ? { transparent: true, opacity: opts.opacity } : {}),
-      })
-    );
+    const mat = new THREE.MeshStandardMaterial({
+      color: map && (opts.texKind === "shop_sign" || opts.texKind === "road_sign" || opts.texKind === "striped_awning" || opts.texKind === "brick" || opts.texKind === "asphalt_isaan" || opts.texKind === "laterite_shoulder" || opts.texKind === "thatch_roof" || opts.texKind === "woven_bamboo" || opts.texKind === "red_dirt_road") ? 0xffffff : color,
+      ...(map ? { map } : {}),
+      roughness: opts.roughness ?? 0.85,
+      metalness: opts.metalness ?? 0.04,
+      ...(opts.side !== undefined ? { side: opts.side } : {}),
+      ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}),
+      ...(opts.opacity !== undefined && opts.opacity < 1 ? { transparent: true, opacity: opts.opacity } : {}),
+    });
+    cache?.set?.(key, mat);
+    return mat;
   }
   return cache.get(key);
 }
 
-function getArchTexture(THREE, cache, kind, colorHex, text = "") {
-  if (typeof document === "undefined" || !THREE.CanvasTexture) return null;
-  const tKey = `tex:${kind}|${colorHex}|${text}`;
-  if (cache.has(tKey)) return cache.get(tKey);
+export function getArchTexture(THREE, cache, kind, colorHex, text = "") {
+  if (typeof document === "undefined" || !THREE?.CanvasTexture) return null;
+  const size = textureQuality.draft ? 512 : 1024;
+  const isShopSign = kind === "shop_sign";
+  const isRoadSign = kind === "road_sign";
+  const isSign = isShopSign || isRoadSign;
+  const w = isSign ? 1024 : size;
+  const h = isShopSign ? 256 : isRoadSign ? 512 : size;
+  const aniso = Math.min(16, textureQuality.maxAnisotropy);
+  const tKey = `tex:${kind}|${colorHex}|${text}|${w}x${h}|${aniso}`;
+  if (cache?.has?.(tKey)) return cache.get(tKey);
+  if (archTexCache.has(tKey)) {
+    const cached = archTexCache.get(tKey);
+    cache?.set?.(tKey, cached);
+    return cached;
+  }
 
   const cv = document.createElement("canvas");
-  const isSign = kind === "shop_sign" || kind === "road_sign";
-  cv.width = isSign ? 512 : 256;
-  cv.height = kind === "road_sign" ? 256 : isSign ? 128 : 256;
+  cv.width = w;
+  cv.height = h;
   const g = cv.getContext("2d");
+  if (!g) return null;
+  const k = w / 256;
   const hexStr = `#${Number(colorHex).toString(16).padStart(6, "0")}`;
 
   if (kind === "wood_planks") {
     g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, 256, 256);
+    g.fillRect(0, 0, w, h);
     const rows = 10;
-    const rh = 256 / rows;
+    const rh = h / rows;
     for (let i = 0; i < rows; i++) {
+      const y0 = i * rh;
       const shade = 225 + ((i * 17) % 28);
       g.fillStyle = `rgb(${shade},${Math.round(shade * 0.96)},${Math.round(shade * 0.92)})`;
-      g.fillRect(0, i * rh, 256, rh);
-      g.fillStyle = "rgba(35,18,8,0.38)";
-      g.fillRect(0, i * rh, 256, 2.5);
-      // Subtle wood grain streaks
-      g.fillStyle = "rgba(60,30,12,0.12)";
-      g.fillRect(0, i * rh + rh * 0.4, 256, 2);
-      g.fillRect(0, i * rh + rh * 0.72, 256, 1.5);
+      g.fillRect(0, y0, w, rh);
+
+      // Sunlit upper plank bevel + recessed horizontal seam
+      g.fillStyle = "rgba(255,250,240,0.14)";
+      g.fillRect(0, y0 + 2.5 * (k * 0.45), w, Math.max(1, 1.4 * (k * 0.45)));
+      g.fillStyle = "rgba(26,20,26,0.36)";
+      g.fillRect(0, y0, w, Math.max(2, 2.2 * (k * 0.45)));
+
+      // Multi-band wood grain fibers
+      g.fillStyle = "rgba(60,30,12,0.11)";
+      g.fillRect(0, y0 + rh * 0.34, w, Math.max(1.5, 1.8 * (k * 0.45)));
+      g.fillRect(0, y0 + rh * 0.68, w, Math.max(1, 1.3 * (k * 0.45)));
+
+      // Staggered vertical plank butt-joints + nail pins
+      const joints = [((i * 0.37 + 0.21) % 0.8 + 0.1) * w, ((i * 0.37 + 0.71) % 0.8 + 0.1) * w];
+      for (const jx of joints) {
+        g.fillStyle = "rgba(255,250,240,0.14)";
+        g.fillRect(jx + 2 * (k * 0.45), y0, Math.max(1, 1.3 * (k * 0.45)), rh);
+        g.fillStyle = "rgba(26,20,26,0.34)";
+        g.fillRect(jx, y0, Math.max(1.8, 2.0 * (k * 0.45)), rh);
+        for (const side of [-1, 1]) {
+          for (const ny of [y0 + rh * 0.25, y0 + rh * 0.75]) {
+            const nx = jx + side * 6 * (k * 0.5);
+            const pr = Math.max(1.5, 1.4 * (k * 0.5));
+            g.fillStyle = "rgba(26,20,26,0.36)";
+            g.beginPath(); g.arc(nx, ny, pr, 0, Math.PI * 2); g.fill();
+            g.fillStyle = "rgba(255,250,240,0.14)";
+            g.beginPath(); g.arc(nx - pr * 0.25, ny - pr * 0.25, Math.max(0.7, pr * 0.4), 0, Math.PI * 2); g.fill();
+          }
+        }
+      }
     }
+    stampArchGrain(g, w, h, "wood_planks", 201, 0.35);
   } else if (kind === "corrugated_roof") {
     g.fillStyle = "#e8edf2";
-    g.fillRect(0, 0, 256, 256);
-    for (let x = 0; x < 256; x += 12) {
-      g.fillStyle = "rgba(255,255,255,0.34)";
-      g.fillRect(x, 0, 5, 256);
-      g.fillStyle = "rgba(18,24,36,0.28)";
-      g.fillRect(x + 6, 0, 5, 256);
+    g.fillRect(0, 0, w, h);
+    const ribs = 24;
+    const ribW = w / ribs;
+    for (let r = 0; r < ribs; r++) {
+      const x = r * ribW;
+      g.fillStyle = "rgba(255,250,240,0.28)";
+      g.fillRect(x + ribW * 0.08, 0, ribW * 0.38, h);
+      g.fillStyle = "rgba(255,250,240,0.14)";
+      g.fillRect(x + ribW * 0.06, 0, Math.max(1, 1.4 * (k * 0.45)), h);
+      g.fillStyle = "rgba(26,20,26,0.24)";
+      g.fillRect(x + ribW * 0.52, 0, ribW * 0.4, h);
+      // Rib trough sub-ink
+      g.fillStyle = "rgba(26,20,26,0.34)";
+      g.fillRect(x + ribW * 0.72, 0, Math.max(1.5, 1.6 * (k * 0.45)), h);
     }
-    // Horizontal sheet overlap seams
-    g.fillStyle = "rgba(20,24,34,0.22)";
-    g.fillRect(0, 84, 256, 3);
-    g.fillRect(0, 170, 256, 3);
+    // Horizontal sheet overlap seams + lap rivets
+    for (const ly of [h * 0.33, h * 0.67]) {
+      g.fillStyle = "rgba(255,250,240,0.14)";
+      g.fillRect(0, ly - Math.max(1, 1.2 * (k * 0.45)), w, Math.max(1, 1.2 * (k * 0.45)));
+      g.fillStyle = "rgba(26,20,26,0.34)";
+      g.fillRect(0, ly, w, Math.max(2, 2.2 * (k * 0.5)));
+      for (let r = 0; r < ribs; r++) {
+        const rx = r * ribW + ribW * 0.27;
+        const ry = ly - 4 * (k * 0.5);
+        const rr = Math.max(1.6, 1.5 * (k * 0.5));
+        g.fillStyle = "rgba(26,20,26,0.36)";
+        g.beginPath(); g.arc(rx, ry, rr, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "rgba(255,250,240,0.18)";
+        g.beginPath(); g.arc(rx - rr * 0.25, ry - rr * 0.25, Math.max(0.7, rr * 0.4), 0, Math.PI * 2); g.fill();
+      }
+    }
   } else if (kind === "plaster") {
     g.fillStyle = "#f4f2ee";
-    g.fillRect(0, 0, 256, 256);
+    g.fillRect(0, 0, w, h);
+    stampArchGrain(g, w, h, "plaster", 307, 0.45);
     // Subtle weathering & stucco mottling
     for (let i = 0; i < 65; i++) {
-      const x = (i * 73) % 256;
-      const y = (i * 139) % 256;
+      const x = ((i * 73) % 256) * k;
+      const y = ((i * 139) % 256) * k;
       g.fillStyle = i % 2 === 0 ? "rgba(120,110,95,0.08)" : "rgba(255,255,255,0.1)";
       g.beginPath();
-      g.arc(x, y, 14 + (i % 18), 0, Math.PI * 2);
+      g.arc(x, y, (14 + (i % 18)) * k, 0, Math.PI * 2);
       g.fill();
     }
     // Subtle rain streak near top edge
-    const grad = g.createLinearGradient(0, 0, 0, 48);
+    const grad = g.createLinearGradient(0, 0, 0, 48 * k);
     grad.addColorStop(0, "rgba(70,65,60,0.18)");
     grad.addColorStop(1, "rgba(70,65,60,0)");
     g.fillStyle = grad;
-    g.fillRect(0, 0, 256, 48);
+    g.fillRect(0, 0, w, 48 * k);
+
+    // Architectural expansion control joints (horizontal + vertical panel seams)
+    drawArchDualSeam(g, [[0, h * 0.5], [w, h * 0.5]], Math.max(1.8, 1.8 * (k * 0.45)), 0.28, 0.14, 1.5);
+    drawArchDualSeam(g, [[w * 0.5, 0], [w * 0.5, h]], Math.max(1.8, 1.8 * (k * 0.45)), 0.26, 0.14, 1.5);
+    drawArchDualSeam(
+      g,
+      [[w * 0.18, h * 0.18], [w * 0.24, h * 0.27], [w * 0.21, h * 0.38]],
+      Math.max(1.2, 1.1 * (k * 0.45)),
+      0.24,
+      0.12,
+      1.2
+    );
   } else if (kind === "shutter") {
     g.fillStyle = "#cbd5e1";
-    g.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 256; y += 10) {
-      g.fillStyle = "rgba(30,41,59,0.32)";
-      g.fillRect(0, y, 256, 3);
-      g.fillStyle = "rgba(255,255,255,0.22)";
-      g.fillRect(0, y + 3, 256, 2);
+    g.fillRect(0, 0, w, h);
+    const slats = 24;
+    const slatH = h / slats;
+    for (let s = 0; s < slats; s++) {
+      const y = s * slatH;
+      // Rolling slat groove sub-ink + sunlit slat lip bevel
+      g.fillStyle = "rgba(26,20,26,0.36)";
+      g.fillRect(0, y, w, Math.max(2, slatH * 0.24));
+      g.fillStyle = "rgba(255,250,240,0.16)";
+      g.fillRect(0, y + slatH * 0.24, w, Math.max(1.5, slatH * 0.16));
+      g.fillStyle = "rgba(30,41,59,0.08)";
+      g.fillRect(0, y + slatH * 0.68, w, slatH * 0.32);
     }
+    // Side guide-rail seam accents
+    drawArchDualSeam(g, [[w * 0.04, 0], [w * 0.04, h]], Math.max(1.6, 1.5 * (k * 0.45)), 0.3, 0.14, 1.3);
+    drawArchDualSeam(g, [[w * 0.96, 0], [w * 0.96, h]], Math.max(1.6, 1.5 * (k * 0.45)), 0.3, 0.14, 1.3);
   } else if (kind === "shop_sign") {
     g.fillStyle = hexStr;
-    g.fillRect(0, 0, 512, 128);
+    g.fillRect(0, 0, w, h);
     g.strokeStyle = "#fde047";
-    g.lineWidth = 8;
-    g.strokeRect(8, 8, 496, 112);
+    g.lineWidth = 16;
+    g.strokeRect(16, 16, w - 32, h - 32);
+    g.strokeStyle = "rgba(26,20,26,0.28)";
+    g.lineWidth = 3;
+    g.strokeRect(26, 26, w - 52, h - 52);
     g.fillStyle = "#ffffff";
-    g.font = "bold 52px Kanit, 'Noto Sans Thai', Tahoma, sans-serif";
+    g.font = "bold 104px Kanit, 'Noto Sans Thai', Tahoma, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText(text || "ร้านค้าชุมชน", 256, 66);
+    g.fillText(text || "ร้านค้าชุมชน", w * 0.5, h * 0.52);
   } else if (kind === "road_sign") {
     g.fillStyle = hexStr;
-    g.fillRect(0, 0, 512, 256);
+    g.fillRect(0, 0, w, h);
     g.strokeStyle = "#ffffff";
-    g.lineWidth = 12;
-    g.strokeRect(12, 12, 488, 232);
+    g.lineWidth = 24;
+    g.strokeRect(24, 24, w - 48, h - 48);
     const lines = String(text || "ขอนแก่น 12 กม.|ทางแยกข้างหน้า").split("|");
     g.fillStyle = "#ffffff";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.font = "bold 62px Kanit, 'Noto Sans Thai', Tahoma, sans-serif";
-    g.fillText(lines[0] || "", 256, lines.length > 1 ? 92 : 128);
+    g.font = "bold 124px Kanit, 'Noto Sans Thai', Tahoma, sans-serif";
+    g.fillText(lines[0] || "", w * 0.5, lines.length > 1 ? 184 : 256);
     if (lines[1]) {
       g.fillStyle = "#fde047";
-      g.font = "bold 40px Kanit, 'Noto Sans Thai', Tahoma, sans-serif";
-      g.fillText(lines[1], 256, 174);
+      g.font = "bold 80px Kanit, 'Noto Sans Thai', Tahoma, sans-serif";
+      g.fillText(lines[1], w * 0.5, 348);
     }
   } else if (kind === "bark") {
     g.fillStyle = "#d6c4b0";
-    g.fillRect(0, 0, 256, 256);
-    for (let x = 0; x < 256; x += 14) {
-      g.fillStyle = x % 28 === 0 ? "rgba(45,25,12,0.32)" : "rgba(255,245,230,0.14)";
-      g.fillRect(x, 0, 6, 256);
+    g.fillRect(0, 0, w, h);
+    const cols = 16;
+    const colW = w / cols;
+    for (let c = 0; c < cols; c++) {
+      const x = c * colW;
+      g.fillStyle = c % 2 === 0 ? "rgba(45,25,12,0.28)" : "rgba(255,250,240,0.14)";
+      g.fillRect(x, 0, colW * 0.42, h);
+      if (c % 2 === 0) {
+        g.fillStyle = "rgba(26,20,26,0.3)";
+        g.fillRect(x + colW * 0.42, 0, Math.max(1.2, 1.3 * (k * 0.45)), h);
+      }
     }
-    for (let y = 0; y < 256; y += 22) {
-      g.fillStyle = "rgba(35,18,8,0.22)";
-      g.fillRect(0, y, 256, 3);
+    for (let y = 0; y < h; y += 22 * k) {
+      g.fillStyle = "rgba(26,20,26,0.26)";
+      g.fillRect(0, y, w, Math.max(2, 2.2 * (k * 0.5)));
     }
   } else if (kind === "brick") {
     g.fillStyle = "#c8b6a6"; // mortar
-    g.fillRect(0, 0, 256, 256);
-    const rows = 12;
-    const rh = 256 / rows;
+    g.fillRect(0, 0, w, h);
+    stampArchGrain(g, w, h, "brick", 409, 0.5);
+    const rows = 16;
+    const cols = 8;
+    const rh = h / rows;
+    const bw = w / cols;
+    const gap = Math.max(2, 2.8 * (k * 0.5));
+    const bevel = Math.max(1.2, 1.4 * (k * 0.5));
     for (let r = 0; r < rows; r++) {
-      const offset = (r % 2) * 24;
-      for (let x = -24; x < 260; x += 48) {
-        const tone = 160 + ((r * 23 + x * 7) % 38);
+      const offset = (r % 2) * (bw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const bx = c * bw + offset;
+        const by = r * rh;
+        if (bx + bw < 0 || bx > w) continue;
+        const tone = 158 + ((r * 23 + ((c + cols) % cols) * 19) % 38);
+        const ix = bx + gap;
+        const iy = by + gap;
+        const iw = bw - gap * 2;
+        const ih = rh - gap * 2;
         g.fillStyle = `rgb(${tone},${Math.round(tone * 0.52)},${Math.round(tone * 0.36)})`;
-        g.fillRect(x + offset + 2, r * rh + 2, 44, rh - 4);
+        g.fillRect(ix, iy, iw, ih);
+
+        // Sunlit upper-left brick bevel + recessed mortar sub-ink along bottom-right
+        g.fillStyle = "rgba(255,250,240,0.14)";
+        g.fillRect(ix, iy, iw, bevel);
+        g.fillRect(ix, iy, bevel, ih);
+        g.fillStyle = "rgba(26,20,26,0.32)";
+        g.fillRect(ix, iy + ih - bevel, iw, bevel);
+        g.fillRect(ix + iw - bevel, iy, bevel, ih);
       }
     }
   } else if (kind === "asphalt_isaan") {
     g.fillStyle = "#3b424d";
-    g.fillRect(0, 0, 256, 256);
+    g.fillRect(0, 0, w, h);
+    stampArchGrain(g, w, h, "asphalt_isaan", 503, 0.9);
     // Subtle wheel-track wear bands
     g.fillStyle = "rgba(20,24,30,0.22)";
-    g.fillRect(42, 0, 48, 256);
-    g.fillRect(166, 0, 48, 256);
-    // Aggregate pebble speckle
-    for (let i = 0; i < 650; i++) {
-      const x = (i * 97) % 256;
-      const y = (i * 53 + Math.floor(i / 5) * 19) % 256;
-      g.fillStyle = i % 3 === 0 ? "rgba(255,255,255,0.11)" : "rgba(12,15,20,0.22)";
-      g.fillRect(x, y, 2, 2);
+    g.fillRect(w * 0.16, 0, w * 0.19, h);
+    g.fillRect(w * 0.65, 0, w * 0.19, h);
+    // Aggregate pebble speckle scaled to w
+    const speckCount = Math.round(650 * (k * 0.65));
+    const speckSz = Math.max(1.6, 1.4 * (k * 0.5));
+    for (let i = 0; i < speckCount; i++) {
+      const x = ((i * 97) % 256) * k;
+      const y = ((i * 53 + Math.floor(i / 5) * 19) % 256) * k;
+      g.fillStyle = i % 3 === 0 ? "rgba(255,250,240,0.12)" : "rgba(26,20,26,0.26)";
+      g.fillRect(x, y, speckSz, speckSz);
     }
-    // Fine weathered asphalt cracks
-    g.strokeStyle = "rgba(15,18,24,0.45)";
-    g.lineWidth = 1.5;
-    g.beginPath();
-    g.moveTo(30, 40); g.lineTo(52, 74); g.lineTo(44, 118);
-    g.moveTo(190, 140); g.lineTo(212, 182); g.lineTo(198, 226);
-    g.stroke();
+    // Curb / shoulder expansion seams & longitudinal crack veins
+    drawArchDualSeam(g, [[w * 0.065, 0], [w * 0.065, h]], Math.max(1.8, 1.8 * (k * 0.45)), 0.34, 0.14, 1.4);
+    drawArchDualSeam(g, [[w * 0.935, 0], [w * 0.935, h]], Math.max(1.8, 1.8 * (k * 0.45)), 0.34, 0.14, 1.4);
+    drawArchDualSeam(g, [[0, h * 0.5], [w, h * 0.5]], Math.max(1.8, 1.8 * (k * 0.45)), 0.32, 0.14, 1.4);
+    drawArchDualSeam(
+      g,
+      [[w * 0.21, 0], [w * 0.24, h * 0.22], [w * 0.20, h * 0.48], [w * 0.23, h * 0.76], [w * 0.21, h]],
+      Math.max(1.6, 1.5 * (k * 0.45)),
+      0.36,
+      0.12,
+      1.3
+    );
+    drawArchDualSeam(
+      g,
+      [[w * 0.75, 0], [w * 0.78, h * 0.3], [w * 0.74, h * 0.62], [w * 0.77, h]],
+      Math.max(1.6, 1.5 * (k * 0.45)),
+      0.36,
+      0.12,
+      1.3
+    );
     // Solid white outer road edge lines (เส้นขอบทางสีขาว)
     g.fillStyle = "rgba(248,250,252,0.88)";
-    g.fillRect(8, 0, 6, 256);
-    g.fillRect(242, 0, 6, 256);
+    g.fillRect(w * 0.031, 0, w * 0.024, h);
+    g.fillRect(w * 0.945, 0, w * 0.024, h);
   } else if (kind === "laterite_shoulder") {
     g.fillStyle = "#a34a22";
-    g.fillRect(0, 0, 256, 256);
-    // Red-orange laterite soil mottling & gravel pebbles
+    g.fillRect(0, 0, w, h);
+    stampArchGrain(g, w, h, "laterite_shoulder", 607, 0.85);
     for (let i = 0; i < 90; i++) {
-      const x = (i * 71) % 256;
-      const y = (i * 113) % 256;
+      const x = ((i * 71) % 256) * k;
+      const y = ((i * 113) % 256) * k;
       g.fillStyle = i % 2 === 0 ? "rgba(120,42,14,0.25)" : "rgba(220,130,72,0.18)";
       g.beginPath();
-      g.ellipse(x, y, 16 + (i % 14), 10 + (i % 10), (i % 5) * 0.6, 0, Math.PI * 2);
+      g.ellipse(x, y, (16 + (i % 14)) * k, (10 + (i % 10)) * k, (i % 5) * 0.6, 0, Math.PI * 2);
       g.fill();
     }
-    for (let i = 0; i < 480; i++) {
-      const x = (i * 89) % 256;
-      const y = (i * 67 + Math.floor(i / 4) * 13) % 256;
+    const pebCount = Math.round(480 * (k * 0.65));
+    for (let i = 0; i < pebCount; i++) {
+      const x = ((i * 89) % 256) * k;
+      const y = ((i * 67 + Math.floor(i / 4) * 13) % 256) * k;
       g.fillStyle = i % 4 === 0 ? "rgba(245,215,180,0.35)" : "rgba(62,24,10,0.35)";
-      g.fillRect(x, y, 3, 2.5);
+      g.fillRect(x, y, 2.2 * (k * 0.55), 1.8 * (k * 0.55));
     }
+    drawArchDualSeam(
+      g,
+      [[w * 0.34, 0], [w * 0.36, h * 0.4], [w * 0.33, h * 0.78], [w * 0.34, h]],
+      Math.max(1.5, 1.4 * (k * 0.45)),
+      0.28,
+      0.14,
+      1.3
+    );
   } else if (kind === "striped_awning") {
-    for (let x = 0; x < 256; x += 32) {
-      g.fillStyle = (x / 32) % 2 === 0 ? hexStr : "#f8fafc";
-      g.fillRect(x, 0, 32, 256);
+    const stripeW = w / 8;
+    for (let s = 0; s < 8; s++) {
+      const sx = s * stripeW;
+      g.fillStyle = s % 2 === 0 ? hexStr : "#f8fafc";
+      g.fillRect(sx, 0, stripeW, h);
+    }
+    stampArchGrain(g, w, h, "striped_awning", 709, 0.32);
+    for (let s = 1; s < 8; s++) {
+      drawArchDualSeam(g, [[s * stripeW, 0], [s * stripeW, h]], Math.max(1.4, 1.3 * (k * 0.45)), 0.26, 0.14, 1.2);
     }
   } else if (kind === "thatch_roof") {
     g.fillStyle = "#b59254";
-    g.fillRect(0, 0, 256, 256);
-    // Overlapping horizontal thatch grass courses + dense vertical straw strands
-    for (let row = 0; row < 6; row++) {
-      const y0 = row * 44;
-      g.fillStyle = "rgba(62,42,16,0.34)";
-      g.fillRect(0, y0 + 38, 256, 6);
+    g.fillRect(0, 0, w, h);
+    const rows = 8;
+    const rowH = h / rows;
+    for (let row = 0; row < rows; row++) {
+      const y0 = row * rowH;
+      g.fillStyle = "rgba(26,20,26,0.32)";
+      g.fillRect(0, y0 + rowH - 5 * (k * 0.5), w, 5 * (k * 0.5));
+      g.fillStyle = "rgba(255,250,240,0.14)";
+      g.fillRect(0, y0, w, Math.max(1.2, 1.5 * (k * 0.45)));
     }
-    for (let i = 0; i < 620; i++) {
-      const x = (i * 47) % 256;
-      const y = (i * 83) % 256;
+    const strawCount = Math.round(780 * (k * 0.65));
+    for (let i = 0; i < strawCount; i++) {
+      const x = ((i * 47 + Math.floor(i / 17) * 11) % 256) * k;
+      const y = ((i * 83 + Math.floor(i / 13) * 7) % 256) * k;
       g.fillStyle = i % 3 === 0 ? "rgba(235,208,145,0.42)" : i % 3 === 1 ? "rgba(95,68,28,0.35)" : "rgba(155,120,62,0.38)";
-      g.fillRect(x, y, 2.5, 22 + (i % 18));
+      g.fillRect(x, y, 2.0 * (k * 0.55), (22 + (i % 18)) * (k * 0.65));
     }
   } else if (kind === "woven_bamboo") {
     g.fillStyle = "#c9a66b";
-    g.fillRect(0, 0, 256, 256);
-    const step = 16;
-    for (let r = 0; r < 16; r++) {
-      for (let c = 0; c < 16; c++) {
+    g.fillRect(0, 0, w, h);
+    const cells = 16;
+    const step = w / cells;
+    const pad = Math.max(1.5, step * 0.07);
+    const bevel = Math.max(1.2, 1.4 * (k * 0.45));
+    for (let r = 0; r < cells; r++) {
+      for (let c = 0; c < cells; c++) {
         const even = (r + c) % 2 === 0;
+        const cx = c * step + pad;
+        const cy = r * step + pad;
+        const cw = step - pad * 2;
         g.fillStyle = even ? "rgba(232,202,144,0.45)" : "rgba(110,78,36,0.36)";
-        g.fillRect(c * step + 1, r * step + 1, step - 2, step - 2);
-        g.strokeStyle = "rgba(65,42,18,0.32)";
-        g.lineWidth = 1;
+        g.fillRect(cx, cy, cw, cw);
+        g.fillStyle = "rgba(255,250,240,0.14)";
+        g.fillRect(cx, cy, cw, bevel);
+        g.fillRect(cx, cy, bevel, cw);
+        g.strokeStyle = "rgba(26,20,26,0.34)";
+        g.lineWidth = Math.max(1.2, 1.2 * (k * 0.45));
         g.strokeRect(c * step, r * step, step, step);
       }
     }
   } else if (kind === "red_dirt_road") {
     g.fillStyle = "#a64c24";
-    g.fillRect(0, 0, 256, 256);
+    g.fillRect(0, 0, w, h);
+    stampArchGrain(g, w, h, "red_dirt_road", 823, 0.85);
     // Natural longitudinal wheel tracks & dusty center crown (no polka-dot ovals!)
-    const grad = g.createLinearGradient(0, 0, 256, 0);
+    const grad = g.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0.0, "rgba(75,30,10,0.28)");
     grad.addColorStop(0.18, "rgba(180,95,48,0.12)");
     grad.addColorStop(0.28, "rgba(68,24,8,0.34)"); // left tire rut
@@ -385,23 +732,48 @@ function getArchTexture(THREE, cache, kind, colorHex, text = "") {
     grad.addColorStop(0.82, "rgba(180,95,48,0.12)");
     grad.addColorStop(1.0, "rgba(75,30,10,0.28)");
     g.fillStyle = grad;
-    g.fillRect(0, 0, 256, 256);
+    g.fillRect(0, 0, w, h);
     // Fine longitudinal drag lines + scattered laterite gravel
     for (let i = 0; i < 42; i++) {
-      const x = (i * 37) % 256;
+      const x = ((i * 37) % 256) * k;
       g.fillStyle = i % 2 === 0 ? "rgba(70,25,10,0.14)" : "rgba(235,160,105,0.12)";
-      g.fillRect(x, 0, 2 + (i % 3), 256);
+      g.fillRect(x, 0, (1.5 + (i % 3)) * (k * 0.55), h);
     }
-    for (let i = 0; i < 650; i++) {
-      const x = (i * 91) % 256;
-      const y = (i * 59 + Math.floor(i / 4) * 17) % 256;
+    const gravCount = Math.round(650 * (k * 0.65));
+    for (let i = 0; i < gravCount; i++) {
+      const x = ((i * 91) % 256) * k;
+      const y = ((i * 59 + Math.floor(i / 4) * 17) % 256) * k;
       g.fillStyle = i % 3 === 0 ? "rgba(240,195,150,0.28)" : "rgba(64,22,8,0.32)";
-      g.fillRect(x, y, 2.5, 2);
+      g.fillRect(x, y, 2.0 * (k * 0.55), 1.6 * (k * 0.55));
     }
+    // Shoulder edge seams + longitudinal wheel-rut crack veins
+    drawArchDualSeam(g, [[w * 0.055, 0], [w * 0.055, h]], Math.max(1.8, 1.6 * (k * 0.45)), 0.32, 0.14, 1.4);
+    drawArchDualSeam(g, [[w * 0.945, 0], [w * 0.945, h]], Math.max(1.8, 1.6 * (k * 0.45)), 0.32, 0.14, 1.4);
+    drawArchDualSeam(
+      g,
+      [[w * 0.28, 0], [w * 0.30, h * 0.26], [w * 0.26, h * 0.54], [w * 0.29, h * 0.82], [w * 0.28, h]],
+      Math.max(1.6, 1.5 * (k * 0.45)),
+      0.34,
+      0.14,
+      1.3
+    );
+    drawArchDualSeam(
+      g,
+      [[w * 0.72, 0], [w * 0.70, h * 0.28], [w * 0.74, h * 0.58], [w * 0.71, h * 0.84], [w * 0.72, h]],
+      Math.max(1.6, 1.5 * (k * 0.45)),
+      0.34,
+      0.14,
+      1.3
+    );
   }
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = aniso;
+  tex.generateMipmaps = true;
+  if (THREE.LinearMipmapLinearFilter !== undefined) {
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+  }
   if (!isSign) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -413,7 +785,9 @@ function getArchTexture(THREE, cache, kind, colorHex, text = "") {
       tex.repeat.set(kind === "corrugated_roof" || kind === "thatch_roof" ? 2 : 1.5, kind === "corrugated_roof" ? 1.5 : 1.5);
     }
   }
-  cache.set(tKey, tex);
+  tex.needsUpdate = true;
+  archTexCache.set(tKey, tex);
+  cache?.set?.(tKey, tex);
   return tex;
 }
 
@@ -523,9 +897,9 @@ export function buildLowPolyTree(THREE, matCache, variant, scale = 1, heightStre
     const stemBaseMat = makeMat(THREE, matCache, 0x5b7d33, { roughness: 0.9 });
     const stemUpperMat = makeMat(THREE, matCache, 0x76a23e, { roughness: 0.85 });
     const spearMat = makeMat(THREE, matCache, 0x84cc16, { roughness: 0.78 });
-    const leafTopMat = new THREE.MeshStandardMaterial({ color: 0x6ab83b, roughness: 0.78, side: THREE.DoubleSide });
-    const leafMidMat = new THREE.MeshStandardMaterial({ color: 0x529b31, roughness: 0.82, side: THREE.DoubleSide });
-    const leafOuterMat = new THREE.MeshStandardMaterial({ color: 0x3f822b, roughness: 0.86, side: THREE.DoubleSide });
+    const leafTopMat = makeMat(THREE, matCache, 0x6ab83b, { roughness: 0.78, side: THREE.DoubleSide });
+    const leafMidMat = makeMat(THREE, matCache, 0x529b31, { roughness: 0.82, side: THREE.DoubleSide });
+    const leafOuterMat = makeMat(THREE, matCache, 0x3f822b, { roughness: 0.86, side: THREE.DoubleSide });
     const blossomMat = makeMat(THREE, matCache, 0x8f2424, { roughness: 0.68 });
     const fruitMat = makeMat(THREE, matCache, 0x65a30d, { roughness: 0.72 });
 
@@ -686,7 +1060,7 @@ export function buildRuralHouse(THREE, matCache, variant, scale = 1, heightStret
   const jarMat = makeMat(THREE, matCache, 0x963a1a, { roughness: 0.38, metalness: 0.08 });
   const jarBandMat = makeMat(THREE, matCache, 0xd97706, { roughness: 0.45 });
   const bambooMat = makeMat(THREE, matCache, 0xb69554, { roughness: 0.78 });
-  const bulbMat = makeMat(THREE, matCache, 0xfef08a, { emissive: 0xfde047, emissiveIntensity: 0.95, roughness: 0.25 });
+  const bulbMat = makeMat(THREE, matCache, 0xfef08a, { emissive: 0xfde047, emissiveIntensity: 2.6, roughness: 0.25 });
 
   const addBox = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0, noInk = false) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -898,8 +1272,9 @@ const SHOP_SIGN_TITLES = ["ร้านกาแฟสด", "ขายของ�
  * signboard text, projecting street sign, exterior drainpipe, AC fan grille, rooftop tank,
  * and balcony planter box.
  */
-export function buildShophouse(THREE, matCache, variant, floors = 2, scale = 1, heightStretch = 1) {
+export function buildShophouse(THREE, matCache, variant, floors = 2, scale = 1, heightStretch = 1, opts = {}) {
   const g = new THREE.Group();
+  const darkPreset = isDarkWorldPreset(opts);
   const wallPalette = [0xfef3c7, 0xdbeafe, 0xf5ebd6, 0xe2e8f0, 0xfecdd3];
   const awningPalette = [0xa84b14, 0x169447, 0x2563eb, 0x0d9488, 0xc9610e];
   const signPalette = [0x4d2725, 0xa82424, 0x26449e, 0x1b683a, 0x262c51];
@@ -911,7 +1286,7 @@ export function buildShophouse(THREE, matCache, variant, floors = 2, scale = 1, 
   const awningMat = makeMat(THREE, matCache, awningPalette[variant % awningPalette.length], { roughness: 0.54, metalness: 0.28, texKind: "corrugated_roof" });
   const signTexMat = makeMat(THREE, matCache, signPalette[variant % signPalette.length], { roughness: 0.55, texKind: "shop_sign", texText: signTitle });
   const shopGlassMat = makeMat(THREE, matCache, 0x334155, { emissive: 0xd97706, emissiveIntensity: 0.28, roughness: 0.22, metalness: 0.18 });
-  const winLitMat = makeMat(THREE, matCache, 0xfde68a, { emissive: 0xf59e0b, emissiveIntensity: 0.48, roughness: 0.35 });
+  const winLitMat = makeMat(THREE, matCache, 0xfde68a, { emissive: 0xf59e0b, emissiveIntensity: darkPreset ? 2.4 : 0.48, roughness: 0.35 });
   const winDarkMat = makeMat(THREE, matCache, 0x262c51, { roughness: 0.32, metalness: 0.25 });
   const ironMat = makeMat(THREE, matCache, 0x4b5468, { roughness: 0.48, metalness: 0.6 });
   const acMat = makeMat(THREE, matCache, 0xe2e8f0, { roughness: 0.55 });
@@ -1135,7 +1510,7 @@ export function buildYasothonCafe(THREE, matCache, variant = 0, scale = 1, heigh
     texKind: "shop_sign",
     texText: variant % 2 === 0 ? "คาเฟ่สิงห์ท่า • COFFEE" : "วาชี โอลด์ทาวน์ • CAFE",
   });
-  const bulbMat = makeMat(THREE, matCache, 0xfef08a, { emissive: 0xfde047, emissiveIntensity: 1.0, roughness: 0.2 });
+  const bulbMat = makeMat(THREE, matCache, 0xfef08a, { emissive: 0xfde047, emissiveIntensity: 2.8, roughness: 0.2 });
   const plantMat = makeMat(THREE, matCache, 0x39913c, { roughness: 0.86 });
   const potMat = makeMat(THREE, matCache, 0xc86314, { roughness: 0.82 });
 
@@ -1815,7 +2190,7 @@ export function buildUtilityPole(THREE, matCache, sideSign = 1, withTransformer 
   const poleMat = makeMat(THREE, matCache, 0x94a3b8, { roughness: 0.86, texKind: "plaster" });
   const armMat = makeMat(THREE, matCache, 0x4b5468, { roughness: 0.72, metalness: 0.35 });
   const ceramicMat = makeMat(THREE, matCache, 0x963a1a, { roughness: 0.45 });
-  const lampMat = makeMat(THREE, matCache, 0xfef08a, { emissive: 0xfde047, emissiveIntensity: 0.85, roughness: 0.3 });
+  const lampMat = makeMat(THREE, matCache, 0xfef08a, { emissive: 0xfde047, emissiveIntensity: 3.1, roughness: 0.3 });
 
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.36), armMat);
   base.position.y = 0.16;
@@ -1922,6 +2297,37 @@ function addRoadWithTJunction(THREE, parent, matCache, theme, rng, guard, opts =
     parent.add(crossRoad);
   }
 
+  // Curb / shoulder expansion seams + T-junction apron joint
+  if (shoulderColor) {
+    const seamDarkMat = makeMat(THREE, matCache, isUrbanLike ? 0x3f4350 : 0x3d2418, { roughness: 0.92 });
+    const seamHiMat = makeMat(THREE, matCache, isUrbanLike ? 0xcfd6e0 : 0xc48b63, { roughness: 0.88 });
+    const seamLen = theme === "highway_road" ? length : Math.max(4, zStart - (tJunctionZ + width * 0.5));
+    const seamCenterZ = theme === "highway_road" ? centerZ : (zStart + (tJunctionZ + width * 0.5)) * 0.5;
+    for (const side of [-1, 1]) {
+      const seam = new THREE.Mesh(new THREE.PlaneGeometry(0.11, seamLen), seamDarkMat);
+      seam.rotation.x = -Math.PI / 2;
+      seam.position.set(side * (width * 0.5 + 0.02), y + 0.002, seamCenterZ);
+      seam.receiveShadow = true;
+      seam.userData.noInk = true;
+      parent.add(seam);
+
+      const bevel = new THREE.Mesh(new THREE.PlaneGeometry(0.06, seamLen), seamHiMat);
+      bevel.rotation.x = -Math.PI / 2;
+      bevel.position.set(side * (width * 0.5 + 0.095), y + 0.0025, seamCenterZ);
+      bevel.receiveShadow = true;
+      bevel.userData.noInk = true;
+      parent.add(bevel);
+    }
+    if (theme !== "highway_road") {
+      const apronJoint = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.2, 0.12), seamDarkMat);
+      apronJoint.rotation.x = -Math.PI / 2;
+      apronJoint.position.set(0, y + 0.0022, tJunctionZ + width * 0.5);
+      apronJoint.receiveShadow = true;
+      apronJoint.userData.noInk = true;
+      parent.add(apronJoint);
+    }
+  }
+
   // Sidewalk / gravel shoulder setbacks on both sides (narrower muted gravel for highway_road so it never looks pasted-on)
   if (shoulderColor) {
     const shW = theme === "highway_road" ? 1.15 : WORLD_ZONES.sidewalkSetbackM;
@@ -1996,7 +2402,7 @@ function addRoadWithTJunction(THREE, parent, matCache, theme, rng, guard, opts =
             ? (isMarket ? buildMarketTentCluster(THREE, matCache, idx, sc) : buildYasothonCafe(THREE, matCache, idx, sc, hs))
             : idx % 3 === 1
               ? buildYasothonOldTownHouse(THREE, matCache, idx, sc, hs)
-              : buildShophouse(THREE, matCache, idx + 2, idx % 2 === 0 ? 3 : 2, sc, hs))
+              : buildShophouse(THREE, matCache, idx + 2, idx % 2 === 0 ? 3 : 2, sc, hs, { isDarkPreset: Boolean(opts.isDarkPreset) }))
         : buildRuralHouse(THREE, matCache, idx + 1, sc, hs);
     bldg.position.set(cx, 0, cz);
     bldg.rotation.y = (rng() - 0.5) * 0.14;
@@ -2189,8 +2595,8 @@ function addZone3Horizon(THREE, horizonGroup, matCache, theme, rng) {
   const nearColor = isUrbanHorizon ? 0x52637a : theme === "highway_road" ? 0x48764a : 0x45794b;
   const farColor = isUrbanHorizon ? 0x6b7c93 : theme === "highway_road" ? 0x5b8961 : 0x57895f;
 
-  const nearMat = new THREE.MeshStandardMaterial({ color: nearColor, roughness: 0.96, side: THREE.DoubleSide });
-  const farMat = new THREE.MeshStandardMaterial({ color: farColor, roughness: 0.98, side: THREE.DoubleSide });
+  const nearMat = makeMat(THREE, matCache, nearColor, { roughness: 0.96, side: THREE.DoubleSide });
+  const farMat = makeMat(THREE, matCache, farColor, { roughness: 0.98, side: THREE.DoubleSide });
 
   horizonGroup.add(
     buildMountainRidgeStrip(THREE, nearMat, 88, 2.8, 1.8, 0.7, -Math.PI * 0.78, Math.PI * 0.78, 64),
@@ -2238,7 +2644,7 @@ function addZone3Horizon(THREE, horizonGroup, matCache, theme, rng) {
 /**
  * Build the 3-zone wide game-map around a `2din3dland` stage with strict FootprintGuard clearance.
  */
-export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
+export function buildMacroWorldForStage(THREE, stageInfo, stageKey, opts = {}) {
   if (!stageInfo?.config?.grounded) {
     return { theme: "ungrounded", midgroundCount: 0, horizonCount: 0, hasTJunction: false, placedFootprints: 0 };
   }
@@ -2247,6 +2653,14 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
   if (theme === "indoor") {
     return { theme, midgroundCount: 0, horizonCount: 0, hasTJunction: false, placedFootprints: 0 };
   }
+
+  const darkPreset = isDarkWorldPreset({
+    stageKey,
+    mood: opts?.mood ?? stageInfo?.mood ?? stageInfo?.config?.mood,
+    lighting: opts?.lighting ?? stageInfo?.lighting ?? stageInfo?.config?.lighting,
+    isDark: opts?.isDark ?? stageInfo?.isDark,
+    isDarkPreset: opts?.isDarkPreset,
+  });
 
   const kind = inferGroundKind(stageKey);
   const paletteColor =
@@ -2264,10 +2678,11 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
   const skirtGeo = new THREE.PlaneGeometry(420, 420);
   skirtGeo.rotateX(-Math.PI / 2);
   const skirtMat = new THREE.MeshStandardMaterial({
-    map: tex,
+    ...(tex ? { map: tex } : { color: paletteColor }),
     roughness: 0.94,
     metalness: 0.02,
   });
+  trackedWorldMaterials.add(skirtMat);
   const skirt = new THREE.Mesh(skirtGeo, skirtMat);
   skirt.name = "wide-horizon-skirt";
   skirt.position.set(0, -0.028, 0);
@@ -2277,6 +2692,7 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
 
   const rng = makePrng(hashStr(stageKey) + 131);
   const matCache = new Map();
+  trackedStageMatCaches.add(matCache);
   const isRural = theme === "rural_isaan";
   const isUrban = theme === "urban_town";
   const isMarket = theme === "market";
@@ -2329,6 +2745,7 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
       color: isRural ? 0xae673d : isMarket ? 0x475569 : 0x334155,
       shoulderColor: isUrbanLike ? 0x94a3b8 : isRural ? 0x825b36 : 0x5c5852,
       dashed: !isRural && !isMarket,
+      isDarkPreset: darkPreset,
     });
 
     if (!isUrbanLike) {
@@ -2385,13 +2802,13 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
         const obj = isMarket
           ? (idx % 2 === 0
               ? buildMarketTentCluster(THREE, matCache, idx, sc)
-              : buildShophouse(THREE, matCache, idx, 2 + (idx % 2), sc, hs))
+              : buildShophouse(THREE, matCache, idx, 2 + (idx % 2), sc, hs, { isDarkPreset: darkPreset }))
           : isUrban
             ? (idx % 3 === 0
                 ? buildYasothonCafe(THREE, matCache, idx, sc, hs)
                 : idx % 3 === 1
                   ? buildYasothonOldTownHouse(THREE, matCache, idx, sc, hs)
-                  : buildShophouse(THREE, matCache, idx, 2 + (idx % 2), sc, hs))
+                  : buildShophouse(THREE, matCache, idx, 2 + (idx % 2), sc, hs, { isDarkPreset: darkPreset }))
             : buildRuralHouse(THREE, matCache, idx, sc, hs);
         placeGuarded(`bldg-in-${side}-${z}`, obj, innerX, z, 2.6 * sc, 2.3 * sc, rot, { kind: "building" });
 
@@ -2415,7 +2832,7 @@ export function buildMacroWorldForStage(THREE, stageInfo, stageKey) {
           const osc = 0.92 + rng() * 0.2;
           const ohs = 0.92 + rng() * 0.18;
           const oObj = isUrbanLike
-            ? buildShophouse(THREE, matCache, idx + 3, 2 + ((idx + 1) % 3), osc, ohs)
+            ? buildShophouse(THREE, matCache, idx + 3, 2 + ((idx + 1) % 3), osc, ohs, { isDarkPreset: darkPreset })
             : buildRuralHouse(THREE, matCache, idx + 2, osc, ohs);
           placeGuarded(`bldg-out-${side}-${z}`, oObj, outerX, z - 2.2, 2.6 * osc, 2.3 * osc, side * (-Math.PI / 2) + (rng() - 0.5) * 0.22, { kind: "building" });
         }

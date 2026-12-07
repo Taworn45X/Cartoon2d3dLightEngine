@@ -68,7 +68,8 @@
     "close-right",
     "over-shoulder-left",
     "over-shoulder-right",
-    "aerial-swoop"
+    "aerial-swoop",
+    "whip-pan"
   ],
   "props": [
     "character",

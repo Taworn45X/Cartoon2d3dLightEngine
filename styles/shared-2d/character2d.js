@@ -71,6 +71,63 @@ function darkenHexColor(color, amount = 0.2) {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
+const DARK_INK_MOODS = new Set(["horror", "dread", "tense", "hollow", "neon", "night", "noir", "noir_rim", "moonlight"]);
+
+function isDarkHexSurface(color) {
+  if (typeof color !== "string" || !color.startsWith("#")) return false;
+  let hex = color.slice(1);
+  if (hex.length === 3) {
+    hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+  }
+  if (hex.length !== 6) return false;
+  const num = Number.parseInt(hex, 16);
+  if (!Number.isFinite(num)) return false;
+  const r = ((num >> 16) & 0xff) / 255;
+  const g = ((num >> 8) & 0xff) / 255;
+  const b = (num & 0xff) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.16;
+}
+
+/**
+ * Resolve warm deep-plum ink palette, optional outer `inkRing` contrast halo,
+ * and 3-tier variable-width line hierarchy scaled by `clamp(inkScale ?? 1, 0.75, 1.35)`.
+ */
+export function resolveInkStyle({ styleMode = "2d-sketch", faceStyle = null, mood = "calm", inkScale = 1 } = {}) {
+  const rawScale = inkScale === null || inkScale === undefined ? 1 : Number(inkScale);
+  const inkW = Number.isFinite(rawScale) ? Math.max(0.75, Math.min(1.35, rawScale)) : 1;
+  const isDarkMood = styleMode === "2d-atmos" || DARK_INK_MOODS.has(mood);
+  const stroke = isDarkMood ? "#140d1c" : "#24142b";
+  const inkRing = isDarkMood ? "rgba(20, 13, 28, 0.28)" : "rgba(36, 20, 43, 0.28)";
+  const darkRim = isDarkMood ? "rgba(180, 152, 224, 0.26)" : "rgba(196, 168, 224, 0.34)";
+  return {
+    stroke,
+    inkRing,
+    darkRim,
+    inkW,
+    isDarkMood,
+    isBean: faceStyle === "bean",
+    outerW: 5.8 * inkW,
+    secondaryW: 3.8 * inkW,
+    detailW: 3.0 * inkW,
+    foldW: 2.4 * inkW,
+    noseW: 3.2 * inkW,
+    browW: 3.0 * inkW,
+    lashW: 3.6 * inkW,
+    ringW: 5.8 * inkW + 2.6 * inkW,
+  };
+}
+
+function drawInkRingHalo(ctx, inkRing, lineWidth) {
+  if (!inkRing) return;
+  ctx.save();
+  ctx.strokeStyle = inkRing;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.stroke();
+  ctx.restore();
+}
+
 function resolveExpression(pose, action, opts, face) {
   if (opts.expression) return opts.expression;
   if (face?.expression) return face.expression;
@@ -182,6 +239,10 @@ function drawPolylineLimbCel(ctx, points, width, fill, stroke, rim, shadowAlpha 
   const strokePass = opts.strokePass !== false;
   const fillPass = opts.fillPass !== false;
   const startCap = opts.startCap || "round";
+  const inkRing = opts.inkRing || null;
+  const ringPad = opts.ringPad ?? 2.6;
+  const foldW = opts.foldW ?? 2.6;
+  const darkRim = opts.darkRim || null;
 
   ctx.save();
   ctx.lineJoin = "round";
@@ -195,6 +256,20 @@ function drawPolylineLimbCel(ctx, points, width, fill, stroke, rim, shadowAlpha 
   };
 
   if (strokePass) {
+    if (inkRing) {
+      ctx.lineCap = startCap;
+      tracePath();
+      ctx.strokeStyle = inkRing;
+      ctx.lineWidth = width + lw * 2 + ringPad;
+      ctx.stroke();
+      if (startCap === "butt") {
+        const end = points[points.length - 1];
+        ctx.fillStyle = inkRing;
+        ctx.beginPath();
+        ctx.arc(end[0], end[1], width / 2 + lw + ringPad * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.lineCap = startCap;
     tracePath();
     ctx.strokeStyle = stroke;
@@ -257,15 +332,16 @@ function drawPolylineLimbCel(ctx, points, width, fill, stroke, rim, shadowAlpha 
     ctx.lineWidth = width * 0.34;
     ctx.stroke();
 
-    if (rim) {
+    const activeRim = rim || (darkRim && isDarkHexSurface(fill) ? darkRim : null);
+    if (activeRim) {
       const roff = width * 0.36;
       ctx.beginPath();
       ctx.moveTo(points[0][0] - vertNormals[0][0] * roff, points[0][1] - vertNormals[0][1] * roff);
       for (let i = 1; i < points.length; i++) {
         ctx.lineTo(points[i][0] - vertNormals[i][0] * roff, points[i][1] - vertNormals[i][1] * roff);
       }
-      ctx.strokeStyle = rim;
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = activeRim;
+      ctx.lineWidth = foldW;
       ctx.stroke();
     }
   }
@@ -276,7 +352,14 @@ function drawLimbCel(ctx, x1, y1, x2, y2, width, fill, stroke, rim, shadowAlpha 
   drawPolylineLimbCel(ctx, [[x1, y1], [x2, y2]], width, fill, stroke, rim, shadowAlpha);
 }
 
-function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, torsoW, shoulderY, top, longSleeve, isBackView, styleMode, stroke, rim, shadowAlpha = 0.18, armFill = null, darkenAmount = 0, isSilhouette = isBackView && styleMode === "2d-atmos", isSideView = false) {
+function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, torsoW, shoulderY, top, longSleeve, isBackView, styleMode, stroke, rim, shadowAlpha = 0.18, armFill = null, darkenAmount = 0, isSilhouette = isBackView && styleMode === "2d-atmos", isSideView = false, styleOpts = {}) {
+  const { ink = null, isBean = false } = styleOpts;
+  const inkRing = ink?.useInkRing ? ink.inkRing : null;
+  const ringPad = 2.4 * (ink?.inkW ?? 1);
+  const darkRim = !isSilhouette ? ink?.darkRim : null;
+  const foldW = ink ? ink.foldW : 2.4;
+  const secW = ink ? ink.secondaryW : 4.5;
+  const outerShoulderW = ink ? ink.outerW : 4.5;
   const sideSign = shX < 0 ? -1 : 1;
   const baseTopColor = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
   const baseAccentColor = isSilhouette ? "#1e293b" : (top.accent || "#f8fafc");
@@ -370,9 +453,10 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
   };
 
   const drawArmpitCrease = () => {
+    if (isBean) return;
     ctx.save();
     ctx.strokeStyle = "rgba(15, 23, 42, 0.34)";
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = foldW;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(pitAnchor[0], pitAnchor[1]);
@@ -388,10 +472,16 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     const wristDist = Math.max(8, fLen - limbW * 0.48);
     const wrist = [elX + (fdx / fLen) * wristDist, elY + (fdy / fLen) * wristDist];
     const sleeveW = limbW * 1.08;
-    const lw = 4.5;
+    const lw = secW;
 
     if (isSideView) {
-      drawPolylineLimbCel(ctx, [[shX, shY], [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, { lw });
+      drawPolylineLimbCel(ctx, [[shX, shY], [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
+        lw,
+        inkRing,
+        ringPad,
+        foldW,
+        darkRim,
+      });
     } else {
       const bridgeDist = Math.min(uy < -0.35 ? 20 : 14, upperLen * (uy < -0.35 ? 0.4 : 0.28));
       const bridgeEnd = [shX + ux * bridgeDist, shY + uy * bridgeDist];
@@ -403,17 +493,32 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
         startCap: "butt",
         strokePass: true,
         fillPass: false,
+        inkRing,
+        ringPad,
       });
 
       // 2. Open-back shoulder bridge outer contour (top shoulder curve + armpit line only)
       ctx.save();
+      if (inkRing) {
+        ctx.strokeStyle = inkRing;
+        ctx.lineWidth = outerShoulderW * 2 + ringPad;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
+        ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+        ctx.stroke();
+      }
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = lw * 2;
+      ctx.lineWidth = outerShoulderW * 2;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.beginPath();
       ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
       ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+      ctx.stroke();
+      ctx.lineWidth = lw * 2;
+      ctx.beginPath();
       ctx.moveTo(geo.pitAnchor[0], geo.pitAnchor[1]);
       ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
       ctx.stroke();
@@ -428,13 +533,16 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
         lw,
         strokePass: false,
         fillPass: true,
+        foldW,
+        darkRim,
       });
       shadeShoulderBridge(geo);
 
-      if (rim) {
+      const bridgeRim = rim || (darkRim && isDarkHexSurface(topColor) ? darkRim : null);
+      if (bridgeRim) {
         ctx.save();
-        ctx.strokeStyle = rim;
-        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = bridgeRim;
+        ctx.lineWidth = foldW;
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
@@ -444,9 +552,9 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
       }
     }
 
-    // Subtle elbow fabric fold on the inner bend when bent
+    // Subtle elbow fabric fold on the inner bend when bent (suppressed in clean bean mode)
     const bendDot = ux * (fdx / fLen) + uy * (fdy / fLen);
-    if (bendDot < 0.92) {
+    if (!isBean && bendDot < 0.92) {
       const ix = (shX + handX) * 0.5 - elX;
       const iy = (shY + handY) * 0.5 - elY;
       const ilen = Math.hypot(ix, iy) || 1;
@@ -456,7 +564,7 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
       const ty = ix / ilen;
       ctx.save();
       ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(fx - tx * 6, fy - ty * 6);
@@ -474,8 +582,8 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     ctx.rotate(foreAng);
     ctx.fillStyle = accentColor === topColor ? "rgba(15, 23, 42, 0.28)" : accentColor;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3.5;
-    roundRect(ctx, -7, -limbW * 0.58, 14, limbW * 1.16, 4);
+    ctx.lineWidth = ink ? ink.secondaryW : 3.5;
+    roundRect(ctx, -7, -limbW * 0.58, 14, limbW * 1.16, isBean ? 5.5 : 4);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -484,19 +592,31 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     const skinStartDist = Math.max(8, sleeveLen - 8);
     const skinStart = [shX + ux * skinStartDist, shY + uy * skinStartDist];
     if (armFill) {
-      drawPolylineLimbCel(ctx, [skinStart, [elX, elY], [handX, handY]], limbW, armFill, stroke, rim, shadowAlpha);
+      drawPolylineLimbCel(ctx, [skinStart, [elX, elY], [handX, handY]], limbW, armFill, stroke, rim, shadowAlpha, {
+        lw: ink ? ink.secondaryW : 5,
+        inkRing,
+        ringPad,
+        foldW,
+        darkRim,
+      });
     }
 
     const endPt = [shX + ux * sleeveLen, shY + uy * sleeveLen];
     if (isSideView) {
       const sleeveW = limbW * 1.18;
-      drawPolylineLimbCel(ctx, [[shX, shY], endPt], sleeveW, topColor, stroke, rim, shadowAlpha, { lw: 4.2 });
+      drawPolylineLimbCel(ctx, [[shX, shY], endPt], sleeveW, topColor, stroke, rim, shadowAlpha, {
+        lw: ink ? ink.secondaryW : 4.2,
+        inkRing,
+        ringPad,
+        foldW,
+        darkRim,
+      });
       ctx.save();
       ctx.translate(endPt[0], endPt[1]);
       ctx.rotate(Math.atan2(uy, ux));
       ctx.fillStyle = accentColor === topColor ? "rgba(15, 23, 42, 0.2)" : accentColor;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = ink ? ink.detailW : 3;
       roundRect(ctx, -6, -sleeveW * 0.54, 8, sleeveW * 1.08, 3);
       ctx.fill();
       ctx.stroke();
@@ -505,17 +625,31 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     }
 
     const geo = computeBridgeGeometry(endPt, limbW * 0.62);
-    const lw = 4.2;
+    const lw = ink ? ink.secondaryW : 4.2;
 
     // Open-back outer stroke (leaves inner shoulder-to-torso join seamless)
     ctx.save();
+    if (inkRing) {
+      ctx.strokeStyle = inkRing;
+      ctx.lineWidth = outerShoulderW * 2 + ringPad;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
+      ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+      ctx.stroke();
+    }
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = lw * 2;
+    ctx.lineWidth = ink ? outerShoulderW * 2 : lw * 2;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
     ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+    ctx.stroke();
+    ctx.lineWidth = lw * 2;
+    ctx.beginPath();
+    ctx.moveTo(geo.outPt[0], geo.outPt[1]);
     ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
     ctx.lineTo(geo.pitAnchor[0], geo.pitAnchor[1]);
     ctx.stroke();
@@ -540,10 +674,11 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     ctx.stroke();
     ctx.restore();
 
-    if (rim) {
+    const shortRim = rim || (darkRim && isDarkHexSurface(topColor) ? darkRim : null);
+    if (shortRim) {
       ctx.save();
-      ctx.strokeStyle = rim;
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = shortRim;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
@@ -556,7 +691,10 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
   }
 }
 
-function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale = 1, sideView = false) {
+function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale = 1, sideView = false, styleOpts = {}) {
+  const { ink = null, isBean = false } = styleOpts;
+  const shoeW = ink ? ink.secondaryW : 4.5;
+  const soleW = ink ? ink.foldW : 2.5;
   ctx.save();
   ctx.translate(fx, fy);
   if (shoeScale !== 1) {
@@ -571,7 +709,7 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale 
   }
   if (sideView) {
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = shoeW;
     ctx.lineJoin = "round";
     ctx.fillStyle = shoesColor;
     ctx.beginPath();
@@ -585,23 +723,28 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale 
     ctx.lineTo(-12, -19);
     ctx.quadraticCurveTo(-12, -25, -10, -25);
     ctx.closePath();
+    if (ink?.useInkRing) drawInkRingHalo(ctx, ink.inkRing, shoeW + 2.2 * ink.inkW);
     ctx.fill();
     ctx.stroke();
 
     // Ankle collar cuff
-    ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
-    roundRect(ctx, -10, -24, 15, 6, 3);
-    ctx.fill();
+    if (!isBean) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+      roundRect(ctx, -10, -24, 15, 6, 3);
+      ctx.fill();
+    }
 
     // Side lace detail along instep
-    ctx.strokeStyle = "rgba(248, 250, 252, 0.72)";
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = isBean ? "rgba(248, 250, 252, 0.45)" : "rgba(248, 250, 252, 0.72)";
+    ctx.lineWidth = Math.max(1.8, soleW * 0.9);
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(8, -20);
     ctx.lineTo(13, -19);
-    ctx.moveTo(10, -16);
-    ctx.lineTo(15, -15);
+    if (!isBean) {
+      ctx.moveTo(10, -16);
+      ctx.lineTo(15, -15);
+    }
     ctx.stroke();
 
     // Forward toe cap highlight
@@ -613,7 +756,7 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale 
     // Crisp midsole rubber strip + dark outsole tread
     ctx.fillStyle = "#f8fafc";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = soleW;
     roundRect(ctx, -11, -7, 38, 6, 3);
     ctx.fill();
     ctx.stroke();
@@ -634,26 +777,31 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale 
     return;
   }
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 4.5;
+  ctx.lineWidth = shoeW;
   ctx.fillStyle = shoesColor;
-  roundRect(ctx, -26, -26, 52, 25, 11);
+  roundRect(ctx, -26, -26, 52, 25, isBean ? 12.5 : 11);
+  if (ink?.useInkRing) drawInkRingHalo(ctx, ink.inkRing, shoeW + 2.2 * ink.inkW);
   ctx.fill();
   ctx.stroke();
 
   // Ankle collar cuff
-  ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
-  roundRect(ctx, -14, -25, 28, 7, 3);
-  ctx.fill();
+  if (!isBean) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+    roundRect(ctx, -14, -25, 28, 7, 3);
+    ctx.fill();
+  }
 
   // Subtle lace / strap detail
-  ctx.strokeStyle = "rgba(248, 250, 252, 0.72)";
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = isBean ? "rgba(248, 250, 252, 0.45)" : "rgba(248, 250, 252, 0.72)";
+  ctx.lineWidth = Math.max(1.8, soleW * 0.9);
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(-7, -18);
   ctx.lineTo(2, -18);
-  ctx.moveTo(-5, -14);
-  ctx.lineTo(4, -14);
+  if (!isBean) {
+    ctx.moveTo(-5, -14);
+    ctx.lineTo(4, -14);
+  }
   ctx.stroke();
 
   // Toe cap highlight
@@ -665,7 +813,7 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale 
   // Crisp midsole rubber strip + dark outsole tread
   ctx.fillStyle = "#f8fafc";
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = soleW;
   roundRect(ctx, -24, -8, 48, 7, 3);
   ctx.fill();
   ctx.stroke();
@@ -698,7 +846,8 @@ function getHeadTopClearance(headR, hairStyle, accessories) {
   return headR + clearance;
 }
 
-function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare = 0, isSideView = false) {
+function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare = 0, isSideView = false, isBean = false) {
+  const effectiveR = isBean ? Math.min(tw * 0.4, torsoH * 0.34, 34) : r;
   if (isSideView) {
     const xL = -tw / 2;
     const xR = tw / 2;
@@ -708,9 +857,9 @@ function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare
     const hemOut = clothFlare * 0.26;
     const bL = xL - hemOut + hemShift;
     const bR = xR + hemOut + hemShift;
-    const rad = Math.min(r, tw / 2, torsoH / 2);
-    const chestOut = Math.max(4, tw * 0.09);
-    const backCurve = Math.max(1.5, tw * 0.03);
+    const rad = Math.min(effectiveR, tw / 2, torsoH / 2);
+    const chestOut = isBean ? Math.max(2.5, tw * 0.055) : Math.max(4, tw * 0.09);
+    const backCurve = isBean ? Math.max(1.5, tw * 0.025) : Math.max(1.5, tw * 0.03);
     const chestY = yT + torsoH * 0.34;
     const bellyY = yT + torsoH * 0.72;
 
@@ -742,7 +891,7 @@ function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare
     return;
   }
   if (Math.abs(clothSway) < 0.05 && clothFlare < 0.05) {
-    roundRect(ctx, -tw / 2, shoulderY - 6, tw, torsoH, r);
+    roundRect(ctx, -tw / 2, shoulderY - 6, tw, torsoH, effectiveR);
     return;
   }
   const xL = -tw / 2;
@@ -753,7 +902,7 @@ function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare
   const hemOut = clothFlare * 0.32;
   const bL = xL - hemOut + hemShift;
   const bR = xR + hemOut + hemShift;
-  const rad = Math.min(r, tw / 2, torsoH / 2);
+  const rad = Math.min(effectiveR, tw / 2, torsoH / 2);
 
   ctx.beginPath();
   ctx.moveTo(xL + rad, yT);
@@ -768,7 +917,7 @@ function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare
   ctx.closePath();
 }
 
-function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView = false, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", stroke, shadowAlpha, clothSway, clothFlare, clothFlutter }) {
+function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView = false, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", stroke, shadowAlpha, clothSway, clothFlare, clothFlutter, ink = null, isBean = false }) {
   if (!COAT_FLAP_TOPS.has(top.style)) return;
   const tw = prof.torsoW;
   const fill = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
@@ -778,12 +927,17 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView
   const botY = hipY + flapDrop;
   const sway = clothSway * 0.9;
   const flare = clothFlare * 0.65;
+  const outerW = ink ? ink.outerW : 4.5;
+  const foldW = ink ? ink.foldW : 4.5;
+  const inkRing = ink?.useInkRing ? ink.inkRing : null;
+  const ringW = outerW + 2.6 * (ink?.inkW ?? 1);
 
   ctx.save();
   ctx.fillStyle = fill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 4.5;
+  ctx.lineWidth = outerW;
   ctx.lineJoin = "round";
+  ctx.lineCap = "round";
 
   if (isSideView && !isBackView) {
     const blX = -tw * 0.54 - flare + sway;
@@ -795,19 +949,26 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView
     ctx.quadraticCurveTo(sway, botY + 3 + clothFlutter, blX, botY);
     ctx.quadraticCurveTo(-tw * 0.52 + sway * 0.35, (topY + botY) * 0.55, -tw * 0.48, topY);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.save();
     ctx.clip();
     ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha * 0.65})`;
     ctx.fillRect(-tw, botY - 8, tw * 2, 16);
     ctx.restore();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = outerW;
     ctx.stroke();
 
     // Subtle front coat edge line
-    ctx.beginPath();
-    ctx.moveTo(tw * 0.24, topY + 4);
-    ctx.lineTo(tw * 0.26 + sway * 0.6, botY);
-    ctx.stroke();
+    if (!isBean) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = foldW;
+      ctx.beginPath();
+      ctx.moveTo(tw * 0.24, topY + 4);
+      ctx.lineTo(tw * 0.26 + sway * 0.6, botY);
+      ctx.stroke();
+    }
   } else if (isBackView) {
     const blX = -tw * 0.54 - flare + sway;
     const brX = tw * 0.54 + flare + sway;
@@ -818,15 +979,19 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView
     ctx.quadraticCurveTo(sway, botY + 4 + clothFlutter, blX, botY);
     ctx.quadraticCurveTo(-tw * 0.52 + sway * 0.35, (topY + botY) * 0.5, -tw * 0.46, topY);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.save();
     ctx.clip();
     ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
     ctx.fillRect(tw * 0.14, topY, tw * 0.6, flapDrop + 24);
     ctx.restore();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = outerW;
     ctx.stroke();
 
     // Center coat vent slit
+    ctx.lineWidth = foldW;
     ctx.beginPath();
     ctx.moveTo(sway * 0.5, hipY + 4);
     ctx.lineTo(sway, botY + 2);
@@ -846,6 +1011,7 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView
       ctx.quadraticCurveTo(sx * tw * 0.5 + sway * 0.35, (topY + yEnd) * 0.55, outerBotX, yEnd);
       ctx.quadraticCurveTo((outerBotX + innerBotX) * 0.5, yEnd + 3 + clothFlutter * sx, innerBotX, yEnd);
       ctx.closePath();
+      if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
       ctx.fill();
 
       ctx.save();
@@ -856,22 +1022,27 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView
         ctx.fillRect(innerTopX - 4, topY, tw, flapDrop + 24);
       }
       ctx.restore();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = outerW;
       ctx.stroke();
     }
   }
   ctx.restore();
 }
 
-function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway = 0, isSideView = false }) {
+function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway = 0, isSideView = false, isBean = false, ink = null }) {
   const accent = top.accent || "#f8fafc";
   const tw = prof.torsoW;
+  const secW = ink ? ink.secondaryW : 3.8;
+  const detW = ink ? ink.detailW : 3;
+  const foldW = ink ? ink.foldW : 2.4;
 
   if (isSideView) {
     if (top.style === "hoodie") {
       // Back-draped hood cowl (-X) + snug side collar + front drawstring + front kangaroo pocket
       ctx.fillStyle = top.color || "#3b82f6";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.8;
+      ctx.lineWidth = secW;
       roundRect(ctx, -tw * 0.56, shoulderY - 14, 22, 24, 9);
       ctx.fill();
       ctx.stroke();
@@ -881,7 +1052,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
 
       const dx = tw * 0.28;
       ctx.strokeStyle = accent;
-      ctx.lineWidth = 3.6;
+      ctx.lineWidth = detW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(dx, shoulderY + 5);
@@ -893,7 +1064,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
 
       ctx.fillStyle = accent === (top.color || "#3b82f6") ? "rgba(15, 23, 42, 0.16)" : accent;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = isBean ? foldW : detW;
       ctx.beginPath();
       ctx.moveTo(tw * 0.04, hipY - 46);
       ctx.lineTo(tw * 0.42, hipY - 46);
@@ -901,12 +1072,12 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       ctx.lineTo(tw * 0.02, hipY - 18);
       ctx.closePath();
       ctx.fill();
-      ctx.stroke();
+      if (!isBean) ctx.stroke();
     } else if (top.style === "jacket" || top.style === "trench" || top.style === "lab_coat" || top.style === "cardigan") {
       ctx.fillStyle = accent;
       ctx.fillRect(tw * 0.14, shoulderY - 3, tw * 0.34, torsoH - 8);
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.beginPath();
       ctx.moveTo(tw * 0.14, shoulderY - 2);
       ctx.lineTo(tw * 0.34, shoulderY + 20);
@@ -914,6 +1085,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       ctx.stroke();
 
       ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
+      ctx.lineWidth = isBean ? foldW : detW;
       ctx.beginPath();
       ctx.moveTo(tw * 0.14, shoulderY - 1);
       ctx.lineTo(tw * 0.38, shoulderY + 24);
@@ -922,16 +1094,16 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       ctx.lineTo(tw * 0.14, shoulderY + 50);
       ctx.closePath();
       ctx.fill();
-      ctx.stroke();
+      if (!isBean) ctx.stroke();
 
       if (top.style === "trench") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.16)";
         roundRect(ctx, -tw * 0.18, shoulderY - 4, tw * 0.36, 10, 4);
         ctx.fill();
-        ctx.stroke();
+        if (!isBean) ctx.stroke();
         ctx.fillStyle = "#451a03";
         ctx.fillRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
-        ctx.strokeRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
+        if (!isBean) ctx.strokeRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
         ctx.fillStyle = "#facc15";
         roundRect(ctx, tw * 0.22, hipY - 40, 14, 18, 3);
         ctx.fill();
@@ -948,24 +1120,26 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       if (top.style === "cardigan") {
         ctx.fillStyle = "#b91c1c";
         ctx.fillRect(tw * 0.26, shoulderY + 12, 10, 58);
-        ctx.strokeRect(tw * 0.26, shoulderY + 12, 10, 58);
+        if (!isBean) ctx.strokeRect(tw * 0.26, shoulderY + 12, 10, 58);
       }
 
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      roundRect(ctx, -tw * 0.08, hipY - 52, tw * 0.34, 22, 4);
-      ctx.fill();
-      ctx.stroke();
-      if (top.style === "lab_coat") {
-        roundRect(ctx, tw * 0.14, shoulderY + 26, 16, 20, 4);
+      if (!isBean) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+        roundRect(ctx, -tw * 0.08, hipY - 52, tw * 0.34, 22, 4);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = "#0ea5e9";
-        ctx.fillRect(tw * 0.18, shoulderY + 20, 4, 8);
+        if (top.style === "lab_coat") {
+          roundRect(ctx, tw * 0.14, shoulderY + 26, 16, 20, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#0ea5e9";
+          ctx.fillRect(tw * 0.18, shoulderY + 20, 4, 8);
+        }
       }
     } else if (top.style === "uniform") {
       ctx.fillStyle = "#f8fafc";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = foldW;
       ctx.beginPath();
       ctx.moveTo(tw * 0.04, shoulderY - 4);
       ctx.lineTo(tw * 0.28, shoulderY + 14);
@@ -983,7 +1157,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       ctx.lineTo(tw * 0.22, shoulderY + 64);
       ctx.closePath();
       ctx.fill();
-      ctx.stroke();
+      if (!isBean) ctx.stroke();
 
       ctx.fillStyle = "#facc15";
       ctx.beginPath();
@@ -1000,7 +1174,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     } else if (top.style === "chef_coat") {
       ctx.fillStyle = accent;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       roundRect(ctx, -tw * 0.4, shoulderY - 5, tw * 0.84, 16, 6);
       ctx.fill();
       ctx.stroke();
@@ -1012,7 +1186,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       }
     } else if (top.style === "apron") {
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = secW;
       ctx.fillStyle = accent;
       ctx.fillRect(tw * 0.14, shoulderY - 6, 10, 22);
       ctx.fillRect(-tw * 0.5 + 2, hipY - 40, tw - 4, 8);
@@ -1020,16 +1194,18 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       roundRect(ctx, -tw * 0.08 + apronSway * 0.4, shoulderY + 14, tw * 0.56, torsoH - 18, 8);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "rgba(0,0,0,0.18)";
-      roundRect(ctx, tw * 0.04 + apronSway * 0.4, hipY - 56, tw * 0.34, 30, 6);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.4)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      if (!isBean) {
+        ctx.fillStyle = "rgba(0,0,0,0.18)";
+        roundRect(ctx, tw * 0.04 + apronSway * 0.4, hipY - 56, tw * 0.34, 30, 6);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.4)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     } else if (top.style === "blouse" || isDress) {
       ctx.fillStyle = accent;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.beginPath();
       ctx.moveTo(0, shoulderY - 4);
       ctx.lineTo(tw * 0.28, shoulderY + 24);
@@ -1048,7 +1224,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     } else if (top.style === "chut_thai" || top.style === "isaan_mor_lam") {
       ctx.fillStyle = accent;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.beginPath();
       ctx.moveTo(-tw * 0.34, shoulderY - 4);
       ctx.lineTo(-tw * 0.04, shoulderY - 4);
@@ -1063,30 +1239,34 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     } else {
       ctx.fillStyle = accent;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.beginPath();
       ctx.ellipse(tw * 0.14, shoulderY - 2, 16, 10, 0, 0, Math.PI);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      roundRect(ctx, tw * 0.14, shoulderY + 26, 16, 18, 4);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      if (!isBean) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+        roundRect(ctx, tw * 0.14, shoulderY + 26, 16, 18, 4);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
 
     if (!isDress && bottom.style !== "skirt") {
       ctx.fillStyle = "#1c1917";
       ctx.fillRect(-tw / 2 + 4, hipY - 17, tw - 8, 12);
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(-tw * 0.2, hipY - 18, 5, 14);
+      if (!isBean) {
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(-tw * 0.2, hipY - 18, 5, 14);
+      }
       ctx.fillStyle = "#facc15";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = foldW;
       roundRect(ctx, tw * 0.22, hipY - 19, 14, 15, 3);
       ctx.fill();
-      ctx.stroke();
+      if (!isBean) ctx.stroke();
     }
     return;
   }
@@ -1095,7 +1275,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     // Hood collar wrap + drawstring eyelets + aglets
     ctx.fillStyle = top.color || "#3b82f6";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = secW;
     roundRect(ctx, -32, shoulderY - 12, 64, 22, 11);
     ctx.fill();
     ctx.stroke();
@@ -1130,7 +1310,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     // Kangaroo pocket with slanted openings & stitched hem
     ctx.fillStyle = accent === (top.color || "#3b82f6") ? "rgba(15, 23, 42, 0.16)" : accent;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = isBean ? foldW : detW;
     ctx.beginPath();
     ctx.moveTo(-tw * 0.24, hipY - 48);
     ctx.lineTo(tw * 0.24, hipY - 48);
@@ -1138,20 +1318,22 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.lineTo(-tw * 0.34, hipY - 18);
     ctx.closePath();
     ctx.fill();
-    ctx.stroke();
+    if (!isBean) ctx.stroke();
 
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.2)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-tw * 0.21, hipY - 43);
-    ctx.lineTo(tw * 0.21, hipY - 43);
-    ctx.stroke();
+    if (!isBean) {
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.2)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-tw * 0.21, hipY - 43);
+      ctx.lineTo(tw * 0.21, hipY - 43);
+      ctx.stroke();
+    }
   } else if (top.style === "jacket" || top.style === "trench" || top.style === "lab_coat" || top.style === "cardigan") {
     // Inner shirt panel + pointed collar V-neck
     ctx.fillStyle = accent;
     ctx.fillRect(-tw * 0.18, shoulderY - 3, tw * 0.36, torsoH - 8);
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     ctx.beginPath();
     ctx.moveTo(-tw * 0.18, shoulderY - 2);
     ctx.lineTo(0, shoulderY + 22);
@@ -1161,7 +1343,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     // Crisp notched lapels with outline fold
     ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = isBean ? foldW : detW;
     for (const sx of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(sx * tw * 0.18, shoulderY - 1);
@@ -1171,18 +1353,18 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       ctx.lineTo(sx * tw * 0.18, shoulderY + 52);
       ctx.closePath();
       ctx.fill();
-      ctx.stroke();
+      if (!isBean) ctx.stroke();
     }
 
     if (top.style === "trench") {
       // Shoulder storm-flaps (epaulets)
       ctx.fillStyle = "rgba(15, 23, 42, 0.16)";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = foldW;
       for (const sx of [-1, 1]) {
         roundRect(ctx, sx < 0 ? -tw * 0.39 : tw * 0.19, shoulderY - 4, tw * 0.2, 11, 4);
         ctx.fill();
-        ctx.stroke();
+        if (!isBean) ctx.stroke();
       }
       // Double-breasted buttons
       ctx.fillStyle = "#334155";
@@ -1196,9 +1378,9 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
       // Trench belt + metallic buckle + tail
       ctx.fillStyle = "#451a03";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.fillRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
-      ctx.strokeRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
+      if (!isBean) ctx.strokeRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
       ctx.fillStyle = "#facc15";
       roundRect(ctx, -10, hipY - 40, 20, 18, 3);
       ctx.fill();
@@ -1222,33 +1404,35 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     if (top.style === "cardigan") {
       ctx.fillStyle = "#b91c1c";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = foldW;
       ctx.fillRect(-7, shoulderY + 12, 14, 62);
-      ctx.strokeRect(-7, shoulderY + 12, 14, 62);
+      if (!isBean) ctx.strokeRect(-7, shoulderY + 12, 14, 62);
     }
 
     // Side welt pockets (and chest pocket on lab_coat)
-    ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
-    for (const sx of [-1, 1]) {
-      const px = sx < 0 ? -tw * 0.41 : tw * 0.19;
-      roundRect(ctx, px, hipY - 52, tw * 0.22, 22, 4);
-      ctx.fill();
-      ctx.stroke();
-    }
-    if (top.style === "lab_coat") {
-      roundRect(ctx, tw * 0.18, shoulderY + 26, 20, 22, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#0ea5e9";
-      ctx.fillRect(tw * 0.18 + 5, shoulderY + 20, 4, 9);
+    if (!isBean) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = foldW;
+      for (const sx of [-1, 1]) {
+        const px = sx < 0 ? -tw * 0.41 : tw * 0.19;
+        roundRect(ctx, px, hipY - 52, tw * 0.22, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (top.style === "lab_coat") {
+        roundRect(ctx, tw * 0.18, shoulderY + 26, 20, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#0ea5e9";
+        ctx.fillRect(tw * 0.18 + 5, shoulderY + 20, 4, 9);
+      }
     }
   } else if (top.style === "uniform") {
     // Shirt collar + necktie + gold shield badge + chest pocket + duty belt
     ctx.fillStyle = "#f8fafc";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = foldW;
     ctx.beginPath();
     ctx.moveTo(-22, shoulderY - 4);
     ctx.lineTo(0, shoulderY + 14);
@@ -1266,7 +1450,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.lineTo(-8, shoulderY + 64);
     ctx.closePath();
     ctx.fill();
-    ctx.stroke();
+    if (!isBean) ctx.stroke();
 
     // Metallic shield badge
     ctx.fillStyle = "#facc15";
@@ -1281,10 +1465,12 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.stroke();
 
     // Left pocket flap
-    ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
-    roundRect(ctx, -tw * 0.36, shoulderY + 28, 24, 18, 3);
-    ctx.fill();
-    ctx.stroke();
+    if (!isBean) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
+      roundRect(ctx, -tw * 0.36, shoulderY + 28, 24, 18, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // Duty belt
     ctx.fillStyle = "#111827";
@@ -1297,17 +1483,19 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     // Mandarin collar + double-breasted seam + dual button rows
     ctx.fillStyle = accent;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     roundRect(ctx, -28, shoulderY - 5, 56, 18, 7);
     ctx.fill();
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.moveTo(14, shoulderY + 13);
-    ctx.lineTo(14, hipY - 18);
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.25)";
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    if (!isBean) {
+      ctx.beginPath();
+      ctx.moveTo(14, shoulderY + 13);
+      ctx.lineTo(14, hipY - 18);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.25)";
+      ctx.lineWidth = foldW;
+      ctx.stroke();
+    }
 
     for (const bx of [-16, 16]) {
       for (const by of [shoulderY + 34, shoulderY + 62, shoulderY + 90]) {
@@ -1323,7 +1511,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     }
   } else if (top.style === "apron") {
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = secW;
     ctx.fillStyle = accent;
     ctx.fillRect(-tw * 0.3, shoulderY - 6, 12, 24);
     ctx.fillRect(tw * 0.3 - 12, shoulderY - 6, 12, 24);
@@ -1352,23 +1540,25 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.fill();
     ctx.stroke();
     // Front divided pocket + pen detail
-    ctx.fillStyle = "rgba(0,0,0,0.18)";
-    roundRect(ctx, -tw * 0.25, hipY - 58, tw * 0.5, 34, 8);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.4)";
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, hipY - 56);
-    ctx.lineTo(0, hipY - 26);
-    ctx.stroke();
-    ctx.fillStyle = "#f59e0b";
-    ctx.fillRect(tw * 0.11, hipY - 66, 5, 12);
+    if (!isBean) {
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      roundRect(ctx, -tw * 0.25, hipY - 58, tw * 0.5, 34, 8);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.4)";
+      ctx.lineWidth = foldW;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, hipY - 56);
+      ctx.lineTo(0, hipY - 26);
+      ctx.stroke();
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(tw * 0.11, hipY - 66, 5, 12);
+    }
   } else if (top.style === "blouse" || isDress) {
     // Crisp sailor / V-collar + ribbon bow
     ctx.fillStyle = accent;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     ctx.beginPath();
     ctx.moveTo(-28, shoulderY - 4);
     ctx.lineTo(0, shoulderY + 26);
@@ -1389,7 +1579,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     // Diagonal Sabai wrap + gold waist trim
     ctx.fillStyle = accent;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     ctx.beginPath();
     ctx.moveTo(-tw * 0.38, shoulderY - 4);
     ctx.lineTo(-tw * 0.08, shoulderY - 4);
@@ -1404,7 +1594,7 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     // Pha Khao Ma diagonal sash + Mandarin button strip
     ctx.fillStyle = accent;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     ctx.beginPath();
     ctx.moveTo(tw * 0.38, shoulderY - 4);
     ctx.lineTo(tw * 0.14, shoulderY - 4);
@@ -1414,50 +1604,56 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
     ctx.fill();
     ctx.stroke();
   } else {
-    // Default T-shirt: ribbed crew-neck collar + hem stitch + subtle chest pocket
+    // Default T-shirt: ribbed crew-neck collar + subtle chest pocket (omitted in clean bean mode)
     ctx.fillStyle = accent;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     ctx.beginPath();
     ctx.ellipse(0, shoulderY - 2, 23, 12, 0, 0, Math.PI);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-    roundRect(ctx, tw * 0.12, shoulderY + 26, 20, 22, 4);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    if (!isBean) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+      roundRect(ctx, tw * 0.12, shoulderY + 26, 20, 22, 4);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
   }
 
   // Waistband / belt + buckle + pocket slant detail for pants outfits
   if (!isDress && bottom.style !== "skirt") {
     ctx.fillStyle = "#1c1917";
     ctx.fillRect(-tw / 2 + 4, hipY - 17, tw - 8, 12);
-    // Belt loops
-    ctx.fillStyle = "#334155";
-    ctx.fillRect(-tw * 0.28, hipY - 18, 6, 14);
-    ctx.fillRect(tw * 0.28 - 6, hipY - 18, 6, 14);
+    if (!isBean) {
+      // Belt loops
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(-tw * 0.28, hipY - 18, 6, 14);
+      ctx.fillRect(tw * 0.28 - 6, hipY - 18, 6, 14);
+    }
     // Metallic belt buckle frame
     ctx.fillStyle = "#facc15";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
-    roundRect(ctx, -10, hipY - 19, 20, 15, 3);
+    ctx.lineWidth = foldW;
+    roundRect(ctx, -10, hipY - 19, 20, 15, isBean ? 4 : 3);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#1c1917";
-    ctx.fillRect(-4, hipY - 15, 8, 7);
+    if (!isBean) {
+      ctx.stroke();
+      ctx.fillStyle = "#1c1917";
+      ctx.fillRect(-4, hipY - 15, 8, 7);
+    }
   }
 }
 
-function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, isSideView = false, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos" }) {
+function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, isSideView = false, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", ink = null }) {
   const strapColor = isSilhouette ? "#0b101b" : darkenHexColor(packColor, 0.14);
   const strapW = Math.max(10, Math.round(prof.torsoW * (isSideView ? 0.18 : 0.11)));
   const strapH = Math.round(torsoH * 0.56);
   const xOff = prof.torsoW * 0.27;
   ctx.save();
-  ctx.lineWidth = 3;
+  ctx.lineWidth = ink ? ink.detailW : 3;
   ctx.strokeStyle = stroke;
   const strapXs = isSideView ? [prof.torsoW * 0.08] : [-xOff, xOff];
   for (const cx of strapXs) {
@@ -1474,27 +1670,29 @@ function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, s
   ctx.restore();
 }
 
-function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, isSilhouette = styleMode === "2d-atmos", stroke, rim }) {
+function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, isSilhouette = styleMode === "2d-atmos", stroke, rim, ink = null }) {
   const isAtmos = isSilhouette;
+  const secW = ink ? ink.secondaryW : 4;
+  const detW = ink ? ink.detailW : 3.5;
   const scarf = accessories.find((a) => a.type === "scarf");
   if (scarf) {
     ctx.fillStyle = isAtmos ? "#0f172a" : (scarf.color || "#dc2626");
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = secW;
     roundRect(ctx, -38, shoulderY - 16, 76, 24, 10);
     ctx.fill();
     ctx.stroke();
   } else if (top.style === "hoodie") {
     ctx.fillStyle = isAtmos ? "#0f172a" : (top.color || "#3b82f6");
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = secW;
     roundRect(ctx, -34, shoulderY - 22, 68, 32, 14);
     ctx.fill();
     ctx.stroke();
   } else if (top.style === "jacket" || top.style === "trench" || top.style === "lab_coat" || top.style === "uniform" || top.style === "blouse") {
     ctx.fillStyle = isAtmos ? "#0f172a" : (top.accent || "#f8fafc");
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = detW;
     roundRect(ctx, -28, shoulderY - 14, 56, 18, 6);
     ctx.fill();
     ctx.stroke();
@@ -1545,7 +1743,7 @@ function computeBlinkLidCover(t, seed) {
  * cleanly across discrete phoneme shapes (`closed-line`, `teeth-rect`, `open-tongue`, `wide-O`)
  * driven by `amp` and quantized speech cadence (`Math.floor(t * 18)`).
  */
-function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed = 1, isSideView = false }) {
+function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed = 1, isSideView = false, isBean = false }) {
   const speechStep = Math.floor((Number.isFinite(t) ? t : 0) * 18);
   const mwScale = isSideView ? 0.84 : 1;
   let phoneme;
@@ -1593,6 +1791,34 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
   if (phoneme === "teeth-rect") {
     const w = ((isTired ? 9 : isHappy ? 12.5 : 10.5) + amp * 3.5) * mwScale;
     const h = 6 + amp * 4.5;
+    if (isBean) {
+      ctx.save();
+      ctx.fillStyle = "#fff9f7";
+      ctx.beginPath();
+      if (isHappy) {
+        const topY = mouthY - 2.5;
+        const botY = mouthY + h * 0.72;
+        ctx.moveTo(mouthX - w, topY);
+        ctx.quadraticCurveTo(mouthX, mouthY + 1.5, mouthX + w, topY);
+        ctx.quadraticCurveTo(mouthX + w * 0.85, botY, mouthX, botY + 1.5);
+        ctx.quadraticCurveTo(mouthX - w * 0.85, botY, mouthX - w, topY);
+        ctx.closePath();
+      } else if (isDownMood) {
+        const cornerY = mouthY + (isAngry ? 4 : 5);
+        const topY = mouthY - (isAngry ? 3 : 1);
+        ctx.moveTo(mouthX - w, cornerY);
+        ctx.quadraticCurveTo(mouthX, topY, mouthX + w, cornerY);
+        ctx.quadraticCurveTo(mouthX, cornerY + h * 0.58, mouthX - w, cornerY);
+        ctx.closePath();
+      } else {
+        const rad = Math.min(5, h * 0.5);
+        ctx.roundRect(mouthX - w * 0.92, mouthY - h * 0.42, w * 1.84, h * 0.92, rad);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
@@ -1676,7 +1902,7 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
     return;
   }
 
-  // `open-tongue`: mood-preserving cavity with upper teeth bar and tongue ellipse
+  // `open-tongue`: mood-preserving cavity with upper teeth bar (clean bean curve in bean mode) and tongue ellipse
   if (isHappy) {
     const w = (12 + amp * 4) * mwScale;
     const drop = 5 + amp * 15;
@@ -1688,8 +1914,10 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
     ctx.save();
     ctx.fill();
     ctx.clip();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(mouthX - w * 0.72, mouthY - 5, w * 1.44, 5);
+    if (!isBean) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(mouthX - w * 0.72, mouthY - 5, w * 1.44, 5);
+    }
     ctx.fillStyle = "#fb7185";
     ctx.beginPath();
     ctx.ellipse(mouthX, mouthY + drop * 0.62, w * 0.48, Math.max(3, drop * 0.28), 0, 0, Math.PI * 2);
@@ -1710,8 +1938,10 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
     ctx.save();
     ctx.fill();
     ctx.clip();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(mouthX - w * 0.65, mouthY - 4, w * 1.4, 4.5);
+    if (!isBean) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(mouthX - w * 0.65, mouthY - 4, w * 1.4, 4.5);
+    }
     ctx.fillStyle = "#fb7185";
     ctx.beginPath();
     ctx.ellipse(mouthX + 1, mouthY + openH * 0.54, w * 0.46, Math.max(2.8, openH * 0.28), 0, 0, Math.PI * 2);
@@ -1734,7 +1964,7 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
     ctx.save();
     ctx.fill();
     ctx.clip();
-    if (isAngry && openH > 6.5) {
+    if (!isBean && isAngry && openH > 6.5) {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(mouthX - w * 0.65, topArchY, w * 1.3, 4.5);
     }
@@ -1757,8 +1987,10 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
   ctx.save();
   ctx.fill();
   ctx.clip();
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(mouthX - w * 0.72, mouthY - 4.5, w * 1.44, 4.5);
+  if (!isBean) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(mouthX - w * 0.72, mouthY - 4.5, w * 1.44, 4.5);
+  }
   ctx.fillStyle = "#fb7185";
   ctx.beginPath();
   ctx.ellipse(mouthX, mouthY + drop * 0.64, Math.min(7.5, w * 0.52), Math.max(2.8, drop * 0.3), 0, 0, Math.PI * 2);
@@ -1767,7 +1999,29 @@ function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed 
   ctx.stroke();
 }
 
-function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed }) {
+function drawBeanTaperedBrow(ctx, x0, y0, cx, cy, x1, y1, color, baseW = 3.2) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const rInner = Math.max(1.2, baseW * 0.58);
+  const rMid = Math.max(1.0, baseW * 0.46);
+  const rOuter = Math.max(0.65, baseW * 0.24);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x0 + nx * rInner, y0 + ny * rInner);
+  ctx.quadraticCurveTo(cx + nx * rMid, cy + ny * rMid, x1 + nx * rOuter, y1 + ny * rOuter);
+  ctx.quadraticCurveTo(x1 + (dx / len) * rOuter * 1.2, y1 + (dy / len) * rOuter * 1.2, x1 - nx * rOuter, y1 - ny * rOuter);
+  ctx.quadraticCurveTo(cx - nx * rMid, cy - ny * rMid, x0 - nx * rInner, y0 - ny * rInner);
+  ctx.quadraticCurveTo(x0 - (dx / len) * rInner * 0.9, y0 - (dy / len) * rInner * 0.9, x0 + nx * rInner, y0 + ny * rInner);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed, isBean = false, ink = null }) {
   const lidCover = !["shock", "pop", "surprised", "cool", "sleepy"].includes(expr)
     ? computeBlinkLidCover(t, seed)
     : 0;
@@ -1777,8 +2031,12 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   const boldBrows = face.brows === "bold";
   const turnDir = isSideView ? 1 : (lookShift > 0 ? 1 : lookShift < 0 ? -1 : 0);
   const turnAbs = isSideView ? 1 : Math.min(1, Math.abs(lookShift) / 12);
-  const eyeSpread = 22;
+  const eyeSpread = isBean ? 23 : 22;
   const sR = headR / 64;
+  const detW = ink ? ink.detailW : 3;
+  const noseW = ink ? ink.noseW : 3.6;
+  const lashW = ink ? (isBean ? Math.min(3.2 * ink.inkW, detW * 1.08) : ink.lashW) : 4.5;
+  const browBaseW = ink ? (boldBrows ? 4.4 * ink.inkW : ink.browW) : (boldBrows ? 5.6 : 3.8);
 
   for (const sx of [-1, 1]) {
     const isFarSideEye = isSideView && sx > 0;
@@ -1786,7 +2044,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     if (fullBlink) {
       const blinkR = isSideView ? (isFarSideEye ? 6.5 : 9) : 10;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = detW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.arc(ex, eyeY - 2, blinkR, Math.PI * 0.15, Math.PI * 0.85);
@@ -1794,7 +2052,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     } else if (expr === "sleepy") {
       const blinkR = isSideView ? (isFarSideEye ? 6.5 : 9) : 10;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = detW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.arc(ex, eyeY + 1, blinkR, Math.PI * 0.12, Math.PI * 0.88);
@@ -1805,8 +2063,8 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.save();
       ctx.fillStyle = "#0f172a";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.5;
-      roundRect(ctx, ex - lensHalf, eyeY - 9, lensW, 19, 6);
+      ctx.lineWidth = detW;
+      roundRect(ctx, ex - lensHalf, eyeY - 9, lensW, 19, isBean ? 8 : 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
@@ -1819,7 +2077,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.fill();
       ctx.restore();
     } else {
-      const baseRx = expr === "pop" ? 12.5 : expr === "shock" || expr === "surprised" || expr === "scared" ? 11 : 10;
+      const baseRx = expr === "pop" ? 12.5 : expr === "shock" || expr === "surprised" || expr === "scared" ? 11 : (isBean ? 9.5 : 10);
       const rx = isSideView
         ? baseRx * (isFarSideEye ? 0.56 : 0.84)
         : baseRx * (turnDir !== 0 ? (sx * turnDir > 0 ? 1 - 0.1 * turnAbs : 1) : 1);
@@ -1829,34 +2087,36 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
         : expr === "shock" || expr === "surprised" || expr === "scared"
           ? 13.5
           : expr === "tired"
-            ? 8.5
+            ? (isBean ? 9.2 : 8.5)
             : expr === "angry" || expr === "serious" || expr === "smug" || expr === "side" || expr === "cry"
-              ? 10.5
-              : 12;
+              ? (isBean ? 11 : 10.5)
+              : (isBean ? 12.6 : 12);
 
       ctx.save();
       ctx.fillStyle = "#ffffff";
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.beginPath();
       ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.clip();
 
-      // Upper eyelid tint shadow inside sclera
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.fillRect(
-        ex - rx - 2,
-        eyeY - ry - 2,
-        rx * 2 + 4,
-        expr === "tired"
-          ? ry * 0.95
-          : expr === "serious" || expr === "angry" || expr === "smug" || expr === "side"
-            ? ry * 0.72
-            : expr === "pop" || expr === "shock"
-              ? ry * 0.25
-              : ry * 0.45
-      );
+      // Upper eyelid tint shadow inside sclera (omitted in crisp bean eyes)
+      if (!isBean) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+        ctx.fillRect(
+          ex - rx - 2,
+          eyeY - ry - 2,
+          rx * 2 + 4,
+          expr === "tired"
+            ? ry * 0.95
+            : expr === "serious" || expr === "angry" || expr === "smug" || expr === "side"
+              ? ry * 0.72
+              : expr === "pop" || expr === "shock"
+                ? ry * 0.25
+                : ry * 0.45
+        );
+      }
 
       // Iris + crisp pupil + dual catchlights
       const rawGazeX = isSideView
@@ -1905,8 +2165,37 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
         ctx.fill();
       }
 
-      // Angry / serious / tired / smug / side upper lid clip mask
-      if (expr === "angry") {
+      // Angry / serious / tired / smug / side upper lid mask (clean skin lid in bean mode, no heavy dark rectangles)
+      if (isBean) {
+        if (expr === "angry") {
+          ctx.fillStyle = skin;
+          ctx.beginPath();
+          ctx.moveTo(ex - rx - 2, eyeY - ry - 2);
+          ctx.lineTo(ex + rx + 2, eyeY - ry - 2);
+          ctx.lineTo(ex + rx + 2, eyeY - (sx > 0 ? 4 : 0));
+          ctx.lineTo(ex - rx - 2, eyeY - (sx > 0 ? 0 : 4));
+          ctx.closePath();
+          ctx.fill();
+        } else if (expr === "tired") {
+          ctx.fillStyle = skin;
+          ctx.beginPath();
+          ctx.moveTo(ex - rx - 2, eyeY - ry - 2);
+          ctx.lineTo(ex + rx + 2, eyeY - ry - 2);
+          ctx.lineTo(ex + rx + 2, eyeY - 1);
+          ctx.quadraticCurveTo(ex, eyeY + 1.5, ex - rx - 2, eyeY - 1);
+          ctx.closePath();
+          ctx.fill();
+        } else if (expr === "smug" || expr === "side") {
+          ctx.fillStyle = skin;
+          ctx.beginPath();
+          ctx.moveTo(ex - rx - 2, eyeY - ry - 2);
+          ctx.lineTo(ex + rx + 2, eyeY - ry - 2);
+          ctx.lineTo(ex + rx + 2, eyeY - 4);
+          ctx.quadraticCurveTo(ex, eyeY - 2.5, ex - rx - 2, eyeY - 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (expr === "angry") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
         ctx.beginPath();
         ctx.moveTo(ex - rx - 2, eyeY - ry - 2);
@@ -1936,9 +2225,9 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       }
       ctx.restore();
 
-      // Outer eye stroke + thick upper eyelash + subtle outer flick
+      // Outer eye stroke + crisp upper eyelash
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = detW;
       ctx.beginPath();
       ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -1946,29 +2235,29 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       if (halfBlink) {
         const lidY = eyeY - ry + ry * 2 * lidCover;
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = 4.2;
+        ctx.lineWidth = lashW;
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(ex - rx, lidY);
         ctx.quadraticCurveTo(ex, lidY + 3.5, ex + rx, lidY);
         ctx.stroke();
       } else {
-        const lashW = isSideView ? rx : 10;
-        ctx.lineWidth = 4.5;
+        const lashHalf = isSideView ? rx : (isBean ? rx : 10);
+        ctx.lineWidth = lashW;
         ctx.lineCap = "round";
         ctx.beginPath();
         if (expr === "angry") {
-          ctx.moveTo(ex - sx * lashW, eyeY - 2);
-          ctx.lineTo(ex + sx * (lashW + 1), eyeY - 7);
+          ctx.moveTo(ex - sx * lashHalf, eyeY - 2);
+          ctx.lineTo(ex + sx * (lashHalf + 1), eyeY - 7);
         } else if (expr === "serious") {
-          ctx.moveTo(ex - lashW, eyeY - 5);
-          ctx.lineTo(ex + lashW, eyeY - 5);
+          ctx.moveTo(ex - lashHalf, eyeY - 5);
+          ctx.lineTo(ex + lashHalf, eyeY - 5);
         } else if (expr === "tired") {
-          ctx.moveTo(ex - lashW, eyeY - 1);
-          ctx.lineTo(ex + lashW, eyeY - 1);
+          ctx.moveTo(ex - lashHalf, eyeY - 1);
+          ctx.lineTo(ex + lashHalf, eyeY - 1);
         } else if (expr === "smug" || expr === "side") {
-          ctx.moveTo(ex - lashW, eyeY - 4);
-          ctx.lineTo(ex + lashW, eyeY - 4);
+          ctx.moveTo(ex - lashHalf, eyeY - 4);
+          ctx.lineTo(ex + lashHalf, eyeY - 4);
         } else if (isSideView) {
           ctx.moveTo(ex - rx, eyeY - ry * 0.45);
           ctx.quadraticCurveTo(ex, eyeY - ry - 1.5, ex + rx, eyeY - ry * 0.45);
@@ -1979,59 +2268,95 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       }
     }
 
-    // Expression-aware Eyebrows
+    // Expression-aware Eyebrows (tapered smooth curved brows in bean mode)
     const browHalfW = isSideView ? (isFarSideEye ? 6.5 : 9) : 11;
-    ctx.strokeStyle = hairColor;
-    ctx.lineWidth = boldBrows ? 5.6 : 3.8;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    if (expr === "happy" || expr === "whistle") {
-      ctx.moveTo(ex - browHalfW, eyeY - 19);
-      ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 19);
-    } else if (expr === "sad" || expr === "cry") {
-      ctx.moveTo(ex - browHalfW, eyeY - 18 - sx * 3.5);
-      ctx.lineTo(ex + browHalfW, eyeY - 18 + sx * 3.5);
-    } else if (expr === "angry") {
-      ctx.moveTo(ex - browHalfW, eyeY - 19 + sx * 4.5);
-      ctx.lineTo(ex + browHalfW, eyeY - 19 - sx * 4.5);
-    } else if (expr === "surprised" || expr === "shock" || expr === "pop") {
-      const liftY = expr === "pop" ? 25 : 23;
-      ctx.moveTo(ex - browHalfW, eyeY - liftY);
-      ctx.quadraticCurveTo(ex, eyeY - (liftY + 7), ex + browHalfW, eyeY - liftY);
-    } else if (expr === "scared") {
-      ctx.moveTo(ex - browHalfW, eyeY - 21 - sx * 4);
-      ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 21 + sx * 4);
-    } else if (expr === "curious") {
-      const lift = sx > 0 ? -5 : 1;
-      ctx.moveTo(ex - browHalfW, eyeY - 19 + lift);
-      ctx.quadraticCurveTo(ex, eyeY - 22 + lift * 1.3, ex + browHalfW, eyeY - 19 + lift);
-    } else if (expr === "serious") {
-      ctx.moveTo(ex - browHalfW, eyeY - 14);
-      ctx.lineTo(ex + browHalfW, eyeY - 14);
-    } else if (expr === "smug" || expr === "side") {
-      if (sx > 0) {
-        ctx.moveTo(ex - browHalfW, eyeY - 22);
-        ctx.quadraticCurveTo(ex, eyeY - 27, ex + browHalfW, eyeY - 21);
+    if (isBean) {
+      const innerSign = isSideView ? (sx < 0 ? 1 : -1) : -sx;
+      const outerSign = -innerSign;
+      const xIn = ex + innerSign * browHalfW;
+      const xOut = ex + outerSign * browHalfW;
+      if (expr === "happy" || expr === "whistle") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 19, ex, eyeY - 26, xOut, eyeY - 20, hairColor, browBaseW);
+      } else if (expr === "sad" || expr === "cry") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 21.5, ex, eyeY - 20.5, xOut, eyeY - 15.5, hairColor, browBaseW);
+      } else if (expr === "angry") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 15.5, ex, eyeY - 19.5, xOut, eyeY - 23.5, hairColor, browBaseW);
+      } else if (expr === "surprised" || expr === "shock" || expr === "pop") {
+        const liftY = expr === "pop" ? 25 : 23;
+        drawBeanTaperedBrow(ctx, xIn, eyeY - liftY, ex, eyeY - (liftY + 7), xOut, eyeY - liftY, hairColor, browBaseW);
+      } else if (expr === "scared") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 24.5, ex, eyeY - 25, xOut, eyeY - 18, hairColor, browBaseW);
+      } else if (expr === "curious") {
+        const lift = sx > 0 ? -5 : 1;
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 19 + lift, ex, eyeY - 23 + lift * 1.3, xOut, eyeY - 19 + lift, hairColor, browBaseW);
+      } else if (expr === "serious") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 15, ex, eyeY - 17, xOut, eyeY - 16, hairColor, browBaseW);
+      } else if (expr === "smug" || expr === "side") {
+        if (sx > 0) {
+          drawBeanTaperedBrow(ctx, xIn, eyeY - 22, ex, eyeY - 27, xOut, eyeY - 21, hairColor, browBaseW);
+        } else {
+          drawBeanTaperedBrow(ctx, xIn, eyeY - 16, ex, eyeY - 18.5, xOut, eyeY - 15.5, hairColor, browBaseW);
+        }
+      } else if (expr === "cool") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 17.5, ex, eyeY - 21, xOut, eyeY - 17.5, hairColor, browBaseW);
+      } else if (expr === "tired" || expr === "sleepy") {
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 18, ex, eyeY - 17.5, xOut, eyeY - 13, hairColor, browBaseW);
       } else {
-        ctx.moveTo(ex - browHalfW, eyeY - 16);
-        ctx.lineTo(ex + browHalfW, eyeY - 15);
+        drawBeanTaperedBrow(ctx, xIn, eyeY - 19, ex, eyeY - 23, xOut, eyeY - 19.5, hairColor, browBaseW);
       }
-    } else if (expr === "cool") {
-      ctx.moveTo(ex - browHalfW, eyeY - 17);
-      ctx.quadraticCurveTo(ex, eyeY - 20, ex + browHalfW, eyeY - 17);
-    } else if (expr === "tired" || expr === "sleepy") {
-      ctx.moveTo(ex - browHalfW, eyeY - 15 - sx * 3);
-      ctx.lineTo(ex + browHalfW, eyeY - 15 + sx * 3);
     } else {
-      ctx.moveTo(ex - browHalfW, eyeY - 19);
-      ctx.lineTo(ex + browHalfW, eyeY - 19);
+      ctx.strokeStyle = hairColor;
+      ctx.lineWidth = browBaseW;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      if (expr === "happy" || expr === "whistle") {
+        ctx.moveTo(ex - browHalfW, eyeY - 19);
+        ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 19);
+      } else if (expr === "sad" || expr === "cry") {
+        ctx.moveTo(ex - browHalfW, eyeY - 18 - sx * 3.5);
+        ctx.lineTo(ex + browHalfW, eyeY - 18 + sx * 3.5);
+      } else if (expr === "angry") {
+        ctx.moveTo(ex - browHalfW, eyeY - 19 + sx * 4.5);
+        ctx.lineTo(ex + browHalfW, eyeY - 19 - sx * 4.5);
+      } else if (expr === "surprised" || expr === "shock" || expr === "pop") {
+        const liftY = expr === "pop" ? 25 : 23;
+        ctx.moveTo(ex - browHalfW, eyeY - liftY);
+        ctx.quadraticCurveTo(ex, eyeY - (liftY + 7), ex + browHalfW, eyeY - liftY);
+      } else if (expr === "scared") {
+        ctx.moveTo(ex - browHalfW, eyeY - 21 - sx * 4);
+        ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 21 + sx * 4);
+      } else if (expr === "curious") {
+        const lift = sx > 0 ? -5 : 1;
+        ctx.moveTo(ex - browHalfW, eyeY - 19 + lift);
+        ctx.quadraticCurveTo(ex, eyeY - 22 + lift * 1.3, ex + browHalfW, eyeY - 19 + lift);
+      } else if (expr === "serious") {
+        ctx.moveTo(ex - browHalfW, eyeY - 14);
+        ctx.lineTo(ex + browHalfW, eyeY - 14);
+      } else if (expr === "smug" || expr === "side") {
+        if (sx > 0) {
+          ctx.moveTo(ex - browHalfW, eyeY - 22);
+          ctx.quadraticCurveTo(ex, eyeY - 27, ex + browHalfW, eyeY - 21);
+        } else {
+          ctx.moveTo(ex - browHalfW, eyeY - 16);
+          ctx.lineTo(ex + browHalfW, eyeY - 15);
+        }
+      } else if (expr === "cool") {
+        ctx.moveTo(ex - browHalfW, eyeY - 17);
+        ctx.quadraticCurveTo(ex, eyeY - 20, ex + browHalfW, eyeY - 17);
+      } else if (expr === "tired" || expr === "sleepy") {
+        ctx.moveTo(ex - browHalfW, eyeY - 15 - sx * 3);
+        ctx.lineTo(ex + browHalfW, eyeY - 15 + sx * 3);
+      } else {
+        ctx.moveTo(ex - browHalfW, eyeY - 19);
+        ctx.lineTo(ex + browHalfW, eyeY - 19);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
   }
 
   if (expr === "cool") {
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = ink ? ink.secondaryW : 4.5;
     ctx.beginPath();
     if (isSideView) {
       ctx.moveTo(20 * sR - 10, eyeY - 2);
@@ -2066,8 +2391,20 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     }
   }
 
-  // Blush
-  if (face.blush) {
+  // Blush (warm pill cheek blush in bean mode)
+  if (isBean && face.blush !== false) {
+    ctx.fillStyle = "rgba(244, 114, 114, 0.28)";
+    if (isSideView) {
+      roundRect(ctx, 16 * sR - 9, headY + 11, 18, 7.5, 3.75);
+      ctx.fill();
+    } else {
+      for (const sx of [-1, 1]) {
+        const bx = sx * 36 + lookShift * 0.6;
+        roundRect(ctx, bx - 10, headY + 11, 20, 8, 4);
+        ctx.fill();
+      }
+    }
+  } else if (face.blush) {
     ctx.fillStyle = "rgba(244, 114, 182, 0.35)";
     if (isSideView) {
       ctx.beginPath();
@@ -2083,36 +2420,58 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     }
   }
 
-  // Clean side-profile cartoon nose anchored at x = headR * 0.80
+  // Minimal nose: omitted in front/3-4 view, soft rounded button bump in sideView for bean
   if (isSideView) {
-    const nx = headR * 0.80;
-    const ny = eyeY + 5;
-    const tipX = Math.max(nx + 12, headR + 7);
-    ctx.save();
-    ctx.fillStyle = skin;
-    ctx.beginPath();
-    ctx.moveTo(nx - 4, ny - 1);
-    ctx.quadraticCurveTo(nx + 6, ny + 1, tipX, ny + 4);
-    ctx.quadraticCurveTo(tipX + 2, ny + 8, nx + 2, ny + 10);
-    ctx.lineTo(nx - 4, ny + 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3.6;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(nx, ny);
-    ctx.quadraticCurveTo(nx + 6, ny + 1, tipX, ny + 4);
-    ctx.quadraticCurveTo(tipX + 1.5, ny + 8, nx + 2, ny + 9.5);
-    ctx.stroke();
-    ctx.restore();
+    if (isBean) {
+      const nx = headR * 0.88;
+      const ny = eyeY + 5;
+      const tipX = Math.max(nx + 7, headR + 4.5);
+      ctx.save();
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.moveTo(nx - 2, ny);
+      ctx.quadraticCurveTo(tipX + 2, ny + 4, nx - 1, ny + 8.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.min(noseW, 3.0 * (ink?.inkW ?? 1));
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(nx, ny + 0.5);
+      ctx.quadraticCurveTo(tipX + 1.5, ny + 4, nx + 1, ny + 8);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      const nx = headR * 0.80;
+      const ny = eyeY + 5;
+      const tipX = Math.max(nx + 12, headR + 7);
+      ctx.save();
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.moveTo(nx - 4, ny - 1);
+      ctx.quadraticCurveTo(nx + 6, ny + 1, tipX, ny + 4);
+      ctx.quadraticCurveTo(tipX + 2, ny + 8, nx + 2, ny + 10);
+      ctx.lineTo(nx - 4, ny + 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = noseW;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(nx, ny);
+      ctx.quadraticCurveTo(nx + 6, ny + 1, tipX, ny + 4);
+      ctx.quadraticCurveTo(tipX + 1.5, ny + 8, nx + 2, ny + 9.5);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Mouth (talking vs expressions)
   ctx.fillStyle = "#7a2323";
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = ink ? ink.detailW : 3.5;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
@@ -2120,15 +2479,21 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   const amp = talking ? (hasAmp ? Math.max(0, Math.min(1, speechAmp)) : Math.abs(Math.sin(t * 14 + ph))) : 0;
 
   if (talking && amp >= 0.08) {
-    drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t, seed, isSideView });
+    drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t, seed, isSideView, isBean });
   } else if (expr === "happy") {
-    ctx.beginPath();
-    ctx.arc(mouthX, mouthY - 4, 14, 0.08 * Math.PI, 0.92 * Math.PI);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(mouthX - 8, mouthY - 3, 16, 4);
+    if (isBean) {
+      ctx.beginPath();
+      ctx.arc(mouthX, mouthY - 5, 13.5, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(mouthX, mouthY - 4, 14, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(mouthX - 8, mouthY - 3, 16, 4);
+    }
   } else if (expr === "surprised" || expr === "shock") {
     ctx.beginPath();
     ctx.ellipse(mouthX, mouthY + 2, expr === "shock" ? 11.5 : 10, expr === "shock" ? 15 : 14, 0, 0, Math.PI * 2);
@@ -2206,10 +2571,12 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   }
 }
 
-function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, isBackView, isSideView = false, stroke, t, ph, facingSign = 1 }) {
+function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, isBackView, isSideView = false, stroke, t, ph, facingSign = 1, ink = null }) {
   if (!indicator) return;
   const bob = Math.sin(t * 6 + ph) * 5;
   const topY = headY - hatClearance;
+  const detW = ink ? ink.detailW : 3;
+  const secW = ink ? ink.secondaryW : 4;
 
   if (indicator === "glow_nose" && !isBackView) {
     const nx = isSideView ? headR * 0.92 : lookShift * 0.7;
@@ -2224,7 +2591,7 @@ function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, 
     ctx.fill();
     ctx.fillStyle = "#ff3b30";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = detW;
     ctx.beginPath();
     ctx.arc(nx, ny, 10, 0, Math.PI * 2);
     ctx.fill();
@@ -2266,7 +2633,7 @@ function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, 
     ctx.stroke();
     ctx.fillStyle = "#38bdf8";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = detW;
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#e0f2fe";
@@ -2279,7 +2646,7 @@ function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, 
     ctx.save();
     ctx.fillStyle = "#fb7185";
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = secW;
     ctx.beginPath();
     ctx.moveTo(0, hy - 4);
     ctx.bezierCurveTo(6, hy - 18, 24, hy - 12, 20, hy + 2);
@@ -2302,7 +2669,7 @@ export function drawHandItem(ctx, item, x, y, stroke, itemOpts = {}) {
   ctx.save();
   ctx.translate(x, y);
   const angle = Number(itemOpts.angle ?? 0);
-  ctx.lineWidth = 4;
+  ctx.lineWidth = Number(itemOpts.lineWidth) || 4;
   ctx.strokeStyle = stroke;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -2622,13 +2989,14 @@ export function drawHandItem(ctx, item, x, y, stroke, itemOpts = {}) {
   ctx.restore();
 }
 
-function drawScrunchy(ctx, cx, cy, angle, stroke, isAtmosBack) {
+function drawScrunchy(ctx, cx, cy, angle, stroke, isAtmosBack, styleOpts = {}) {
+  const { ink = null } = styleOpts;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
   ctx.fillStyle = isAtmosBack ? "#7f1d1d" : "#ef4444";
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = ink ? ink.secondaryW : 3.5;
   ctx.lineJoin = "round";
   ctx.beginPath();
   ctx.moveTo(-14, -3);
@@ -2642,7 +3010,7 @@ function drawScrunchy(ctx, cx, cy, angle, stroke, isAtmosBack) {
   ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = isAtmosBack ? "rgba(255, 255, 255, 0.16)" : "rgba(127, 29, 29, 0.48)";
-  ctx.lineWidth = 2;
+  ctx.lineWidth = ink ? ink.foldW : 2;
   ctx.beginPath();
   ctx.moveTo(-9, -1);
   ctx.quadraticCurveTo(0, 2, 9, -1);
@@ -2650,13 +3018,24 @@ function drawScrunchy(ctx, cx, cy, angle, stroke, isAtmosBack) {
   ctx.restore();
 }
 
-function drawPonytailTail(ctx, px, py, headR, mode, backHairFill, stroke, isAtmosBack) {
-  const strandStroke = isAtmosBack ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.28)";
-  const glossStroke = isAtmosBack ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.28)";
+function drawPonytailTail(ctx, px, py, headR, mode, backHairFill, stroke, isAtmosBack, styleOpts = {}) {
+  const { ink = null, isBean = false } = styleOpts;
+  const outerW = ink ? ink.outerW : 5;
+  const foldW = ink ? ink.foldW : 2.2;
+  const inkRing = ink?.useInkRing ? ink.inkRing : null;
+  const ringW = outerW + 2.6 * (ink?.inkW ?? 1);
+  const strandStroke = isAtmosBack
+    ? "rgba(255, 255, 255, 0.12)"
+    : isBean
+      ? "rgba(36, 20, 43, 0.16)"
+      : "rgba(15, 23, 42, 0.28)";
+  const glossStroke = isAtmosBack
+    ? "rgba(255, 255, 255, 0.14)"
+    : (ink?.darkRim && isDarkHexSurface(backHairFill) ? ink.darkRim : "rgba(255, 255, 255, 0.28)");
   ctx.save();
   ctx.fillStyle = backHairFill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 5;
+  ctx.lineWidth = outerW;
   ctx.lineJoin = "round";
 
   if (mode === "side") {
@@ -2669,18 +3048,21 @@ function drawPonytailTail(ctx, px, py, headR, mode, backHairFill, stroke, isAtmo
     ctx.quadraticCurveTo(px + 4, py + 106, px + 10, py + 114);
     ctx.bezierCurveTo(px + 20, py + 76, px + 18, py + 32, px + 10, py + 6);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.stroke();
 
     // Flowing strand contour lines
     ctx.strokeStyle = strandStroke;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = foldW;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(px - 6, py + 10);
     ctx.bezierCurveTo(px - 32, py + 24, px - 34, py + 68, px - 14, py + 104);
-    ctx.moveTo(px + 2, py + 16);
-    ctx.bezierCurveTo(px - 10, py + 44, px - 8, py + 74, px + 2, py + 96);
+    if (!isBean) {
+      ctx.moveTo(px + 2, py + 16);
+      ctx.bezierCurveTo(px - 10, py + 44, px - 8, py + 74, px + 2, py + 96);
+    }
     ctx.stroke();
 
     // Glossy curve highlight
@@ -2691,7 +3073,7 @@ function drawPonytailTail(ctx, px, py, headR, mode, backHairFill, stroke, isAtmo
     ctx.quadraticCurveTo(px - 34, py + 24, px - 34, py + 52);
     ctx.stroke();
 
-    drawScrunchy(ctx, px + 4, py + 3, -0.55, stroke, isAtmosBack);
+    drawScrunchy(ctx, px + 4, py + 3, -0.55, stroke, isAtmosBack, { ink });
   } else {
     // Centered back-view ponytail draping smoothly down over neck & upper back
     ctx.beginPath();
@@ -2702,11 +3084,12 @@ function drawPonytailTail(ctx, px, py, headR, mode, backHairFill, stroke, isAtmo
     ctx.quadraticCurveTo(px + 14, py + 92, px + 22, py + 104);
     ctx.bezierCurveTo(px + 34, py + 66, px + 32, py + 24, px + 8, py + 4);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.stroke();
 
     ctx.strokeStyle = strandStroke;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = foldW;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(px - 6, py + 16);
@@ -2722,46 +3105,62 @@ function drawPonytailTail(ctx, px, py, headR, mode, backHairFill, stroke, isAtmo
     ctx.quadraticCurveTo(px - 20, py + 44, px - 14, py + 64);
     ctx.stroke();
 
-    drawScrunchy(ctx, px, py + 2, 0, stroke, isAtmosBack);
+    drawScrunchy(ctx, px, py + 2, 0, stroke, isAtmosBack, { ink });
   }
   ctx.restore();
 }
 
-function drawTopBun(ctx, headY, headR, backHairFill, stroke, isAtmosBack, effectiveRim) {
+function drawTopBun(ctx, headY, headR, backHairFill, stroke, isAtmosBack, effectiveRim, styleOpts = {}) {
+  const { ink = null, isBean = false } = styleOpts;
+  const outerW = ink ? ink.outerW : 5;
+  const secW = ink ? ink.secondaryW : 4.5;
+  const detW = ink ? ink.detailW : 2.8;
+  const foldW = ink ? ink.foldW : 2.4;
+  const inkRing = ink?.useInkRing ? ink.inkRing : null;
+  const ringW = outerW + 2.6 * (ink?.inkW ?? 1);
   const bunY = headY - headR - 15;
-  const strandStroke = isAtmosBack ? "rgba(255, 255, 255, 0.14)" : "rgba(15, 23, 42, 0.3)";
+  const strandStroke = isAtmosBack
+    ? "rgba(255, 255, 255, 0.14)"
+    : isBean
+      ? "rgba(36, 20, 43, 0.16)"
+      : "rgba(15, 23, 42, 0.3)";
   ctx.save();
   // Base wrap collar at crown root
   ctx.fillStyle = backHairFill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 4.5;
+  ctx.lineWidth = secW;
   ctx.beginPath();
   ctx.ellipse(0, headY - headR + 1, 17, 6, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   // Sculpted top-knot bun
-  ctx.lineWidth = 5;
+  ctx.lineWidth = outerW;
   ctx.beginPath();
   ctx.ellipse(0, bunY, 26, 21, 0, 0, Math.PI * 2);
+  if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
   ctx.fill();
   ctx.stroke();
 
   // Braided wrap contour lines
   ctx.strokeStyle = strandStroke;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = foldW;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(-18, bunY + 6);
   ctx.quadraticCurveTo(-2, bunY - 4, 18, bunY - 8);
-  ctx.moveTo(-14, bunY - 9);
-  ctx.quadraticCurveTo(4, bunY - 14, 16, bunY + 4);
-  ctx.moveTo(-10, bunY + 13);
-  ctx.quadraticCurveTo(6, bunY + 6, 20, bunY + 9);
+  if (!isBean) {
+    ctx.moveTo(-14, bunY - 9);
+    ctx.quadraticCurveTo(4, bunY - 14, 16, bunY + 4);
+    ctx.moveTo(-10, bunY + 13);
+    ctx.quadraticCurveTo(6, bunY + 6, 20, bunY + 9);
+  }
   ctx.stroke();
 
   // Glossy bun highlight
-  ctx.strokeStyle = isAtmosBack ? (effectiveRim || "rgba(255, 255, 255, 0.18)") : "rgba(255, 255, 255, 0.28)";
+  ctx.strokeStyle = isAtmosBack
+    ? (effectiveRim || "rgba(255, 255, 255, 0.18)")
+    : (ink?.darkRim && isDarkHexSurface(backHairFill) ? ink.darkRim : "rgba(255, 255, 255, 0.28)");
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(0, bunY, 17, Math.PI * 1.15, Math.PI * 1.55);
@@ -2792,7 +3191,7 @@ function drawTopBun(ctx, headY, headR, backHairFill, stroke, isAtmosBack, effect
 
   ctx.fillStyle = isAtmosBack ? "#d97706" : "#fde68a";
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 2.8;
+  ctx.lineWidth = detW;
   ctx.beginPath();
   ctx.arc(-32, bunY - 8, 5.5, 0, Math.PI * 2);
   ctx.fill();
@@ -2873,12 +3272,17 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0, bangShif
   ctx.closePath();
 }
 
-function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke, isSideView = false }) {
+function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke, isSideView = false, ink = null, isBean = false }) {
   if (hairStyle !== "long" && hairStyle !== "bob" && hairStyle !== "ponytail") return;
+  const outerW = ink ? ink.outerW : 5;
+  const foldW = ink ? ink.foldW : 2.4;
+  const inkRing = ink?.useInkRing ? ink.inkRing : null;
+  const ringW = outerW + 2.6 * (ink?.inkW ?? 1);
+  const strandCol = isBean ? "rgba(36, 20, 43, 0.16)" : "rgba(15, 23, 42, 0.26)";
   ctx.save();
   ctx.fillStyle = backHairFill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 5;
+  ctx.lineWidth = outerW;
   ctx.lineJoin = "round";
 
   if (isSideView) {
@@ -2891,17 +3295,20 @@ function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke,
       ctx.quadraticCurveTo(-headR * 0.3, headY + headR * 1.98, -headR * 0.14, headY + headR * 1.84);
       ctx.quadraticCurveTo(-headR * 0.22, headY + headR * 1.12, -headR * 0.16, headY + headR * 0.52);
       ctx.closePath();
+      if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = strandCol;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(-headR * 0.96, headY + headR * 0.66);
       ctx.bezierCurveTo(-headR * 1.12, headY + headR * 1.26, -headR * 1.0, headY + headR * 1.72, -headR * 0.92, headY + headR * 2.08);
-      ctx.moveTo(-headR * 0.58, headY + headR * 1.08);
-      ctx.quadraticCurveTo(-headR * 0.62, headY + headR * 1.64, -headR * 0.5, headY + headR * 2.04);
+      if (!isBean) {
+        ctx.moveTo(-headR * 0.58, headY + headR * 1.08);
+        ctx.quadraticCurveTo(-headR * 0.62, headY + headR * 1.64, -headR * 0.5, headY + headR * 2.04);
+      }
       ctx.stroke();
     } else if (hairStyle === "bob") {
       ctx.beginPath();
@@ -2910,18 +3317,21 @@ function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke,
       ctx.quadraticCurveTo(-headR * 0.36, headY + headR * 1.1, -headR * 0.16, headY + headR * 1.08);
       ctx.quadraticCurveTo(-headR * 0.28, headY + headR * 0.72, -headR * 0.26, headY + headR * 0.34);
       ctx.closePath();
+      if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-headR * 1.04, headY + headR * 0.28);
-      ctx.quadraticCurveTo(-headR * 1.1, headY + headR * 0.76, -headR * 0.72, headY + headR * 1.08);
-      ctx.stroke();
+      if (!isBean) {
+        ctx.strokeStyle = strandCol;
+        ctx.lineWidth = foldW;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-headR * 1.04, headY + headR * 0.28);
+        ctx.quadraticCurveTo(-headR * 1.1, headY + headR * 0.76, -headR * 0.72, headY + headR * 1.08);
+        ctx.stroke();
+      }
     } else if (hairStyle === "ponytail") {
-      drawPonytailTail(ctx, -headR * 0.86, headY - headR * 0.34, headR, "side", backHairFill, stroke, false);
+      drawPonytailTail(ctx, -headR * 0.86, headY - headR * 0.34, headR, "side", backHairFill, stroke, false, { ink, isBean });
     }
     ctx.restore();
     return;
@@ -2941,6 +3351,7 @@ function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke,
     ctx.bezierCurveTo(headR * 1.16, headY + headR * 2.08, headR * 1.28, headY + headR * 1.88, headR * 1.24, headY + headR * 1.56);
     ctx.bezierCurveTo(headR * 1.18, headY + headR * 1.08, headR * 1.32, headY + headR * 0.48, headR * 1.05, headY - headR * 0.2);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.stroke();
 
@@ -2950,15 +3361,17 @@ function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke,
     ctx.ellipse(0, headY + headR * 1.18, headR * 0.88, headR * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = strandCol;
+    ctx.lineWidth = foldW;
     ctx.lineCap = "round";
     ctx.beginPath();
     for (const sx of [-1, 1]) {
       ctx.moveTo(sx * headR * 0.96, headY + headR * 0.72);
       ctx.bezierCurveTo(sx * headR * 1.1, headY + headR * 1.28, sx * headR * 0.94, headY + headR * 1.66, sx * headR * 0.86, headY + headR * 2.04);
-      ctx.moveTo(sx * headR * 0.56, headY + headR * 1.38);
-      ctx.quadraticCurveTo(sx * headR * 0.5, headY + headR * 1.78, sx * headR * 0.38, headY + headR * 2.12);
+      if (!isBean) {
+        ctx.moveTo(sx * headR * 0.56, headY + headR * 1.38);
+        ctx.quadraticCurveTo(sx * headR * 0.5, headY + headR * 1.78, sx * headR * 0.38, headY + headR * 2.12);
+      }
     }
     ctx.stroke();
   } else if (hairStyle === "bob") {
@@ -2968,31 +3381,45 @@ function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke,
     ctx.quadraticCurveTo(0, headY + headR * 1.05, headR * 0.62, headY + headR * 1.2);
     ctx.bezierCurveTo(headR * 1.28, headY + headR * 0.98, headR * 1.34, headY + headR * 0.34, headR * 1.03, headY - headR * 0.24);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    for (const sx of [-1, 1]) {
-      ctx.moveTo(sx * headR * 1.06, headY + headR * 0.26);
-      ctx.quadraticCurveTo(sx * headR * 1.12, headY + headR * 0.78, sx * headR * 0.72, headY + headR * 1.1);
+    if (!isBean) {
+      ctx.strokeStyle = strandCol;
+      ctx.lineWidth = foldW;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (const sx of [-1, 1]) {
+        ctx.moveTo(sx * headR * 1.06, headY + headR * 0.26);
+        ctx.quadraticCurveTo(sx * headR * 1.12, headY + headR * 0.78, sx * headR * 0.72, headY + headR * 1.1);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
   } else if (hairStyle === "ponytail") {
-    drawPonytailTail(ctx, -headR * 0.84, headY - headR * 0.42, headR, "side", backHairFill, stroke, false);
+    drawPonytailTail(ctx, -headR * 0.84, headY - headR * 0.42, headR, "side", backHairFill, stroke, false, { ink, isBean });
   }
   ctx.restore();
 }
 
-function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", lookShift = 0, isSideView = false }) {
+function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", lookShift = 0, isSideView = false, ink = null, isBean = false }) {
   if (hairStyle === "bald") return;
   const isAtmosBack = isSilhouette;
   const bangShift = Math.max(isSideView ? -9 : -6, Math.min(isSideView ? 9 : 6, lookShift * (isSideView ? 0.5 : 0.45)));
   const turnDir = lookShift < 0 ? -1 : 1;
-  const strandStroke = isAtmosBack ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.28)";
-  const glossStroke = isAtmosBack ? (effectiveRim || "rgba(255, 255, 255, 0.16)") : "rgba(255, 255, 255, 0.28)";
+  const outerW = ink ? ink.outerW : 5;
+  const foldW = ink ? ink.foldW : 2.2;
+  const inkRing = ink?.useInkRing ? ink.inkRing : null;
+  const ringW = outerW + 2.6 * (ink?.inkW ?? 1);
+  const darkSurfaceRim = !isSilhouette && ink?.darkRim && isDarkHexSurface(backHairFill) ? ink.darkRim : null;
+  const strandStroke = isAtmosBack
+    ? "rgba(255, 255, 255, 0.12)"
+    : isBean
+      ? "rgba(36, 20, 43, 0.16)"
+      : "rgba(15, 23, 42, 0.28)";
+  const glossStroke = isAtmosBack
+    ? (effectiveRim || "rgba(255, 255, 255, 0.16)")
+    : (darkSurfaceRim || "rgba(255, 255, 255, 0.28)");
 
   ctx.save();
   if (!isBackView && isSideView) {
@@ -3067,9 +3494,10 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     // Main side-profile hair cap
     ctx.fillStyle = backHairFill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = outerW;
     ctx.lineJoin = "round";
     traceSideHairShape(0);
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.stroke();
 
@@ -3088,13 +3516,15 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
 
     // Side strand contour lines
     ctx.strokeStyle = strandStroke;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = foldW;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(-headR * 0.48, headY - headR * 0.64);
     ctx.quadraticCurveTo(-headR * 0.56, headY - 12 * sR, -headR * 0.44, headY + 26 * sR);
-    ctx.moveTo(-headR * 0.16, headY - headR * 0.78);
-    ctx.quadraticCurveTo(4 * sR, headY - 46 * sR, 18 * sR, headY - 34 * sR);
+    if (!isBean) {
+      ctx.moveTo(-headR * 0.16, headY - headR * 0.78);
+      ctx.quadraticCurveTo(4 * sR, headY - 46 * sR, 18 * sR, headY - 34 * sR);
+    }
     ctx.stroke();
 
     // Crown gloss highlight
@@ -3133,9 +3563,10 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     const capEdgeY = headY - 2 + Math.sin(Math.PI * 1.88) * (headR + 4.5);
     ctx.quadraticCurveTo(bangShift * 0.5, headY - 34, -capEdgeX, capEdgeY);
     ctx.closePath();
+    if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
     ctx.fill();
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = outerW;
     ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.arc(0, headY - 2, headR + 4.5, Math.PI * 1.12, Math.PI * 1.88);
@@ -3162,7 +3593,7 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
 
     // 3. Subtle inner strand contour lines per style
     ctx.strokeStyle = strandStroke;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = foldW;
     ctx.lineCap = "round";
     ctx.beginPath();
     if (hairStyle === "bob") {
@@ -3255,7 +3686,7 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     // Back-view clean silhouettes, nape & strand details, and accessories
     ctx.fillStyle = backHairFill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = outerW;
     ctx.lineJoin = "round";
 
     if (hairStyle === "long") {
@@ -3272,18 +3703,21 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.bezierCurveTo(-headR * 1.16, headY + headR * 2.08, -headR * 1.28, headY + headR * 1.88, -headR * 1.24, headY + headR * 1.56);
       ctx.bezierCurveTo(-headR * 1.18, headY + headR * 1.08, -headR * 1.28, headY + headR * 0.52, -(headR + 5), headY);
       ctx.closePath();
+      if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
       ctx.fill();
       ctx.stroke();
 
       ctx.strokeStyle = strandStroke;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       for (const sx of [-1, 1]) {
         ctx.moveTo(sx * headR * 0.34, headY - headR * 0.36);
         ctx.bezierCurveTo(sx * headR * 0.42, headY + headR * 0.55, sx * headR * 0.28, headY + headR * 1.32, sx * headR * 0.32, headY + headR * 2.1);
-        ctx.moveTo(sx * headR * 0.72, headY - headR * 0.12);
-        ctx.bezierCurveTo(sx * headR * 0.88, headY + headR * 0.72, sx * headR * 0.76, headY + headR * 1.46, sx * headR * 0.86, headY + headR * 2.0);
+        if (!isBean) {
+          ctx.moveTo(sx * headR * 0.72, headY - headR * 0.12);
+          ctx.bezierCurveTo(sx * headR * 0.88, headY + headR * 0.72, sx * headR * 0.76, headY + headR * 1.46, sx * headR * 0.86, headY + headR * 2.0);
+        }
       }
       ctx.stroke();
 
@@ -3300,18 +3734,21 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.quadraticCurveTo(0, headY + headR * 1.1, -headR * 0.64, headY + headR * 1.2);
       ctx.bezierCurveTo(-headR * 1.24, headY + headR * 1.02, -headR * 1.3, headY + headR * 0.46, -(headR + 4), headY);
       ctx.closePath();
+      if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
       ctx.fill();
       ctx.stroke();
 
       ctx.strokeStyle = strandStroke;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(0, headY - headR * 0.5);
       ctx.lineTo(0, headY + headR * 0.96);
-      for (const sx of [-1, 1]) {
-        ctx.moveTo(sx * headR * 0.56, headY - headR * 0.24);
-        ctx.quadraticCurveTo(sx * headR * 0.76, headY + headR * 0.54, sx * headR * 0.54, headY + headR * 1.06);
+      if (!isBean) {
+        for (const sx of [-1, 1]) {
+          ctx.moveTo(sx * headR * 0.56, headY - headR * 0.24);
+          ctx.quadraticCurveTo(sx * headR * 0.76, headY + headR * 0.54, sx * headR * 0.54, headY + headR * 1.06);
+        }
       }
       ctx.stroke();
 
@@ -3345,11 +3782,12 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.lineTo(-headR * 0.42, headY + headR * 1.02);
       ctx.quadraticCurveTo(-headR * 0.72, headY + headR * 0.76, -headR + 4, headY + headR * 0.36);
       ctx.closePath();
+      if (inkRing) drawInkRingHalo(ctx, inkRing, ringW);
       ctx.fill();
       ctx.stroke();
 
       ctx.strokeStyle = strandStroke;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(-headR * 0.48, headY - headR * 0.76);
@@ -3358,10 +3796,12 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.lineTo(headR * 0.26, headY - headR * 0.18);
       ctx.moveTo(0, headY - headR * 0.92);
       ctx.lineTo(0, headY - headR * 0.22);
-      ctx.moveTo(-headR * 0.36, headY + headR * 0.36);
-      ctx.lineTo(-headR * 0.22, headY + headR * 0.76);
-      ctx.moveTo(headR * 0.36, headY + headR * 0.36);
-      ctx.lineTo(headR * 0.22, headY + headR * 0.76);
+      if (!isBean) {
+        ctx.moveTo(-headR * 0.36, headY + headR * 0.36);
+        ctx.lineTo(-headR * 0.22, headY + headR * 0.76);
+        ctx.moveTo(headR * 0.36, headY + headR * 0.36);
+        ctx.lineTo(headR * 0.22, headY + headR * 0.76);
+      }
       ctx.stroke();
 
       ctx.strokeStyle = glossStroke;
@@ -3392,14 +3832,16 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.stroke();
 
       ctx.strokeStyle = strandStroke;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       for (const sx of [-1, 1]) {
         ctx.moveTo(sx * headR * 0.54, headY - headR * 0.68);
         ctx.quadraticCurveTo(sx * headR * 0.28, headY - headR * 0.24, sx * 6, headY + 2);
-        ctx.moveTo(sx * headR * 0.78, headY + headR * 0.16);
-        ctx.quadraticCurveTo(sx * headR * 0.42, headY + headR * 0.12, sx * 8, headY + 6);
+        if (!isBean) {
+          ctx.moveTo(sx * headR * 0.78, headY + headR * 0.16);
+          ctx.quadraticCurveTo(sx * headR * 0.42, headY + headR * 0.12, sx * 8, headY + 6);
+        }
       }
       ctx.stroke();
 
@@ -3409,7 +3851,7 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.arc(0, headY, headR - 14, Math.PI * 1.2, Math.PI * 1.54);
       ctx.stroke();
 
-      drawPonytailTail(ctx, 0, headY + 4, headR, "center", backHairFill, stroke, isAtmosBack);
+      drawPonytailTail(ctx, 0, headY + 4, headR, "center", backHairFill, stroke, isAtmosBack, { ink, isBean });
     } else if (hairStyle === "bun") {
       // Nape wisps (fill closed, stroke outer bottom contour only)
       ctx.beginPath();
@@ -3430,14 +3872,16 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.stroke();
 
       ctx.strokeStyle = strandStroke;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       for (const sx of [-1, 1]) {
         ctx.moveTo(sx * headR * 0.56, headY + headR * 0.54);
         ctx.quadraticCurveTo(sx * headR * 0.38, headY - headR * 0.12, sx * 10, headY - headR + 4);
-        ctx.moveTo(sx * headR * 0.22, headY + headR * 0.7);
-        ctx.quadraticCurveTo(sx * headR * 0.16, headY, sx * 4, headY - headR + 4);
+        if (!isBean) {
+          ctx.moveTo(sx * headR * 0.22, headY + headR * 0.7);
+          ctx.quadraticCurveTo(sx * headR * 0.16, headY, sx * 4, headY - headR + 4);
+        }
       }
       ctx.stroke();
 
@@ -3476,14 +3920,16 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.stroke();
 
       ctx.strokeStyle = strandStroke;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = foldW;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(0, headY - headR * 0.72);
       ctx.quadraticCurveTo(-4, headY + headR * 0.08, 0, headY + headR * 0.78);
-      for (const sx of [-1, 1]) {
-        ctx.moveTo(sx * headR * 0.44, headY - headR * 0.54);
-        ctx.quadraticCurveTo(sx * headR * 0.56, headY + headR * 0.16, sx * headR * 0.36, headY + headR * 0.76);
+      if (!isBean) {
+        for (const sx of [-1, 1]) {
+          ctx.moveTo(sx * headR * 0.44, headY - headR * 0.54);
+          ctx.quadraticCurveTo(sx * headR * 0.56, headY + headR * 0.16, sx * headR * 0.36, headY + headR * 0.76);
+        }
       }
       ctx.stroke();
 
@@ -3494,8 +3940,9 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
       ctx.stroke();
     }
 
-    if (effectiveRim) {
-      ctx.strokeStyle = effectiveRim;
+    const backHairRim = effectiveRim || darkSurfaceRim;
+    if (backHairRim) {
+      ctx.strokeStyle = backHairRim;
       ctx.lineWidth = 4.8;
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -3506,9 +3953,182 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
 
   // Top-knot bun & hairpin (visible in both front and back views)
   if (hairStyle === "bun") {
-    drawTopBun(ctx, headY, headR, backHairFill, stroke, isAtmosBack, effectiveRim);
+    drawTopBun(ctx, headY, headR, backHairFill, stroke, isAtmosBack, effectiveRim, { ink, isBean });
   }
   ctx.restore();
+}
+
+function traceHeadOutlinePath(ctx, headY, headR, isSideView = false, isBean = false) {
+  if (!isBean) {
+    ctx.beginPath();
+    ctx.arc(0, headY, headR, 0, Math.PI * 2);
+    return;
+  }
+  ctx.beginPath();
+  ctx.arc(0, headY, headR, Math.PI, 0, false);
+  if (isSideView) {
+    ctx.bezierCurveTo(headR * 1.03, headY + headR * 0.54, headR * 0.68, headY + headR * 0.96, 0, headY + headR * 0.96);
+    ctx.bezierCurveTo(-headR * 0.66, headY + headR * 0.96, -headR * 1.03, headY + headR * 0.54, -headR, headY);
+  } else {
+    ctx.bezierCurveTo(headR * 1.06, headY + headR * 0.56, headR * 0.68, headY + headR * 0.98, 0, headY + headR * 0.98);
+    ctx.bezierCurveTo(-headR * 0.68, headY + headR * 0.98, -headR * 1.06, headY + headR * 0.56, -headR, headY);
+  }
+  ctx.closePath();
+}
+
+function drawHeadAndBeanFace(ctx, {
+  headY,
+  headR,
+  headTurnAmt,
+  headTurnAbs,
+  lookShift,
+  isSideView,
+  isBackView,
+  isSilhouette,
+  in3D,
+  skin,
+  hairStyle,
+  hairColor,
+  backHairFill,
+  expr,
+  face,
+  stroke,
+  effectiveRim,
+  styleMode,
+  talking,
+  speechAmp,
+  t,
+  ph,
+  seed,
+  isBean,
+  ink,
+}) {
+  const outerW = ink.outerW;
+  const secW = ink.secondaryW;
+  const foldW = ink.foldW;
+  const ringW = outerW + 2.6 * ink.inkW;
+
+  // Ears (front/3-4 ears draw behind head outline; true sideView draws ONLY ONE rear ear at x=-20 after head contour)
+  if (!isSideView) {
+    ctx.fillStyle = isSilhouette ? "#0b101b" : skin;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = secW;
+    for (const sx of [-1, 1]) {
+      const isFarEar = headTurnAmt !== 0 && sx * headTurnAmt > 0;
+      const earScaleX = isFarEar ? 1 - 0.28 * headTurnAbs : 1;
+      const earScaleY = isFarEar ? 1 - 0.1 * headTurnAbs : 1;
+      const earTuck = isFarEar ? 3.5 * headTurnAbs : 0;
+      ctx.beginPath();
+      ctx.ellipse(sx * (headR - 2 - earTuck), headY + 4, (isBean ? 11 : 12) * earScaleX, (isBean ? 14.5 : 16) * earScaleY, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  const headFill = isSilhouette ? "#0b101b" : (isBackView ? (hairStyle === "bald" ? skin : hairColor) : skin);
+  ctx.fillStyle = headFill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = outerW;
+  ctx.lineJoin = "round";
+  traceHeadOutlinePath(ctx, headY, headR, isSideView, isBean);
+  if (ink.useInkRing) drawInkRingHalo(ctx, ink.inkRing, ringW);
+  ctx.fill();
+
+  // Cheek cel-shading crescent on lower-right of face (skip in 3D so cardShade avoids muddy double-shading)
+  if (!isBackView && !in3D) {
+    ctx.save();
+    traceHeadOutlinePath(ctx, headY, headR - 2, isSideView, isBean);
+    ctx.clip();
+    ctx.fillStyle = isBean ? "rgba(180, 83, 9, 0.10)" : "rgba(180, 83, 9, 0.14)";
+    ctx.beginPath();
+    ctx.arc(headR * 0.35 + lookShift * 0.3, headY + headR * 0.25, headR * 0.92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const headRim = effectiveRim || (!isSilhouette && isBackView && isDarkHexSurface(headFill) ? ink.darkRim : null);
+  if (headRim) {
+    ctx.strokeStyle = headRim;
+    ctx.lineWidth = isBackView ? 5.5 : 4.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, headY, headR - 3, isBackView ? -Math.PI * 0.92 : -Math.PI * 0.85, isBackView ? -Math.PI * 0.08 : -Math.PI * 0.25);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = outerW;
+  traceHeadOutlinePath(ctx, headY, headR, isSideView, isBean);
+  ctx.stroke();
+
+  // Blink + Eyes + Blush + Nose + Mouth (omitted in faceless back-view / silhouette horror mode)
+  const headScaleRatio = headR / 64;
+  const eyeY = headY - (isBean ? 2 : 4);
+  const mouthX = isSideView ? 26 * headScaleRatio : lookShift * 0.7;
+  const mouthY = headY + (isBean ? 22 : 24);
+  if (!isBackView) {
+    drawFaceExpression(ctx, {
+      headY,
+      headR,
+      eyeY,
+      mouthX,
+      mouthY,
+      lookShift,
+      isSideView,
+      expr,
+      face,
+      skin,
+      hairColor,
+      stroke,
+      talking,
+      speechAmp,
+      t,
+      ph,
+      seed,
+      isBean,
+      ink,
+    });
+  }
+
+  // Single rear ear (x = -20) drawn on head side in true side profile (no front-edge ear)
+  if (isSideView && !isBackView) {
+    const earX = -20 * headScaleRatio;
+    const earY = headY + 4;
+    ctx.fillStyle = isSilhouette ? "#0b101b" : skin;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = secW;
+    ctx.beginPath();
+    ctx.ellipse(earX, earY, isBean ? 9.5 : 10, isBean ? 13 : 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!isBean) {
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+      ctx.lineWidth = foldW;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(earX + 1, earY, 5.5, Math.PI * 0.65, Math.PI * 1.45);
+      ctx.stroke();
+    }
+  }
+
+  // Front hair bangs + strands + highlights (or back-view / side-profile hair silhouettes & accessories)
+  drawHeadHair(ctx, {
+    headY,
+    headR,
+    hairStyle,
+    backHairFill,
+    stroke,
+    effectiveRim,
+    isBackView,
+    styleMode,
+    isSilhouette,
+    lookShift,
+    isSideView,
+    ink,
+    isBean,
+  });
+
+  return { eyeY, mouthX, mouthY, headScaleRatio };
 }
 
 function computeApproachArmPose({ shX, shY, shoulderY, sideSign, armZ, isApproachRun, upperLen, lowerLen }) {
@@ -3943,7 +4563,29 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     headTilt += localSign * 0.16 * hitAmt;
   }
 
-  const stroke = styleMode === "2d-atmos" ? "#0b0f19" : "#1c1917";
+  const isBean = opts.faceStyle === "bean" || face?.style === "bean";
+  const effectiveFaceStyle = isBean ? "bean" : (opts.faceStyle || face?.style || null);
+  const resolvedInk = resolveInkStyle({
+    styleMode,
+    faceStyle: effectiveFaceStyle,
+    mood: opts.mood || "calm",
+    inkScale: opts.inkScale,
+  });
+  const useHierarchy = Boolean(opts.in3D || isBean || (opts.inkScale !== undefined && opts.inkScale !== null));
+  const ink = useHierarchy
+    ? { ...resolvedInk, useInkRing: true }
+    : {
+        ...resolvedInk,
+        outerW: 5.0,
+        secondaryW: 4.5,
+        detailW: 3.5,
+        foldW: 2.4,
+        noseW: 3.6,
+        browW: 3.8,
+        lashW: 4.5,
+        useInkRing: false,
+      };
+  const stroke = ink.stroke;
   const skin = body.skin || "#f5cfb0";
   const top = outfit.top || { style: "tshirt", color: "#3b82f6", accent: "#f8fafc" };
   const bottom = outfit.bottom || { style: "pants", color: "#1e293b" };
@@ -4022,7 +4664,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const hipY = isSitting ? -105 : -158 + crouchDrop;
   const torsoH = 136;
   const shoulderY = hipY - torsoH + 18 + breath;
-  const headR = 64 * Number(body.headScale ?? 1.0);
+  const headR = 64 * Number(body.headScale ?? 1.0) * (isBean ? 1.05 : 1.0);
   const headY = shoulderY - 22 - headR;
   const hairStyle = hair.style || "short";
   const hairColor = hair.color || "#261914";
@@ -4093,15 +4735,24 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         ml.legFill,
         stroke,
         ml.rim,
-        ml.shadow
+        ml.shadow,
+        {
+          lw: ink.outerW,
+          inkRing: ink.useInkRing ? ink.inkRing : null,
+          ringPad: 2.6 * ink.inkW,
+          foldW: ink.foldW,
+          darkRim: isSilhouette ? null : ink.darkRim,
+        }
       );
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-      ctx.lineWidth = 2.8;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(ml.knee[0], ml.knee[1], prof.legW * 0.34, -0.5, 0.7);
-      ctx.stroke();
-      drawShoe(ctx, ml.ankle[0], ml.bootFill, stroke, ml.rim, ml.bootY, ml.bootTilt, 1, isSideView);
+      if (!isBean) {
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+        ctx.lineWidth = ink.foldW;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(ml.knee[0], ml.knee[1], prof.legW * 0.34, -0.5, 0.7);
+        ctx.stroke();
+      }
+      drawShoe(ctx, ml.ankle[0], ml.bootFill, stroke, ml.rim, ml.bootY, ml.bootTilt, 1, isSideView, { ink, isBean });
     }
   } else if (isSitting) {
     if (isSideView) {
@@ -4117,17 +4768,33 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           sl.fill,
           stroke,
           sl.rim,
-          sl.shadow
+          sl.shadow,
+          {
+            lw: ink.outerW,
+            inkRing: ink.useInkRing ? ink.inkRing : null,
+            ringPad: 2.6 * ink.inkW,
+            foldW: ink.foldW,
+            darkRim: isSilhouette ? null : ink.darkRim,
+          }
         );
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.arc(sl.kx, sl.ky, prof.legW * 0.36, -0.4, 0.8);
-        ctx.stroke();
-        drawShoe(ctx, sl.ax, sl.boot, stroke, sl.rim, 0, 0, 1, true);
+        if (!isBean) {
+          ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+          ctx.lineWidth = ink.foldW;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.arc(sl.kx, sl.ky, prof.legW * 0.36, -0.4, 0.8);
+          ctx.stroke();
+        }
+        drawShoe(ctx, sl.ax, sl.boot, stroke, sl.rim, 0, 0, 1, true, { ink, isBean });
       }
     } else {
+      const sitLegOpts = {
+        lw: ink.outerW,
+        inkRing: ink.useInkRing ? ink.inkRing : null,
+        ringPad: 2.6 * ink.inkW,
+        foldW: ink.foldW,
+        darkRim: isSilhouette ? null : ink.darkRim,
+      };
       drawPolylineLimbCel(
         ctx,
         [[-legSpread, hipY], [-legSpread - 18, hipY + 48], [-legSpread - 12, -12]],
@@ -4135,7 +4802,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         legColor,
         stroke,
         effectiveRim,
-        shadowAlpha
+        shadowAlpha,
+        sitLegOpts
       );
       drawPolylineLimbCel(
         ctx,
@@ -4144,19 +4812,22 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         legColor,
         stroke,
         effectiveRim,
-        shadowAlpha
+        shadowAlpha,
+        sitLegOpts
       );
-      // Seated knee crease shading
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-      ctx.lineWidth = 3;
-      ctx.lineCap = "round";
-      for (const kx of [-legSpread - 18, legSpread + 18]) {
-        ctx.beginPath();
-        ctx.arc(kx, hipY + 48, prof.legW * 0.36, -0.4, 0.8);
-        ctx.stroke();
+      // Seated knee crease shading (suppressed in clean bean mode)
+      if (!isBean) {
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+        ctx.lineWidth = ink.foldW;
+        ctx.lineCap = "round";
+        for (const kx of [-legSpread - 18, legSpread + 18]) {
+          ctx.beginPath();
+          ctx.arc(kx, hipY + 48, prof.legW * 0.36, -0.4, 0.8);
+          ctx.stroke();
+        }
       }
-      drawShoe(ctx, -legSpread - 12, shoeFill, stroke, effectiveRim, 0, 0);
-      drawShoe(ctx, legSpread + 12, shoeFill, stroke, effectiveRim, 0, 0);
+      drawShoe(ctx, -legSpread - 12, shoeFill, stroke, effectiveRim, 0, 0, 1, false, { ink, isBean });
+      drawShoe(ctx, legSpread + 12, shoeFill, stroke, effectiveRim, 0, 0, 1, false, { ink, isBean });
     }
   } else {
     const thighLen = 76;
@@ -4464,27 +5135,36 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         curLegColor,
         stroke,
         curLegRim,
-        curLegShadow
+        curLegShadow,
+        {
+          lw: ink.outerW,
+          inkRing: ink.useInkRing ? ink.inkRing : null,
+          ringPad: 2.6 * ink.inkW,
+          foldW: ink.foldW,
+          darkRim: isSilhouette ? null : ink.darkRim,
+        }
       );
-      ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
-      ctx.beginPath();
-      ctx.ellipse(leg.hipX, hipY + 12, curLegW * 0.48, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
+      if (!isBean) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
+        ctx.beginPath();
+        ctx.ellipse(leg.hipX, hipY + 12, curLegW * 0.48, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.beginPath();
-      ctx.ellipse(leg.knee[0] + 3, leg.knee[1] + 4, curLegW * 0.32, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+        ctx.beginPath();
+        ctx.ellipse(leg.knee[0] + 3, leg.knee[1] + 4, curLegW * 0.32, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(leg.knee[0] - 7, leg.knee[1] - 1);
-      ctx.quadraticCurveTo(leg.knee[0], leg.knee[1] + 3, leg.knee[0] + 7, leg.knee[1] - 1);
-      ctx.stroke();
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+        ctx.lineWidth = ink.foldW;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(leg.knee[0] - 7, leg.knee[1] - 1);
+        ctx.quadraticCurveTo(leg.knee[0], leg.knee[1] + 3, leg.knee[0] + 7, leg.knee[1] - 1);
+        ctx.stroke();
+      }
 
-      drawShoe(ctx, leg.footX, curShoeFill, stroke, curLegRim, -leg.footLift, leg.tilt, leg.shoeScale, isSideView);
+      drawShoe(ctx, leg.footX, curShoeFill, stroke, curLegRim, -leg.footLift, leg.tilt, leg.shoeScale, isSideView, { ink, isBean });
     }
   }
 
@@ -4514,7 +5194,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   if (backpack || isCarryBackpack) {
     ctx.fillStyle = isSilhouette ? "#0b101b" : packColor;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = ink.outerW;
     roundRect(
       ctx,
       -drawProf.torsoW * 0.62 - (isSideView ? 10 : 0),
@@ -4523,6 +5203,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       torsoH * 0.72,
       18
     );
+    if (ink.useInkRing) drawInkRingHalo(ctx, ink.inkRing, ink.outerW + 2.6 * ink.inkW);
     ctx.fill();
     ctx.stroke();
     if (isBackView) {
@@ -5051,11 +5732,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       curArmFill,
       arm.darkenAmount,
       isSilhouette,
-      isSideView
+      isSideView,
+      { ink, isBean }
     );
     ctx.fillStyle = curHandFill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = ink.secondaryW;
     ctx.beginPath();
     ctx.arc(arm.hand[0], arm.hand[1], arm.handRadius, 0, Math.PI * 2);
     ctx.fill();
@@ -5064,13 +5746,14 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       drawHandItem(ctx, hold, arm.hand[0] + 6, arm.hand[1] - 4, stroke, {
         angle: arm.holdAngle || 0,
         t,
+        lineWidth: ink.secondaryW,
       });
     }
   };
 
   // Back hair layer for front/side view (long / bob / side-swept ponytail)
   if (!isBackView) {
-    drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke, isSideView });
+    drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke, isSideView, ink, isBean });
   }
 
   for (const arm of armSpecs) {
@@ -5081,7 +5764,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const neckFill = isSilhouette ? "#0b101b" : skin;
   ctx.fillStyle = neckFill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 4.5;
+  ctx.lineWidth = ink.secondaryW;
   roundRect(ctx, -14, headY + headR - 10, 28, 30, 8);
   ctx.fill();
   ctx.stroke();
@@ -5093,24 +5776,28 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.fill();
   }
 
-  ctx.fillStyle = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
+  const torsoFill = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
+  ctx.fillStyle = torsoFill;
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 5;
-  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView);
+  ctx.lineWidth = ink.outerW;
+  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView, isBean);
+  if (ink.useInkRing) drawInkRingHalo(ctx, ink.inkRing, ink.outerW + 2.6 * ink.inkW);
   ctx.fill();
 
-  // Clipped torso cel-shading (skip heavy baked directional strips in 3D so cardShade handles 3D shading cleanly)
+  // Clipped torso cel-shading (skip heavy baked directional strips in 3D; bean keeps clean subtle 2-tone cel lift)
   ctx.save();
-  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView);
+  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView, isBean);
   ctx.clip();
-  if (!opts.in3D) {
-    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+  if (!opts.in3D || isBean) {
+    ctx.fillStyle = opts.in3D ? "rgba(255, 255, 255, 0.10)" : "rgba(255, 255, 255, 0.16)";
     roundRect(ctx, -drawProf.torsoW / 2 + 4, shoulderY - 2, drawProf.torsoW * 0.26, torsoH - 12, 12);
     ctx.fill();
-    ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
+    ctx.fillStyle = opts.in3D ? "rgba(20, 13, 28, 0.08)" : `rgba(15, 23, 42, ${shadowAlpha})`;
     roundRect(ctx, drawProf.torsoW * 0.16, shoulderY - 2, drawProf.torsoW * 0.42, torsoH + 8, 12);
     ctx.fill();
-    ctx.fillRect(-drawProf.torsoW, hipY - 12, drawProf.torsoW * 2, 24);
+    if (!opts.in3D) {
+      ctx.fillRect(-drawProf.torsoW, hipY - 12, drawProf.torsoW * 2, 24);
+    }
   }
 
   if (!isBackView) {
@@ -5121,14 +5808,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
   ctx.restore();
 
-  // Torso outline + rim highlight
+  // Torso outline + rim highlight (with subtle plum rim separation on dark outfits)
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 5;
-  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView);
+  ctx.lineWidth = ink.outerW;
+  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView, isBean);
   ctx.stroke();
 
-  if (effectiveRim && !isBackView) {
-    ctx.strokeStyle = effectiveRim;
+  const torsoRim = effectiveRim || (!isSilhouette && isDarkHexSurface(torsoFill) ? ink.darkRim : null);
+  if (torsoRim && !isBackView) {
+    ctx.strokeStyle = torsoRim;
     ctx.lineWidth = 3.2;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -5138,12 +5826,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   if (!isBackView) {
-    drawTorsoOutfitFront(ctx, { prof: drawProf, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway, isSideView });
+    drawTorsoOutfitFront(ctx, { prof: drawProf, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway, isSideView, isBean, ink });
     if (isCarryBackpack) {
-      drawBackpackShoulderStraps(ctx, { prof: drawProf, shoulderY, torsoH, packColor, stroke, isBackView, isSideView, styleMode, isSilhouette });
+      drawBackpackShoulderStraps(ctx, { prof: drawProf, shoulderY, torsoH, packColor, stroke, isBackView, isSideView, styleMode, isSilhouette, ink });
     }
   } else {
-    drawBackCollar(ctx, { prof: drawProf, shoulderY, top, accessories, styleMode, isSilhouette, stroke, rim: effectiveRim });
+    drawBackCollar(ctx, { prof: drawProf, shoulderY, top, accessories, styleMode, isSilhouette, stroke, rim: effectiveRim, ink });
   }
 
   // Skirt / Dress hem with pleats, hem shading, and stride/lean follow-through
@@ -5169,8 +5857,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
     ctx.fillStyle = skirtFill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = ink.outerW;
     traceSkirt();
+    if (ink.useInkRing) drawInkRingHalo(ctx, ink.inkRing, ink.outerW + 2.6 * ink.inkW);
     ctx.fill();
 
     ctx.save();
@@ -5179,8 +5868,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.fillRect(-drawProf.torsoW, hipY - 12, drawProf.torsoW * 2, 12);
     ctx.fillRect(-drawProf.torsoW, hipY + skirtDrop - 12, drawProf.torsoW * 2, 22);
     ctx.fillRect(drawProf.torsoW * 0.16 + skSway * 0.3, hipY - 12, drawProf.torsoW * 0.9, skirtDrop + 24);
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.24)";
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = isBean ? "rgba(36, 20, 43, 0.14)" : "rgba(15, 23, 42, 0.24)";
+    ctx.lineWidth = ink.foldW;
     for (const px of [-drawProf.torsoW * 0.24, 0, drawProf.torsoW * 0.24]) {
       ctx.beginPath();
       ctx.moveTo(px * 0.75, hipY - 8);
@@ -5194,7 +5883,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   // Open coat / jacket / cardigan flaps swaying over hips or skirt
-  drawCoatFlaps(ctx, { prof: drawProf, hipY, top, isSitting, isBackView, isSideView, styleMode, isSilhouette, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter });
+  drawCoatFlaps(ctx, { prof: drawProf, hipY, top, isSitting, isBackView, isSideView, styleMode, isSilhouette, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter, ink, isBean });
 
   // Torso accessories: scarf, stethoscope (front-only; back-view shows clean coat back)
   if (!isBackView) {
@@ -5203,7 +5892,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         const scarfHalfW = Math.min(38, drawProf.torsoW * 0.46);
         ctx.fillStyle = acc.color || "#dc2626";
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = ink.secondaryW;
         roundRect(ctx, -scarfHalfW, shoulderY - 14, scarfHalfW * 2, 24, 10);
         ctx.fill();
         ctx.stroke();
@@ -5235,6 +5924,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         ctx.arc(0, shoulderY + 18, stethR, 0.1, Math.PI - 0.1);
         ctx.stroke();
         ctx.fillStyle = "#cbd5e1";
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = ink.detailW;
         ctx.beginPath();
         ctx.arc(isSideView ? -14 : -26, shoulderY + 46, isSideView ? 8.5 : 10, 0, Math.PI * 2);
         ctx.fill();
@@ -5299,92 +5990,42 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.rotate(headTilt);
     ctx.translate(0, -neckPivotY);
   }
-  // Ears (front/3-4 ears draw behind head outline; true sideView draws ONLY ONE rear ear at x=-20 after head circle)
-  if (!isSideView) {
-    ctx.fillStyle = isSilhouette ? "#0b101b" : skin;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4.5;
-    for (const sx of [-1, 1]) {
-      const isFarEar = headTurnAmt !== 0 && sx * headTurnAmt > 0;
-      const earScaleX = isFarEar ? 1 - 0.28 * headTurnAbs : 1;
-      const earScaleY = isFarEar ? 1 - 0.1 * headTurnAbs : 1;
-      const earTuck = isFarEar ? 3.5 * headTurnAbs : 0;
-      ctx.beginPath();
-      ctx.ellipse(sx * (headR - 2 - earTuck), headY + 4, 12 * earScaleX, 16 * earScaleY, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  ctx.fillStyle = isSilhouette ? "#0b101b" : (isBackView ? (hairStyle === "bald" ? skin : hairColor) : skin);
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(0, headY, headR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Cheek cel-shading crescent on lower-right of face (skip in 3D so cardShade avoids muddy double-shading)
-  if (!isBackView && !opts.in3D) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, headY, headR - 3, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = "rgba(180, 83, 9, 0.14)";
-    ctx.beginPath();
-    ctx.arc(headR * 0.35 + lookShift * 0.3, headY + headR * 0.25, headR * 0.92, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  if (effectiveRim) {
-    ctx.strokeStyle = effectiveRim;
-    ctx.lineWidth = isBackView ? 5.5 : 4.2;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.arc(0, headY, headR - 3, isBackView ? -Math.PI * 0.92 : -Math.PI * 0.85, isBackView ? -Math.PI * 0.08 : -Math.PI * 0.25);
-    ctx.stroke();
-  }
-
-  // Blink + Eyes + Blush + Nose + Mouth (omitted in faceless back-view / silhouette horror mode)
-  const headScaleRatio = headR / 64;
-  const eyeY = headY - 4;
-  const mouthX = isSideView ? 26 * headScaleRatio : lookShift * 0.7;
-  const mouthY = headY + 24;
-  if (!isBackView) {
-    drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView, expr, face, skin, hairColor, stroke, talking, speechAmp, t, ph, seed });
-  }
-
-  // Single rear ear (x = -20) drawn on head side in true side profile (no front-edge ear)
-  if (isSideView && !isBackView) {
-    const earX = -20 * headScaleRatio;
-    const earY = headY + 4;
-    ctx.fillStyle = isSilhouette ? "#0b101b" : skin;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.ellipse(earX, earY, 10, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.arc(earX + 1, earY, 5.5, Math.PI * 0.65, Math.PI * 1.45);
-    ctx.stroke();
-  }
-
-  // Front hair bangs + strands + highlights (or back-view / side-profile hair silhouettes & accessories)
-  drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode, isSilhouette, lookShift, isSideView });
+  const { eyeY, mouthX, mouthY, headScaleRatio } = drawHeadAndBeanFace(ctx, {
+    headY,
+    headR,
+    headTurnAmt,
+    headTurnAbs,
+    lookShift,
+    isSideView,
+    isBackView,
+    isSilhouette,
+    in3D: Boolean(opts.in3D),
+    skin,
+    hairStyle,
+    hairColor,
+    backHairFill,
+    expr,
+    face,
+    stroke,
+    effectiveRim,
+    styleMode,
+    talking,
+    speechAmp,
+    t,
+    ph,
+    seed,
+    isBean,
+    ink,
+  });
 
   // Face accessories (glasses, mustache) draw before after_head arms so facepalm/drink sit on top
   if (!isBackView) {
     for (const acc of accessories) {
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = ink.secondaryW;
       if (acc.type === "glasses") {
         ctx.strokeStyle = acc.color || "#1e293b";
-        ctx.lineWidth = 4.5;
+        ctx.lineWidth = ink.secondaryW;
         if (isSideView) {
           const nx = 20 * headScaleRatio;
           const fx = 38 * headScaleRatio;
@@ -5432,7 +6073,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   // Headwear (hats) remain on top of after_head arms
   for (const acc of accessories) {
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = ink.secondaryW;
     if (acc.type === "cap" || acc.type === "police_cap") {
       ctx.fillStyle = isSilhouette ? "#0f172a" : (acc.color || "#1e3a8a");
       roundRect(ctx, -headR * 1.05, headY - headR - 14, headR * 2.1, 34, 14);
@@ -5491,7 +6132,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   // Visual storytelling indicator (glow_nose, question, exclamation, sweat, heart)
   if (opts.indicator) {
     const hatClearance = getHeadTopClearance(headR, hairStyle, accessories);
-    drawIndicator(ctx, { indicator: opts.indicator, headY, headR, lookShift, hatClearance, isBackView, isSideView, stroke, t, ph, facingSign });
+    drawIndicator(ctx, { indicator: opts.indicator, headY, headR, lookShift, hatClearance, isBackView, isSideView, stroke, t, ph, facingSign, ink });
   }
 
   ctx.restore();
