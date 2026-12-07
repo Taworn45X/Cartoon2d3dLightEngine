@@ -99,7 +99,8 @@ function resolveExpression(pose, action, opts, face) {
     pose === "pushed" ||
     action === "pushed" ||
     pose === "hit_launch" ||
-    action === "hit_launch"
+    action === "hit_launch" ||
+    (!opts.expression && opts.hitReact?.amount > 0.08)
   ) {
     return "surprised";
   }
@@ -125,6 +126,27 @@ function resolveExpression(pose, action, opts, face) {
 }
 
 /**
+ * Four-phase cartoon impact curve:
+ * anticipation (0..0.28) -> held wind-up (0.28..0.46) -> fast snap strike (0.46..0.58) -> settle (0.58..1.0).
+ */
+function computeSnapStrikeCurve(ap) {
+  const u = Math.max(0, Math.min(1, Number(ap) || 0));
+  if (u < 0.28) {
+    const t = u / 0.28;
+    return { wind: 1 - (1 - t) * (1 - t), strike: 0, settle: 0 };
+  }
+  if (u < 0.46) {
+    return { wind: 1, strike: 0, settle: 0 };
+  }
+  if (u < 0.58) {
+    const t = (u - 0.46) / 0.12;
+    return { wind: 1, strike: 1 - Math.pow(1 - t, 2.5), settle: 0 };
+  }
+  const t = (u - 0.58) / 0.42;
+  return { wind: 1, strike: 1, settle: t * t * (3 - 2 * t) };
+}
+
+/**
  * Solve 2-bone 2D IK for an elbow or knee joint between root (shX, shY) and target (handX, handY).
  * `bendDir` (+1 or -1) selects which perpendicular side of the root->target chord the joint bends toward.
  */
@@ -133,8 +155,8 @@ export function computeElbow2D(shX, shY, handX, handY, bendDir = 1, upperLen = 5
   const dy = handY - shY;
   const rawDist = Math.hypot(dx, dy);
   const dir = bendDir < 0 ? -1 : 1;
-  const minDist = Math.max(4, Math.abs(upperLen - lowerLen) + 1);
-  const maxDist = Math.max(minDist + 1, upperLen + lowerLen);
+  const minDist = Math.max(8, Math.abs(upperLen - lowerLen) + 1);
+  const maxDist = Math.max(minDist + 0.5, upperLen + lowerLen - 0.5);
 
   if (rawDist < 1e-4) {
     return [shX + dir * upperLen * 0.5, shY + upperLen * 0.866];
@@ -145,11 +167,7 @@ export function computeElbow2D(shX, shY, handX, handY, bendDir = 1, upperLen = 5
   const px = -uy * dir;
   const py = ux * dir;
 
-  if (rawDist >= maxDist) {
-    return [shX + ux * upperLen, shY + uy * upperLen];
-  }
-
-  const d = Math.max(minDist, rawDist);
+  const d = Math.max(minDist, Math.min(maxDist, rawDist));
   const cosA = Math.max(-1, Math.min(1, (upperLen * upperLen + d * d - lowerLen * lowerLen) / (2 * upperLen * d)));
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
   return [
@@ -258,10 +276,10 @@ function drawLimbCel(ctx, x1, y1, x2, y2, width, fill, stroke, rim, shadowAlpha 
   drawPolylineLimbCel(ctx, [[x1, y1], [x2, y2]], width, fill, stroke, rim, shadowAlpha);
 }
 
-function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, torsoW, shoulderY, top, longSleeve, isBackView, styleMode, stroke, rim, shadowAlpha = 0.18, armFill = null, darkenAmount = 0) {
+function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, torsoW, shoulderY, top, longSleeve, isBackView, styleMode, stroke, rim, shadowAlpha = 0.18, armFill = null, darkenAmount = 0, isSilhouette = isBackView && styleMode === "2d-atmos", isSideView = false) {
   const sideSign = shX < 0 ? -1 : 1;
-  const baseTopColor = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
-  const baseAccentColor = isBackView && styleMode === "2d-atmos" ? "#1e293b" : (top.accent || "#f8fafc");
+  const baseTopColor = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
+  const baseAccentColor = isSilhouette ? "#1e293b" : (top.accent || "#f8fafc");
   const topColor = darkenAmount > 0 ? darkenHexColor(baseTopColor, darkenAmount) : baseTopColor;
   const accentColor = darkenAmount > 0 ? darkenHexColor(baseAccentColor, darkenAmount) : baseAccentColor;
 
@@ -284,8 +302,23 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
   const computeBridgeGeometry = (endPt, halfW) => {
     const outPt = [endPt[0] + topDir[0] * halfW, endPt[1] + topDir[1] * halfW];
     const pitPt = [endPt[0] + pitDir[0] * halfW, endPt[1] + pitDir[1] * halfW];
-    const tx = outPt[0] - topAnchor[0];
-    const ty = outPt[1] - topAnchor[1];
+    // Swap shoulder anchors if the bridge edges cross in an X (e.g. steep upward/inward reach)
+    let tAnchor = topAnchor;
+    let pAnchor = pitAnchor;
+    const cross2 = (ax, ay, bx, by) => ax * by - ay * bx;
+    const opx = outPt[0] - tAnchor[0];
+    const opy = outPt[1] - tAnchor[1];
+    const ppx = pitPt[0] - pAnchor[0];
+    const ppy = pitPt[1] - pAnchor[1];
+    const d1 = cross2(opx, opy, pAnchor[0] - tAnchor[0], pAnchor[1] - tAnchor[1]);
+    const d2 = cross2(opx, opy, pitPt[0] - tAnchor[0], pitPt[1] - tAnchor[1]);
+    const d3 = cross2(ppx, ppy, tAnchor[0] - pAnchor[0], tAnchor[1] - pAnchor[1]);
+    const d4 = cross2(ppx, ppy, outPt[0] - pAnchor[0], outPt[1] - pAnchor[1]);
+    if (d1 * d2 < 0 && d3 * d4 < 0) {
+      [tAnchor, pAnchor] = [pAnchor, tAnchor];
+    }
+    const tx = outPt[0] - tAnchor[0];
+    const ty = outPt[1] - tAnchor[1];
     const tlen = Math.hypot(tx, ty) || 1;
     let nx = -ty / tlen;
     let ny = tx / tlen;
@@ -295,18 +328,18 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     }
     const bulge = Math.min(12, tlen * 0.24);
     const ctrlTop = [
-      (topAnchor[0] + outPt[0]) / 2 + nx * bulge,
-      (topAnchor[1] + outPt[1]) / 2 + ny * bulge,
+      (tAnchor[0] + outPt[0]) / 2 + nx * bulge,
+      (tAnchor[1] + outPt[1]) / 2 + ny * bulge,
     ];
-    return { outPt, pitPt, ctrlTop };
+    return { outPt, pitPt, ctrlTop, topAnchor: tAnchor, pitAnchor: pAnchor };
   };
 
-  const traceBridgeClosed = ({ outPt, pitPt, ctrlTop }) => {
+  const traceBridgeClosed = ({ outPt, pitPt, ctrlTop, topAnchor: tAnchor, pitAnchor: pAnchor }) => {
     ctx.beginPath();
-    ctx.moveTo(topAnchor[0], topAnchor[1]);
+    ctx.moveTo(tAnchor[0], tAnchor[1]);
     ctx.quadraticCurveTo(ctrlTop[0], ctrlTop[1], outPt[0], outPt[1]);
     ctx.lineTo(pitPt[0], pitPt[1]);
-    ctx.lineTo(pitAnchor[0], pitAnchor[1]);
+    ctx.lineTo(pAnchor[0], pAnchor[1]);
     ctx.closePath();
   };
 
@@ -319,7 +352,7 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
       ctx.lineWidth = 10;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(topAnchor[0], topAnchor[1]);
+      ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
       ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
       ctx.stroke();
     } else {
@@ -330,7 +363,7 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     ctx.lineWidth = 7;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(pitAnchor[0], pitAnchor[1]);
+    ctx.moveTo(geo.pitAnchor[0], geo.pitAnchor[1]);
     ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
     ctx.stroke();
     ctx.restore();
@@ -356,54 +389,59 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     const wrist = [elX + (fdx / fLen) * wristDist, elY + (fdy / fLen) * wristDist];
     const sleeveW = limbW * 1.08;
     const lw = 4.5;
-    const bridgeDist = Math.min(14, upperLen * 0.28);
-    const bridgeEnd = [shX + ux * bridgeDist, shY + uy * bridgeDist];
-    const geo = computeBridgeGeometry(bridgeEnd, sleeveW * 0.5);
 
-    // 1. Seamless bent sleeve outer stroke (butt start at bridgeEnd avoids an inner shoulder seam)
-    drawPolylineLimbCel(ctx, [bridgeEnd, [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
-      lw,
-      startCap: "butt",
-      strokePass: true,
-      fillPass: false,
-    });
+    if (isSideView) {
+      drawPolylineLimbCel(ctx, [[shX, shY], [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, { lw });
+    } else {
+      const bridgeDist = Math.min(uy < -0.35 ? 20 : 14, upperLen * (uy < -0.35 ? 0.4 : 0.28));
+      const bridgeEnd = [shX + ux * bridgeDist, shY + uy * bridgeDist];
+      const geo = computeBridgeGeometry(bridgeEnd, sleeveW * 0.5);
 
-    // 2. Open-back shoulder bridge outer contour (top shoulder curve + armpit line only)
-    ctx.save();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lw * 2;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(topAnchor[0], topAnchor[1]);
-    ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
-    ctx.moveTo(pitAnchor[0], pitAnchor[1]);
-    ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
-    ctx.stroke();
+      // 1. Seamless bent sleeve outer stroke (butt start at bridgeEnd avoids an inner shoulder seam)
+      drawPolylineLimbCel(ctx, [bridgeEnd, [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
+        lw,
+        startCap: "butt",
+        strokePass: true,
+        fillPass: false,
+      });
 
-    // 3. Bridge fill covers inner stroke halves, then continuous bent sleeve fill + cel-shading
-    ctx.fillStyle = topColor;
-    traceBridgeClosed(geo);
-    ctx.fill();
-    ctx.restore();
-
-    drawPolylineLimbCel(ctx, [bridgeEnd, [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
-      lw,
-      strokePass: false,
-      fillPass: true,
-    });
-    shadeShoulderBridge(geo);
-
-    if (rim) {
+      // 2. Open-back shoulder bridge outer contour (top shoulder curve + armpit line only)
       ctx.save();
-      ctx.strokeStyle = rim;
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw * 2;
       ctx.lineCap = "round";
+      ctx.lineJoin = "round";
       ctx.beginPath();
-      ctx.moveTo(topAnchor[0], topAnchor[1]);
+      ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
       ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+      ctx.moveTo(geo.pitAnchor[0], geo.pitAnchor[1]);
+      ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
       ctx.stroke();
+
+      // 3. Bridge fill covers inner stroke halves, then continuous bent sleeve fill + cel-shading
+      ctx.fillStyle = topColor;
+      traceBridgeClosed(geo);
+      ctx.fill();
       ctx.restore();
+
+      drawPolylineLimbCel(ctx, [bridgeEnd, [elX, elY], wrist], sleeveW, topColor, stroke, rim, shadowAlpha, {
+        lw,
+        strokePass: false,
+        fillPass: true,
+      });
+      shadeShoulderBridge(geo);
+
+      if (rim) {
+        ctx.save();
+        ctx.strokeStyle = rim;
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
+        ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Subtle elbow fabric fold on the inner bend when bent
@@ -427,7 +465,7 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
       ctx.restore();
     }
 
-    drawArmpitCrease();
+    if (!isSideView) drawArmpitCrease();
 
     // Wrist cuff oriented along forearm angle
     const foreAng = Math.atan2(fdy, fdx);
@@ -450,6 +488,22 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     }
 
     const endPt = [shX + ux * sleeveLen, shY + uy * sleeveLen];
+    if (isSideView) {
+      const sleeveW = limbW * 1.18;
+      drawPolylineLimbCel(ctx, [[shX, shY], endPt], sleeveW, topColor, stroke, rim, shadowAlpha, { lw: 4.2 });
+      ctx.save();
+      ctx.translate(endPt[0], endPt[1]);
+      ctx.rotate(Math.atan2(uy, ux));
+      ctx.fillStyle = accentColor === topColor ? "rgba(15, 23, 42, 0.2)" : accentColor;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      roundRect(ctx, -6, -sleeveW * 0.54, 8, sleeveW * 1.08, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     const geo = computeBridgeGeometry(endPt, limbW * 0.62);
     const lw = 4.2;
 
@@ -460,10 +514,10 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.moveTo(topAnchor[0], topAnchor[1]);
+    ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
     ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
     ctx.lineTo(geo.pitPt[0], geo.pitPt[1]);
-    ctx.lineTo(pitAnchor[0], pitAnchor[1]);
+    ctx.lineTo(geo.pitAnchor[0], geo.pitAnchor[1]);
     ctx.stroke();
 
     ctx.fillStyle = topColor;
@@ -492,7 +546,7 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
       ctx.lineWidth = 2.5;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(topAnchor[0], topAnchor[1]);
+      ctx.moveTo(geo.topAnchor[0], geo.topAnchor[1]);
       ctx.quadraticCurveTo(geo.ctrlTop[0], geo.ctrlTop[1], geo.outPt[0], geo.outPt[1]);
       ctx.stroke();
       ctx.restore();
@@ -502,7 +556,7 @@ function drawArmSleeveAndCuff(ctx, shX, shY, elX, elY, handX, handY, limbW, tors
   }
 }
 
-function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale = 1) {
+function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale = 1, sideView = false) {
   ctx.save();
   ctx.translate(fx, fy);
   if (shoeScale !== 1) {
@@ -514,6 +568,70 @@ function drawShoe(ctx, fx, shoesColor, stroke, rim, fy = 0, tilt = 0, shoeScale 
     ctx.translate(0, -12);
     ctx.rotate(tilt);
     ctx.translate(0, 12);
+  }
+  if (sideView) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = "round";
+    ctx.fillStyle = shoesColor;
+    ctx.beginPath();
+    ctx.moveTo(-10, -25);
+    ctx.lineTo(5, -25);
+    ctx.quadraticCurveTo(11, -24, 15, -17);
+    ctx.quadraticCurveTo(28, -16, 28, -6);
+    ctx.quadraticCurveTo(28, -1, 22, -1);
+    ctx.lineTo(-8, -1);
+    ctx.quadraticCurveTo(-12, -1, -12, -6);
+    ctx.lineTo(-12, -19);
+    ctx.quadraticCurveTo(-12, -25, -10, -25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Ankle collar cuff
+    ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+    roundRect(ctx, -10, -24, 15, 6, 3);
+    ctx.fill();
+
+    // Side lace detail along instep
+    ctx.strokeStyle = "rgba(248, 250, 252, 0.72)";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(8, -20);
+    ctx.lineTo(13, -19);
+    ctx.moveTo(10, -16);
+    ctx.lineTo(15, -15);
+    ctx.stroke();
+
+    // Forward toe cap highlight
+    ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.beginPath();
+    ctx.ellipse(20, -11, 6, 3, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp midsole rubber strip + dark outsole tread
+    ctx.fillStyle = "#f8fafc";
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2.5;
+    roundRect(ctx, -11, -7, 38, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#0f172a";
+    roundRect(ctx, -10, -3, 36, 3, 1.5);
+    ctx.fill();
+
+    if (rim) {
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(8, -22);
+      ctx.quadraticCurveTo(20, -18, 25, -10);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
   }
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 4.5;
@@ -580,7 +698,49 @@ function getHeadTopClearance(headR, hairStyle, accessories) {
   return headR + clearance;
 }
 
-function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare = 0) {
+function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare = 0, isSideView = false) {
+  if (isSideView) {
+    const xL = -tw / 2;
+    const xR = tw / 2;
+    const yT = shoulderY - 6;
+    const yB = yT + torsoH;
+    const hemShift = clothSway * 0.22;
+    const hemOut = clothFlare * 0.26;
+    const bL = xL - hemOut + hemShift;
+    const bR = xR + hemOut + hemShift;
+    const rad = Math.min(r, tw / 2, torsoH / 2);
+    const chestOut = Math.max(4, tw * 0.09);
+    const backCurve = Math.max(1.5, tw * 0.03);
+    const chestY = yT + torsoH * 0.34;
+    const bellyY = yT + torsoH * 0.72;
+
+    ctx.beginPath();
+    ctx.moveTo(xL + rad, yT);
+    ctx.lineTo(xR - rad, yT);
+    ctx.quadraticCurveTo(xR, yT, xR, yT + rad);
+    ctx.bezierCurveTo(
+      xR + chestOut,
+      chestY,
+      xR + chestOut * 0.65 + hemShift * 0.35,
+      bellyY,
+      bR,
+      yB - rad
+    );
+    ctx.quadraticCurveTo(bR, yB, bR - rad, yB);
+    ctx.quadraticCurveTo(hemShift, yB + 2, bL + rad, yB);
+    ctx.quadraticCurveTo(bL, yB, bL, yB - rad);
+    ctx.bezierCurveTo(
+      xL + backCurve * 0.6 + hemShift * 0.3,
+      bellyY,
+      xL - backCurve * 0.5,
+      chestY,
+      xL,
+      yT + rad
+    );
+    ctx.quadraticCurveTo(xL, yT, xL + rad, yT);
+    ctx.closePath();
+    return;
+  }
   if (Math.abs(clothSway) < 0.05 && clothFlare < 0.05) {
     roundRect(ctx, -tw / 2, shoulderY - 6, tw, torsoH, r);
     return;
@@ -608,10 +768,10 @@ function traceTorsoPath(ctx, tw, shoulderY, torsoH, r, clothSway = 0, clothFlare
   ctx.closePath();
 }
 
-function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, styleMode, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter }) {
+function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, isSideView = false, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", stroke, shadowAlpha, clothSway, clothFlare, clothFlutter }) {
   if (!COAT_FLAP_TOPS.has(top.style)) return;
   const tw = prof.torsoW;
-  const fill = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
+  const fill = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
   const isLongCoat = top.style === "trench" || top.style === "lab_coat";
   const flapDrop = isSitting ? 10 : isLongCoat ? 30 : 14;
   const topY = hipY - 10;
@@ -625,7 +785,30 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, styleMode,
   ctx.lineWidth = 4.5;
   ctx.lineJoin = "round";
 
-  if (isBackView) {
+  if (isSideView && !isBackView) {
+    const blX = -tw * 0.54 - flare + sway;
+    const brX = tw * 0.48 + flare * 0.7 + sway;
+    ctx.beginPath();
+    ctx.moveTo(-tw * 0.48, topY);
+    ctx.lineTo(tw * 0.44, topY);
+    ctx.quadraticCurveTo(tw * 0.5 + sway * 0.35, (topY + botY) * 0.55, brX, botY);
+    ctx.quadraticCurveTo(sway, botY + 3 + clothFlutter, blX, botY);
+    ctx.quadraticCurveTo(-tw * 0.52 + sway * 0.35, (topY + botY) * 0.55, -tw * 0.48, topY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha * 0.65})`;
+    ctx.fillRect(-tw, botY - 8, tw * 2, 16);
+    ctx.restore();
+    ctx.stroke();
+
+    // Subtle front coat edge line
+    ctx.beginPath();
+    ctx.moveTo(tw * 0.24, topY + 4);
+    ctx.lineTo(tw * 0.26 + sway * 0.6, botY);
+    ctx.stroke();
+  } else if (isBackView) {
     const blX = -tw * 0.54 - flare + sway;
     const brX = tw * 0.54 + flare + sway;
     ctx.beginPath();
@@ -679,9 +862,234 @@ function drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, styleMode,
   ctx.restore();
 }
 
-function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway = 0 }) {
+function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway = 0, isSideView = false }) {
   const accent = top.accent || "#f8fafc";
   const tw = prof.torsoW;
+
+  if (isSideView) {
+    if (top.style === "hoodie") {
+      // Back-draped hood cowl (-X) + snug side collar + front drawstring + front kangaroo pocket
+      ctx.fillStyle = top.color || "#3b82f6";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.8;
+      roundRect(ctx, -tw * 0.56, shoulderY - 14, 22, 24, 9);
+      ctx.fill();
+      ctx.stroke();
+      roundRect(ctx, -tw * 0.42, shoulderY - 12, tw * 0.88, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      const dx = tw * 0.28;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(dx, shoulderY + 5);
+      ctx.lineTo(dx + 2, shoulderY + 39);
+      ctx.stroke();
+      ctx.fillStyle = "#334155";
+      roundRect(ctx, dx - 0.5, shoulderY + 36, 5, 6, 2);
+      ctx.fill();
+
+      ctx.fillStyle = accent === (top.color || "#3b82f6") ? "rgba(15, 23, 42, 0.16)" : accent;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(tw * 0.04, hipY - 46);
+      ctx.lineTo(tw * 0.42, hipY - 46);
+      ctx.lineTo(tw * 0.47, hipY - 18);
+      ctx.lineTo(tw * 0.02, hipY - 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (top.style === "jacket" || top.style === "trench" || top.style === "lab_coat" || top.style === "cardigan") {
+      ctx.fillStyle = accent;
+      ctx.fillRect(tw * 0.14, shoulderY - 3, tw * 0.34, torsoH - 8);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(tw * 0.14, shoulderY - 2);
+      ctx.lineTo(tw * 0.34, shoulderY + 20);
+      ctx.lineTo(tw * 0.48, shoulderY - 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
+      ctx.beginPath();
+      ctx.moveTo(tw * 0.14, shoulderY - 1);
+      ctx.lineTo(tw * 0.38, shoulderY + 24);
+      ctx.lineTo(tw * 0.26, shoulderY + 34);
+      ctx.lineTo(tw * 0.32, shoulderY + 42);
+      ctx.lineTo(tw * 0.14, shoulderY + 50);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (top.style === "trench") {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.16)";
+        roundRect(ctx, -tw * 0.18, shoulderY - 4, tw * 0.36, 10, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#451a03";
+        ctx.fillRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
+        ctx.strokeRect(-tw / 2 + 3, hipY - 38, tw - 6, 14);
+        ctx.fillStyle = "#facc15";
+        roundRect(ctx, tw * 0.22, hipY - 40, 14, 18, 3);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        for (const by of [shoulderY + 36, shoulderY + 66, shoulderY + 96]) {
+          ctx.fillStyle = "#334155";
+          ctx.beginPath();
+          ctx.arc(tw * 0.32, by, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (top.style === "cardigan") {
+        ctx.fillStyle = "#b91c1c";
+        ctx.fillRect(tw * 0.26, shoulderY + 12, 10, 58);
+        ctx.strokeRect(tw * 0.26, shoulderY + 12, 10, 58);
+      }
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+      roundRect(ctx, -tw * 0.08, hipY - 52, tw * 0.34, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      if (top.style === "lab_coat") {
+        roundRect(ctx, tw * 0.14, shoulderY + 26, 16, 20, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#0ea5e9";
+        ctx.fillRect(tw * 0.18, shoulderY + 20, 4, 8);
+      }
+    } else if (top.style === "uniform") {
+      ctx.fillStyle = "#f8fafc";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(tw * 0.04, shoulderY - 4);
+      ctx.lineTo(tw * 0.28, shoulderY + 14);
+      ctx.lineTo(tw * 0.44, shoulderY - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.moveTo(tw * 0.24, shoulderY + 8);
+      ctx.lineTo(tw * 0.36, shoulderY + 8);
+      ctx.lineTo(tw * 0.39, shoulderY + 64);
+      ctx.lineTo(tw * 0.30, shoulderY + 76);
+      ctx.lineTo(tw * 0.22, shoulderY + 64);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(tw * 0.16, shoulderY + 34, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(-tw / 2 + 3, hipY - 26, tw - 6, 14);
+      ctx.fillStyle = "#cbd5e1";
+      roundRect(ctx, tw * 0.2, hipY - 28, 14, 18, 3);
+      ctx.fill();
+      ctx.stroke();
+    } else if (top.style === "chef_coat") {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      roundRect(ctx, -tw * 0.4, shoulderY - 5, tw * 0.84, 16, 6);
+      ctx.fill();
+      ctx.stroke();
+      for (const by of [shoulderY + 34, shoulderY + 62, shoulderY + 90]) {
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.arc(tw * 0.26, by, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (top.style === "apron") {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      ctx.fillStyle = accent;
+      ctx.fillRect(tw * 0.14, shoulderY - 6, 10, 22);
+      ctx.fillRect(-tw * 0.5 + 2, hipY - 40, tw - 4, 8);
+      const apronSway = clothSway * 0.45;
+      roundRect(ctx, -tw * 0.08 + apronSway * 0.4, shoulderY + 14, tw * 0.56, torsoH - 18, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      roundRect(ctx, tw * 0.04 + apronSway * 0.4, hipY - 56, tw * 0.34, 30, 6);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.4)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (top.style === "blouse" || isDress) {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY - 4);
+      ctx.lineTo(tw * 0.28, shoulderY + 24);
+      ctx.lineTo(tw * 0.46, shoulderY - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isDress ? "#f43f5e" : accent;
+      roundRect(ctx, tw * 0.18, shoulderY + 14, 16, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+      if (isDress) {
+        ctx.fillStyle = accent;
+        ctx.fillRect(-tw / 2 + 4, hipY - 22, tw - 8, 10);
+      }
+    } else if (top.style === "chut_thai" || top.style === "isaan_mor_lam") {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-tw * 0.34, shoulderY - 4);
+      ctx.lineTo(-tw * 0.04, shoulderY - 4);
+      ctx.lineTo(tw * 0.44, hipY - 12);
+      ctx.lineTo(tw * 0.16, hipY - 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      if (top.style === "chut_thai") {
+        ctx.fillRect(-tw / 2 + 4, hipY - 20, tw - 8, 10);
+      }
+    } else {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(tw * 0.14, shoulderY - 2, 16, 10, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+      roundRect(ctx, tw * 0.14, shoulderY + 26, 16, 18, 4);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    if (!isDress && bottom.style !== "skirt") {
+      ctx.fillStyle = "#1c1917";
+      ctx.fillRect(-tw / 2 + 4, hipY - 17, tw - 8, 12);
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(-tw * 0.2, hipY - 18, 5, 14);
+      ctx.fillStyle = "#facc15";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, tw * 0.22, hipY - 19, 14, 15, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
+    return;
+  }
 
   if (top.style === "hoodie") {
     // Hood collar wrap + drawstring eyelets + aglets
@@ -1043,16 +1451,16 @@ function drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom,
   }
 }
 
-function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, styleMode }) {
-  const strapColor = isBackView && styleMode === "2d-atmos" ? "#0b101b" : darkenHexColor(packColor, 0.14);
-  const strapW = Math.max(10, Math.round(prof.torsoW * 0.11));
+function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, isSideView = false, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos" }) {
+  const strapColor = isSilhouette ? "#0b101b" : darkenHexColor(packColor, 0.14);
+  const strapW = Math.max(10, Math.round(prof.torsoW * (isSideView ? 0.18 : 0.11)));
   const strapH = Math.round(torsoH * 0.56);
   const xOff = prof.torsoW * 0.27;
   ctx.save();
   ctx.lineWidth = 3;
   ctx.strokeStyle = stroke;
-  for (const sx of [-1, 1]) {
-    const cx = sx * xOff;
+  const strapXs = isSideView ? [prof.torsoW * 0.08] : [-xOff, xOff];
+  for (const cx of strapXs) {
     ctx.fillStyle = strapColor;
     roundRect(ctx, cx - strapW / 2, shoulderY - 3, strapW, strapH, 5);
     ctx.fill();
@@ -1066,8 +1474,8 @@ function drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, s
   ctx.restore();
 }
 
-function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, stroke, rim }) {
-  const isAtmos = styleMode === "2d-atmos";
+function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, isSilhouette = styleMode === "2d-atmos", stroke, rim }) {
+  const isAtmos = isSilhouette;
   const scarf = accessories.find((a) => a.type === "scarf");
   if (scarf) {
     ctx.fillStyle = isAtmos ? "#0f172a" : (scarf.color || "#dc2626");
@@ -1101,23 +1509,330 @@ function drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, str
   }
 }
 
-function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, expr, face, hairColor, stroke, talking, speechAmp, t, ph, seed }) {
-  const blink = (t + seed * 0.77) % 3.4 < 0.12;
+const BLINK_DUR_SEC = 4 / 30;
+const BLINK_ENVELOPE = [0.5, 1, 1, 0.5];
+
+function blinkHash01(n) {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/**
+ * Deterministic seeded blink envelope: varied 0.5-2.3s intervals with a
+ * 4-frame half -> closed -> closed -> half lid coverage sequence.
+ */
+function computeBlinkLidCover(t, seed) {
+  if (!Number.isFinite(t) || t < 0) return 0;
+  const safeT = t > 600 ? t % 600 : t;
+  const s = Number.isFinite(seed) ? seed : 1;
+  let cursor = 0;
+  for (let cycle = 0; cycle < 1200; cycle++) {
+    const interval = 0.5 + blinkHash01(s * 97.13 + cycle * 31.71) * 1.8;
+    const blinkStart = cursor + interval;
+    if (safeT < blinkStart) return 0;
+    const localT = safeT - blinkStart;
+    if (localT < BLINK_DUR_SEC) {
+      const frameIdx = Math.min(3, Math.floor((localT / BLINK_DUR_SEC) * 4));
+      return BLINK_ENVELOPE[frameIdx];
+    }
+    cursor = blinkStart + BLINK_DUR_SEC;
+  }
+  return 0;
+}
+
+/**
+ * Render a talking mouth that preserves each expression's emotional corner curvature while stepping
+ * cleanly across discrete phoneme shapes (`closed-line`, `teeth-rect`, `open-tongue`, `wide-O`)
+ * driven by `amp` and quantized speech cadence (`Math.floor(t * 18)`).
+ */
+function drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t = 0, seed = 1, isSideView = false }) {
+  const speechStep = Math.floor((Number.isFinite(t) ? t : 0) * 18);
+  const mwScale = isSideView ? 0.84 : 1;
+  let phoneme;
+  if (expr === "whistle") {
+    phoneme = amp < 0.22 ? "closed-line" : "wide-O";
+  } else if (amp < 0.22) {
+    phoneme = "closed-line";
+  } else if (amp < 0.48) {
+    const m = ((speechStep % 4) + 4) % 4;
+    phoneme = m === 0 ? "closed-line" : m === 2 ? "open-tongue" : "teeth-rect";
+  } else if (amp < 0.76) {
+    const m = ((speechStep % 4) + 4) % 4;
+    phoneme = m === 1 ? "teeth-rect" : m === 3 ? "wide-O" : "open-tongue";
+  } else {
+    const m = ((speechStep % 3) + 3) % 3;
+    phoneme = m === 0 ? "wide-O" : "open-tongue";
+  }
+
+  const isHappy = expr === "happy";
+  const isSmug = expr === "smug" || expr === "cool";
+  const isDownMood = expr === "angry" || expr === "sad" || expr === "cry" || expr === "scared" || expr === "tired";
+  const isAngry = expr === "angry";
+  const isTired = expr === "tired";
+
+  if (phoneme === "closed-line") {
+    ctx.beginPath();
+    if (isHappy) {
+      ctx.moveTo(mouthX - 12 * mwScale, mouthY - 2);
+      ctx.quadraticCurveTo(mouthX, mouthY + 5, mouthX + 12 * mwScale, mouthY - 2);
+    } else if (isSmug) {
+      ctx.moveTo(mouthX - 10 * mwScale, mouthY + 2);
+      ctx.quadraticCurveTo(mouthX + 1, mouthY + 3, mouthX + 12 * mwScale, mouthY - 4);
+    } else if (isDownMood) {
+      const cy = mouthY + (isAngry ? 5 : 6);
+      ctx.moveTo(mouthX - 10 * mwScale, cy);
+      ctx.quadraticCurveTo(mouthX, mouthY - (isAngry ? 2 : 0), mouthX + 10 * mwScale, cy);
+    } else {
+      ctx.moveTo(mouthX - 9 * mwScale, mouthY + 1);
+      ctx.quadraticCurveTo(mouthX, mouthY + 2.5, mouthX + 9 * mwScale, mouthY + 0.5);
+    }
+    ctx.stroke();
+    return;
+  }
+
+  if (phoneme === "teeth-rect") {
+    const w = ((isTired ? 9 : isHappy ? 12.5 : 10.5) + amp * 3.5) * mwScale;
+    const h = 6 + amp * 4.5;
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    if (isHappy) {
+      const topY = mouthY - 3;
+      const botY = mouthY + h * 0.75;
+      ctx.moveTo(mouthX - w, topY);
+      ctx.quadraticCurveTo(mouthX, mouthY + 1.5, mouthX + w, topY);
+      ctx.quadraticCurveTo(mouthX + w * 0.85, botY, mouthX, botY + 2);
+      ctx.quadraticCurveTo(mouthX - w * 0.85, botY, mouthX - w, topY);
+      ctx.closePath();
+    } else if (isSmug) {
+      ctx.moveTo(mouthX - w, mouthY);
+      ctx.quadraticCurveTo(mouthX + 1, mouthY + 1, mouthX + w + 2, mouthY - 4);
+      ctx.lineTo(mouthX + w, mouthY + h * 0.65);
+      ctx.quadraticCurveTo(mouthX, mouthY + h * 0.9, mouthX - w, mouthY + h * 0.65);
+      ctx.closePath();
+    } else if (isDownMood) {
+      const cornerY = mouthY + (isAngry ? 4.5 : 5.5);
+      const topY = mouthY - (isAngry ? 3.5 : 1.5);
+      ctx.moveTo(mouthX - w, cornerY);
+      ctx.quadraticCurveTo(mouthX, topY, mouthX + w, cornerY);
+      ctx.quadraticCurveTo(mouthX, cornerY + h * 0.65, mouthX - w, cornerY);
+      ctx.closePath();
+    } else {
+      const rad = Math.min(3.5, h * 0.4);
+      ctx.roundRect(mouthX - w, mouthY - h * 0.45, w * 2, h, rad);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle dental bite/tooth separator line inside teeth block
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(mouthX - w * 0.8, mouthY + (isDownMood ? 2.5 : 1));
+    ctx.lineTo(mouthX + w * 0.8, mouthY + (isDownMood ? 2.5 : 0.5));
+    for (const tx of [-w * 0.38, 0, w * 0.38]) {
+      ctx.moveTo(mouthX + tx, mouthY - h);
+      ctx.lineTo(mouthX + tx, mouthY + h);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  if (phoneme === "wide-O") {
+    const openH = expr === "shock"
+      ? 7 + amp * 11
+      : expr === "pop"
+        ? 5.5 + amp * 9
+        : expr === "whistle"
+          ? 4 + amp * 5.5
+          : (hasAmp ? 5.5 + amp * 10.5 : 6 + amp * 9.5);
+    const openW = (expr === "pop"
+      ? 6 + amp * 2.5
+      : expr === "whistle"
+        ? 4.5 + amp * 2
+        : (isHappy ? 11 : isDownMood ? 9.5 : 9.5) + amp * 3) * mwScale;
+    const cy = mouthY + (isDownMood ? 2.5 : isHappy ? 1 : 0.5);
+    const tilt = isSmug ? -0.18 : 0;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(mouthX, cy, openW, openH, tilt, 0, Math.PI * 2);
+    ctx.fill();
+    if (openH > 6.5) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = "#fb7185";
+      ctx.beginPath();
+      ctx.ellipse(mouthX, cy + openH * 0.48, Math.min(7.5, openW * 0.62), openH * 0.34, tilt, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // `open-tongue`: mood-preserving cavity with upper teeth bar and tongue ellipse
+  if (isHappy) {
+    const w = (12 + amp * 4) * mwScale;
+    const drop = 5 + amp * 15;
+    ctx.beginPath();
+    ctx.moveTo(mouthX - w, mouthY - 3);
+    ctx.quadraticCurveTo(mouthX, mouthY + 1, mouthX + w, mouthY - 3);
+    ctx.quadraticCurveTo(mouthX, mouthY + drop * 1.35, mouthX - w, mouthY - 3);
+    ctx.closePath();
+    ctx.save();
+    ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(mouthX - w * 0.72, mouthY - 5, w * 1.44, 5);
+    ctx.fillStyle = "#fb7185";
+    ctx.beginPath();
+    ctx.ellipse(mouthX, mouthY + drop * 0.62, w * 0.48, Math.max(3, drop * 0.28), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+    return;
+  }
+
+  if (isSmug) {
+    const w = (10 + amp * 3) * mwScale;
+    const openH = 4.5 + amp * 10;
+    ctx.beginPath();
+    ctx.moveTo(mouthX - w, mouthY + 2);
+    ctx.quadraticCurveTo(mouthX + 1, mouthY + 2, mouthX + w + 2, mouthY - 4);
+    ctx.quadraticCurveTo(mouthX + 1, mouthY + openH * 1.45, mouthX - w, mouthY + 2);
+    ctx.closePath();
+    ctx.save();
+    ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(mouthX - w * 0.65, mouthY - 4, w * 1.4, 4.5);
+    ctx.fillStyle = "#fb7185";
+    ctx.beginPath();
+    ctx.ellipse(mouthX + 1, mouthY + openH * 0.54, w * 0.46, Math.max(2.8, openH * 0.28), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+    return;
+  }
+
+  if (isDownMood) {
+    const w = ((isTired ? 9 : isAngry ? 11.5 : 10) + amp * 3) * mwScale;
+    const openH = (isTired ? 4 : 5) + amp * (isAngry ? 12 : 10.5);
+    const cornerY = mouthY + (isAngry ? 5.5 : 6.5);
+    const topArchY = mouthY - (isAngry ? 4 + amp * 2 : 1.5);
+    ctx.beginPath();
+    ctx.moveTo(mouthX - w, cornerY);
+    ctx.quadraticCurveTo(mouthX, topArchY, mouthX + w, cornerY);
+    ctx.quadraticCurveTo(mouthX, cornerY + openH * 1.25, mouthX - w, cornerY);
+    ctx.closePath();
+    ctx.save();
+    ctx.fill();
+    ctx.clip();
+    if (isAngry && openH > 6.5) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(mouthX - w * 0.65, topArchY, w * 1.3, 4.5);
+    }
+    ctx.fillStyle = "#fb7185";
+    ctx.beginPath();
+    ctx.ellipse(mouthX, cornerY + openH * 0.34, w * 0.46, Math.max(2.6, openH * 0.26), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+    return;
+  }
+
+  const w = (hasAmp ? 10 + amp * 3.5 : 11.5) * mwScale;
+  const drop = (expr === "shock" ? 7 : 4.5) + amp * 12;
+  ctx.beginPath();
+  ctx.moveTo(mouthX - w, mouthY - 2);
+  ctx.quadraticCurveTo(mouthX, mouthY - 3.5, mouthX + w, mouthY - 2);
+  ctx.quadraticCurveTo(mouthX, mouthY + drop * 1.45, mouthX - w, mouthY - 2);
+  ctx.closePath();
+  ctx.save();
+  ctx.fill();
+  ctx.clip();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(mouthX - w * 0.72, mouthY - 4.5, w * 1.44, 4.5);
+  ctx.fillStyle = "#fb7185";
+  ctx.beginPath();
+  ctx.ellipse(mouthX, mouthY + drop * 0.64, Math.min(7.5, w * 0.52), Math.max(2.8, drop * 0.3), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.stroke();
+}
+
+function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed }) {
+  const lidCover = !["shock", "pop", "surprised", "cool", "sleepy"].includes(expr)
+    ? computeBlinkLidCover(t, seed)
+    : 0;
+  const fullBlink = lidCover >= 1;
+  const halfBlink = lidCover > 0 && lidCover < 1;
   const eyeColor = face.eyeColor || "#111827";
   const boldBrows = face.brows === "bold";
+  const turnDir = isSideView ? 1 : (lookShift > 0 ? 1 : lookShift < 0 ? -1 : 0);
+  const turnAbs = isSideView ? 1 : Math.min(1, Math.abs(lookShift) / 12);
+  const eyeSpread = 22;
+  const sR = headR / 64;
 
   for (const sx of [-1, 1]) {
-    const ex = sx * 22 + lookShift;
-    if (blink) {
+    const isFarSideEye = isSideView && sx > 0;
+    const ex = isSideView ? (sx < 0 ? 20 * sR : 38 * sR) : sx * eyeSpread + lookShift;
+    if (fullBlink) {
+      const blinkR = isSideView ? (isFarSideEye ? 6.5 : 9) : 10;
       ctx.strokeStyle = stroke;
       ctx.lineWidth = 4;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(ex, eyeY - 2, 10, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.arc(ex, eyeY - 2, blinkR, Math.PI * 0.15, Math.PI * 0.85);
       ctx.stroke();
+    } else if (expr === "sleepy") {
+      const blinkR = isSideView ? (isFarSideEye ? 6.5 : 9) : 10;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(ex, eyeY + 1, blinkR, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.stroke();
+    } else if (expr === "cool") {
+      const lensW = isSideView ? (isFarSideEye ? 13 : 20) : 30;
+      const lensHalf = lensW * 0.5;
+      ctx.save();
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      roundRect(ctx, ex - lensHalf, eyeY - 9, lensW, 19, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+      ctx.beginPath();
+      ctx.moveTo(ex - lensHalf + 4, eyeY - 6);
+      ctx.lineTo(ex - lensHalf + Math.min(11, lensW - 4), eyeY - 6);
+      ctx.lineTo(ex - lensHalf + Math.min(6, lensW - 6), eyeY + 5);
+      ctx.lineTo(ex - lensHalf + 2, eyeY + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     } else {
-      const rx = expr === "surprised" || expr === "scared" ? 11 : 10;
-      const ry = expr === "surprised" || expr === "scared" ? 13.5 : expr === "tired" ? 8.5 : expr === "angry" || expr === "serious" || expr === "smug" ? 10.5 : 12;
+      const baseRx = expr === "pop" ? 12.5 : expr === "shock" || expr === "surprised" || expr === "scared" ? 11 : 10;
+      const rx = isSideView
+        ? baseRx * (isFarSideEye ? 0.56 : 0.84)
+        : baseRx * (turnDir !== 0 ? (sx * turnDir > 0 ? 1 - 0.1 * turnAbs : 1) : 1);
+      const eyeScaleX = rx / baseRx;
+      const ry = expr === "pop"
+        ? 15
+        : expr === "shock" || expr === "surprised" || expr === "scared"
+          ? 13.5
+          : expr === "tired"
+            ? 8.5
+            : expr === "angry" || expr === "serious" || expr === "smug" || expr === "side" || expr === "cry"
+              ? 10.5
+              : 12;
 
       ctx.save();
       ctx.fillStyle = "#ffffff";
@@ -1130,30 +1845,67 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
 
       // Upper eyelid tint shadow inside sclera
       ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, expr === "tired" ? ry * 0.95 : expr === "serious" || expr === "angry" || expr === "smug" ? ry * 0.72 : ry * 0.45);
+      ctx.fillRect(
+        ex - rx - 2,
+        eyeY - ry - 2,
+        rx * 2 + 4,
+        expr === "tired"
+          ? ry * 0.95
+          : expr === "serious" || expr === "angry" || expr === "smug" || expr === "side"
+            ? ry * 0.72
+            : expr === "pop" || expr === "shock"
+              ? ry * 0.25
+              : ry * 0.45
+      );
 
       // Iris + crisp pupil + dual catchlights
-      const gazeX = expr === "curious" ? 2.5 : lookShift * 0.16;
-      const irisR = expr === "scared" ? 4.4 : expr === "surprised" ? 5.2 : 6.6;
+      const rawGazeX = isSideView
+        ? (expr === "curious" ? 2.4 : expr === "side" ? 3.2 : expr === "whistle" ? 2.0 : 1.8)
+        : (expr === "curious"
+            ? 2.5
+            : expr === "side"
+              ? (lookShift < 0 ? -4.4 : 4.4)
+              : expr === "whistle"
+                ? 2.2
+                : lookShift * 0.16);
+      const gazeX = isSideView ? rawGazeX * eyeScaleX : rawGazeX;
+      const gazeY = expr === "whistle" || expr === "side" ? -1.5 : 1;
+      const irisR = expr === "pop"
+        ? 3.5
+        : expr === "shock"
+          ? 4.0
+          : expr === "scared"
+            ? 4.4
+            : expr === "surprised"
+              ? 5.2
+              : 6.6;
+      const irisRx = isSideView ? irisR * eyeScaleX : irisR;
       ctx.fillStyle = eyeColor;
       ctx.beginPath();
-      ctx.arc(ex + gazeX, eyeY + 1, irisR, 0, Math.PI * 2);
+      ctx.ellipse(ex + gazeX, eyeY + gazeY, irisRx, irisR, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#09090b";
       ctx.beginPath();
-      ctx.arc(ex + gazeX, eyeY + 1, irisR * 0.54, 0, Math.PI * 2);
+      ctx.ellipse(ex + gazeX, eyeY + gazeY, irisRx * 0.54, irisR * 0.54, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(ex + gazeX - irisR * 0.38, eyeY - irisR * 0.42, Math.max(1.8, irisR * 0.4), 0, Math.PI * 2);
+      ctx.arc(ex + gazeX - irisRx * 0.38, eyeY + gazeY - 1 - irisR * 0.42, Math.max(1.5, irisRx * 0.4), 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(ex + gazeX + irisR * 0.42, eyeY + irisR * 0.42, Math.max(1.0, irisR * 0.2), 0, Math.PI * 2);
+      ctx.arc(ex + gazeX + irisRx * 0.42, eyeY + gazeY - 1 + irisR * 0.42, Math.max(0.9, irisRx * 0.2), 0, Math.PI * 2);
       ctx.fill();
 
-      // Angry / serious / tired / smug upper lid clip mask
+      if (expr === "cry") {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY + ry * 0.72, rx * 0.9, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Angry / serious / tired / smug / side upper lid clip mask
       if (expr === "angry") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
         ctx.beginPath();
@@ -1166,9 +1918,21 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       } else if (expr === "tired") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
         ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry * 0.95);
-      } else if (expr === "smug") {
+      } else if (expr === "smug" || expr === "side") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
         ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry * 0.65);
+      }
+
+      if (halfBlink) {
+        const lidY = eyeY - ry + ry * 2 * lidCover;
+        ctx.fillStyle = skin;
+        ctx.beginPath();
+        ctx.moveTo(ex - rx - 2, eyeY - ry - 2);
+        ctx.lineTo(ex + rx + 2, eyeY - ry - 2);
+        ctx.lineTo(ex + rx + 2, lidY);
+        ctx.quadraticCurveTo(ex, lidY + 3.5, ex - rx - 2, lidY);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
 
@@ -1179,79 +1943,170 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      if (expr === "angry") {
-        ctx.moveTo(ex - sx * 10, eyeY - 2);
-        ctx.lineTo(ex + sx * 11, eyeY - 7);
-      } else if (expr === "serious") {
-        ctx.moveTo(ex - 10, eyeY - 5);
-        ctx.lineTo(ex + 10, eyeY - 5);
-      } else if (expr === "tired") {
-        ctx.moveTo(ex - 10, eyeY - 1);
-        ctx.lineTo(ex + 10, eyeY - 1);
-      } else if (expr === "smug") {
-        ctx.moveTo(ex - 10, eyeY - 4);
-        ctx.lineTo(ex + 10, eyeY - 4);
+      if (halfBlink) {
+        const lidY = eyeY - ry + ry * 2 * lidCover;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(ex - rx, lidY);
+        ctx.quadraticCurveTo(ex, lidY + 3.5, ex + rx, lidY);
+        ctx.stroke();
       } else {
-        ctx.arc(ex, eyeY - 1, rx + 0.5, Math.PI * 1.1, Math.PI * 1.9);
+        const lashW = isSideView ? rx : 10;
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        if (expr === "angry") {
+          ctx.moveTo(ex - sx * lashW, eyeY - 2);
+          ctx.lineTo(ex + sx * (lashW + 1), eyeY - 7);
+        } else if (expr === "serious") {
+          ctx.moveTo(ex - lashW, eyeY - 5);
+          ctx.lineTo(ex + lashW, eyeY - 5);
+        } else if (expr === "tired") {
+          ctx.moveTo(ex - lashW, eyeY - 1);
+          ctx.lineTo(ex + lashW, eyeY - 1);
+        } else if (expr === "smug" || expr === "side") {
+          ctx.moveTo(ex - lashW, eyeY - 4);
+          ctx.lineTo(ex + lashW, eyeY - 4);
+        } else if (isSideView) {
+          ctx.moveTo(ex - rx, eyeY - ry * 0.45);
+          ctx.quadraticCurveTo(ex, eyeY - ry - 1.5, ex + rx, eyeY - ry * 0.45);
+        } else {
+          ctx.arc(ex, eyeY - 1, rx + 0.5, Math.PI * 1.1, Math.PI * 1.9);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
 
     // Expression-aware Eyebrows
+    const browHalfW = isSideView ? (isFarSideEye ? 6.5 : 9) : 11;
     ctx.strokeStyle = hairColor;
     ctx.lineWidth = boldBrows ? 5.6 : 3.8;
     ctx.lineCap = "round";
     ctx.beginPath();
-    if (expr === "happy") {
-      ctx.moveTo(ex - 11, eyeY - 19);
-      ctx.quadraticCurveTo(ex, eyeY - 25, ex + 11, eyeY - 19);
-    } else if (expr === "sad") {
-      ctx.moveTo(ex - 11, eyeY - 18 - sx * 3.5);
-      ctx.lineTo(ex + 11, eyeY - 18 + sx * 3.5);
+    if (expr === "happy" || expr === "whistle") {
+      ctx.moveTo(ex - browHalfW, eyeY - 19);
+      ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 19);
+    } else if (expr === "sad" || expr === "cry") {
+      ctx.moveTo(ex - browHalfW, eyeY - 18 - sx * 3.5);
+      ctx.lineTo(ex + browHalfW, eyeY - 18 + sx * 3.5);
     } else if (expr === "angry") {
-      ctx.moveTo(ex - 11, eyeY - 19 + sx * 4.5);
-      ctx.lineTo(ex + 11, eyeY - 19 - sx * 4.5);
-    } else if (expr === "surprised") {
-      ctx.moveTo(ex - 11, eyeY - 23);
-      ctx.quadraticCurveTo(ex, eyeY - 30, ex + 11, eyeY - 23);
+      ctx.moveTo(ex - browHalfW, eyeY - 19 + sx * 4.5);
+      ctx.lineTo(ex + browHalfW, eyeY - 19 - sx * 4.5);
+    } else if (expr === "surprised" || expr === "shock" || expr === "pop") {
+      const liftY = expr === "pop" ? 25 : 23;
+      ctx.moveTo(ex - browHalfW, eyeY - liftY);
+      ctx.quadraticCurveTo(ex, eyeY - (liftY + 7), ex + browHalfW, eyeY - liftY);
     } else if (expr === "scared") {
-      ctx.moveTo(ex - 11, eyeY - 21 - sx * 4);
-      ctx.quadraticCurveTo(ex, eyeY - 25, ex + 11, eyeY - 21 + sx * 4);
+      ctx.moveTo(ex - browHalfW, eyeY - 21 - sx * 4);
+      ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 21 + sx * 4);
     } else if (expr === "curious") {
       const lift = sx > 0 ? -5 : 1;
-      ctx.moveTo(ex - 11, eyeY - 19 + lift);
-      ctx.quadraticCurveTo(ex, eyeY - 22 + lift * 1.3, ex + 11, eyeY - 19 + lift);
+      ctx.moveTo(ex - browHalfW, eyeY - 19 + lift);
+      ctx.quadraticCurveTo(ex, eyeY - 22 + lift * 1.3, ex + browHalfW, eyeY - 19 + lift);
     } else if (expr === "serious") {
-      ctx.moveTo(ex - 11, eyeY - 14);
-      ctx.lineTo(ex + 11, eyeY - 14);
-    } else if (expr === "smug") {
+      ctx.moveTo(ex - browHalfW, eyeY - 14);
+      ctx.lineTo(ex + browHalfW, eyeY - 14);
+    } else if (expr === "smug" || expr === "side") {
       if (sx > 0) {
-        ctx.moveTo(ex - 11, eyeY - 22);
-        ctx.quadraticCurveTo(ex, eyeY - 27, ex + 11, eyeY - 21);
+        ctx.moveTo(ex - browHalfW, eyeY - 22);
+        ctx.quadraticCurveTo(ex, eyeY - 27, ex + browHalfW, eyeY - 21);
       } else {
-        ctx.moveTo(ex - 11, eyeY - 16);
-        ctx.lineTo(ex + 11, eyeY - 15);
+        ctx.moveTo(ex - browHalfW, eyeY - 16);
+        ctx.lineTo(ex + browHalfW, eyeY - 15);
       }
-    } else if (expr === "tired") {
-      ctx.moveTo(ex - 11, eyeY - 15 - sx * 3);
-      ctx.lineTo(ex + 11, eyeY - 15 + sx * 3);
+    } else if (expr === "cool") {
+      ctx.moveTo(ex - browHalfW, eyeY - 17);
+      ctx.quadraticCurveTo(ex, eyeY - 20, ex + browHalfW, eyeY - 17);
+    } else if (expr === "tired" || expr === "sleepy") {
+      ctx.moveTo(ex - browHalfW, eyeY - 15 - sx * 3);
+      ctx.lineTo(ex + browHalfW, eyeY - 15 + sx * 3);
     } else {
-      ctx.moveTo(ex - 11, eyeY - 19);
-      ctx.lineTo(ex + 11, eyeY - 19);
+      ctx.moveTo(ex - browHalfW, eyeY - 19);
+      ctx.lineTo(ex + browHalfW, eyeY - 19);
     }
     ctx.stroke();
+  }
+
+  if (expr === "cool") {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    if (isSideView) {
+      ctx.moveTo(20 * sR - 10, eyeY - 2);
+      ctx.lineTo(-20 * sR, eyeY - 2);
+      ctx.moveTo(20 * sR + 10, eyeY - 2);
+      ctx.lineTo(38 * sR - 6.5, eyeY - 2);
+    } else {
+      ctx.moveTo(-6 + lookShift, eyeY - 2);
+      ctx.lineTo(6 + lookShift, eyeY - 2);
+    }
+    ctx.stroke();
+  }
+
+  if (expr === "cry") {
+    for (const sx of [-1, 1]) {
+      const tx = isSideView ? (sx < 0 ? 20 * sR : 38 * sR) : sx * eyeSpread + lookShift - sx * 3;
+      const tw = isSideView && sx > 0 ? 0.68 : 1;
+      ctx.save();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.78)";
+      ctx.beginPath();
+      ctx.moveTo(tx - 4.5 * tw, eyeY + 9);
+      ctx.quadraticCurveTo(tx - 6.5 * tw, eyeY + 26, tx - 3 * tw, eyeY + 34);
+      ctx.quadraticCurveTo(tx, eyeY + 37, tx + 3 * tw, eyeY + 34);
+      ctx.quadraticCurveTo(tx + 6.5 * tw, eyeY + 26, tx + 4.5 * tw, eyeY + 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "rgba(224, 242, 254, 0.85)";
+      ctx.beginPath();
+      ctx.arc(tx - 1, eyeY + 22, 1.8 * tw, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Blush
   if (face.blush) {
     ctx.fillStyle = "rgba(244, 114, 182, 0.35)";
+    if (isSideView) {
+      ctx.beginPath();
+      ctx.ellipse(16 * sR, headY + 14, 10, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      for (const sx of [-1, 1]) {
+        const bx = sx * 36 + lookShift * 0.6;
+        ctx.beginPath();
+        ctx.ellipse(bx, headY + 14, 11, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Clean side-profile cartoon nose anchored at x = headR * 0.80
+  if (isSideView) {
+    const nx = headR * 0.80;
+    const ny = eyeY + 5;
+    const tipX = Math.max(nx + 12, headR + 7);
+    ctx.save();
+    ctx.fillStyle = skin;
     ctx.beginPath();
-    ctx.ellipse(-36 + lookShift * 0.6, headY + 14, 11, 6, 0, 0, Math.PI * 2);
-    ctx.ellipse(36 + lookShift * 0.6, headY + 14, 11, 6, 0, 0, Math.PI * 2);
+    ctx.moveTo(nx - 4, ny - 1);
+    ctx.quadraticCurveTo(nx + 6, ny + 1, tipX, ny + 4);
+    ctx.quadraticCurveTo(tipX + 2, ny + 8, nx + 2, ny + 10);
+    ctx.lineTo(nx - 4, ny + 10);
+    ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(nx, ny);
+    ctx.quadraticCurveTo(nx + 6, ny + 1, tipX, ny + 4);
+    ctx.quadraticCurveTo(tipX + 1.5, ny + 8, nx + 2, ny + 9.5);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Mouth (talking vs expressions)
@@ -1261,27 +2116,11 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  if (talking) {
-    const hasAmp = typeof speechAmp === "number" && Number.isFinite(speechAmp);
-    const amp = hasAmp ? Math.max(0, Math.min(1, speechAmp)) : Math.abs(Math.sin(t * 14 + ph));
-    if (hasAmp && amp < 0.08) {
-      ctx.beginPath();
-      ctx.arc(mouthX, mouthY - 3, 12, 0.15 * Math.PI, 0.85 * Math.PI);
-      ctx.stroke();
-    } else {
-      const openH = hasAmp ? 4 + amp * 12 : 5 + amp * 11;
-      const openW = hasAmp ? 10 + amp * 3 : 12;
-      ctx.beginPath();
-      ctx.ellipse(mouthX, mouthY, openW, openH, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      if (openH > 7) {
-        ctx.fillStyle = "#fb7185";
-        ctx.beginPath();
-        ctx.ellipse(mouthX, mouthY + openH * 0.45, 7, openH * 0.32, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+  const hasAmp = typeof speechAmp === "number" && Number.isFinite(speechAmp);
+  const amp = talking ? (hasAmp ? Math.max(0, Math.min(1, speechAmp)) : Math.abs(Math.sin(t * 14 + ph))) : 0;
+
+  if (talking && amp >= 0.08) {
+    drawTalkingMouth(ctx, { mouthX, mouthY, expr, amp, hasAmp, t, seed, isSideView });
   } else if (expr === "happy") {
     ctx.beginPath();
     ctx.arc(mouthX, mouthY - 4, 14, 0.08 * Math.PI, 0.92 * Math.PI);
@@ -1290,9 +2129,14 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(mouthX - 8, mouthY - 3, 16, 4);
-  } else if (expr === "surprised") {
+  } else if (expr === "surprised" || expr === "shock") {
     ctx.beginPath();
-    ctx.ellipse(mouthX, mouthY + 2, 10, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(mouthX, mouthY + 2, expr === "shock" ? 11.5 : 10, expr === "shock" ? 15 : 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (expr === "pop") {
+    ctx.beginPath();
+    ctx.ellipse(mouthX, mouthY + 3, 7, 10, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (expr === "scared") {
@@ -1300,6 +2144,14 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     ctx.moveTo(mouthX - 13, mouthY + 3);
     ctx.bezierCurveTo(mouthX - 6, mouthY - 4, mouthX + 6, mouthY + 10, mouthX + 13, mouthY + 3);
     ctx.bezierCurveTo(mouthX + 6, mouthY + 13, mouthX - 6, mouthY + 6, mouthX - 13, mouthY + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (expr === "cry") {
+    ctx.beginPath();
+    ctx.moveTo(mouthX - 12, mouthY + 9);
+    ctx.quadraticCurveTo(mouthX, mouthY - 3, mouthX + 12, mouthY + 9);
+    ctx.quadraticCurveTo(mouthX, mouthY + 4, mouthX - 12, mouthY + 9);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -1317,12 +2169,22 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     ctx.moveTo(mouthX - 8, mouthY + 2);
     ctx.quadraticCurveTo(mouthX + 2, mouthY + 4, mouthX + 10, mouthY - 2);
     ctx.stroke();
+  } else if (expr === "side") {
+    ctx.beginPath();
+    ctx.moveTo(mouthX - 10, mouthY + 3);
+    ctx.quadraticCurveTo(mouthX - 1, mouthY - 1, mouthX + 10, mouthY + 2);
+    ctx.stroke();
+  } else if (expr === "whistle") {
+    ctx.beginPath();
+    ctx.ellipse(mouthX + 4, mouthY + 2, 4.5, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else if (expr === "serious") {
     ctx.beginPath();
     ctx.moveTo(mouthX - 11, mouthY + 2);
     ctx.lineTo(mouthX + 11, mouthY + 2);
     ctx.stroke();
-  } else if (expr === "smug") {
+  } else if (expr === "smug" || expr === "cool") {
     ctx.beginPath();
     ctx.moveTo(mouthX - 10, mouthY + 2);
     ctx.quadraticCurveTo(mouthX + 2, mouthY + 4, mouthX + 13, mouthY - 5);
@@ -1332,6 +2194,11 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     ctx.moveTo(mouthX - 8, mouthY + 3);
     ctx.quadraticCurveTo(mouthX, mouthY + 1, mouthX + 8, mouthY + 4);
     ctx.stroke();
+  } else if (expr === "sleepy") {
+    ctx.beginPath();
+    ctx.ellipse(mouthX, mouthY + 3, 6.5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else {
     ctx.beginPath();
     ctx.arc(mouthX, mouthY - 4, 13, 0.15 * Math.PI, 0.85 * Math.PI);
@@ -1339,14 +2206,14 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   }
 }
 
-function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, isBackView, stroke, t, ph, facingSign = 1 }) {
+function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, isBackView, isSideView = false, stroke, t, ph, facingSign = 1 }) {
   if (!indicator) return;
   const bob = Math.sin(t * 6 + ph) * 5;
   const topY = headY - hatClearance;
 
   if (indicator === "glow_nose" && !isBackView) {
-    const nx = lookShift * 0.7;
-    const ny = headY + 8;
+    const nx = isSideView ? headR * 0.92 : lookShift * 0.7;
+    const ny = isSideView ? headY + 4 : headY + 8;
     const g = ctx.createRadialGradient(nx, ny, 3, nx, ny, 36);
     g.addColorStop(0, "rgba(255, 59, 48, 0.95)");
     g.addColorStop(0.45, "rgba(255, 107, 90, 0.5)");
@@ -1455,6 +2322,7 @@ export function drawHandItem(ctx, item, x, y, stroke, itemOpts = {}) {
     ctx.fill();
     ctx.stroke();
   } else if (item === "coffee_cup") {
+    if (angle) ctx.rotate(angle);
     ctx.fillStyle = "#f8fafc";
     roundRect(ctx, -16, -34, 32, 36, 6);
     ctx.fill();
@@ -1463,6 +2331,36 @@ export function drawHandItem(ctx, item, x, y, stroke, itemOpts = {}) {
     ctx.fillRect(-14, -22, 28, 14);
     ctx.fillStyle = "#451a03";
     roundRect(ctx, -19, -42, 38, 10, 4);
+    ctx.fill();
+    ctx.stroke();
+  } else if (item === "bottle_beer") {
+    if (angle) ctx.rotate(angle);
+    ctx.fillStyle = "#15803d";
+    roundRect(ctx, -11, -30, 22, 36, 5);
+    ctx.fill();
+    ctx.stroke();
+    roundRect(ctx, -5, -48, 10, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(-10, -20, 20, 14);
+    ctx.fillStyle = "#d97706";
+    roundRect(ctx, -6, -52, 12, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (item === "bottle_liquor") {
+    if (angle) ctx.rotate(angle);
+    ctx.fillStyle = "#78350f";
+    roundRect(ctx, -14, -30, 28, 36, 5);
+    ctx.fill();
+    ctx.stroke();
+    roundRect(ctx, -5, -46, 10, 18, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fef3c7";
+    ctx.fillRect(-11, -22, 22, 16);
+    ctx.fillStyle = "#d97706";
+    roundRect(ctx, -6, -50, 12, 6, 2);
     ctx.fill();
     ctx.stroke();
   } else if (item === "clipboard") {
@@ -1902,34 +2800,34 @@ function drawTopBun(ctx, headY, headR, backHairFill, stroke, isAtmosBack, effect
   ctx.restore();
 }
 
-function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
+function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0, bangShift = 0) {
   const y = headY + offsetY;
   ctx.beginPath();
   if (hairStyle === "bob") {
     ctx.arc(0, y - 4, headR + 6, Math.PI * 0.96, Math.PI * 2.04);
     ctx.quadraticCurveTo(headR + 4, y + 10, headR - 2, y + 22);
-    ctx.quadraticCurveTo(headR - 11, y + 4, headR * 0.72, y - 16);
-    ctx.quadraticCurveTo(headR * 0.56, y - 12, headR * 0.44, y - 20);
-    ctx.quadraticCurveTo(headR * 0.28, y - 12, headR * 0.16, y - 15);
-    ctx.lineTo(headR * 0.04, y - 23);
-    ctx.lineTo(-headR * 0.08, y - 14);
-    ctx.quadraticCurveTo(-headR * 0.24, y - 12, -headR * 0.42, y - 20);
-    ctx.quadraticCurveTo(-headR * 0.56, y - 12, -headR * 0.72, y - 16);
-    ctx.quadraticCurveTo(-(headR - 11), y + 4, -(headR - 2), y + 22);
+    ctx.quadraticCurveTo(headR - 11 + bangShift * 0.3, y + 4, headR * 0.72 + bangShift * 0.5, y - 16);
+    ctx.quadraticCurveTo(headR * 0.56 + bangShift * 0.7, y - 12, headR * 0.44 + bangShift * 0.8, y - 20);
+    ctx.quadraticCurveTo(headR * 0.28 + bangShift * 0.9, y - 12, headR * 0.16 + bangShift, y - 15);
+    ctx.lineTo(headR * 0.04 + bangShift, y - 23);
+    ctx.lineTo(-headR * 0.08 + bangShift, y - 14);
+    ctx.quadraticCurveTo(-headR * 0.24 + bangShift * 0.9, y - 12, -headR * 0.42 + bangShift * 0.8, y - 20);
+    ctx.quadraticCurveTo(-headR * 0.56 + bangShift * 0.7, y - 12, -headR * 0.72 + bangShift * 0.5, y - 16);
+    ctx.quadraticCurveTo(-(headR - 11) + bangShift * 0.3, y + 4, -(headR - 2), y + 22);
     ctx.quadraticCurveTo(-(headR + 4), y + 10, -(headR + 6), y - 4);
   } else if (hairStyle === "long") {
     ctx.arc(0, y - 4, headR + 6, Math.PI * 0.96, Math.PI * 2.04);
-    ctx.quadraticCurveTo(headR * 0.7, y - 12, headR * 0.46, y - 17);
-    ctx.quadraticCurveTo(headR * 0.22, y - 21, 0, y - 38);
-    ctx.quadraticCurveTo(-headR * 0.22, y - 21, -headR * 0.46, y - 17);
-    ctx.quadraticCurveTo(-headR * 0.7, y - 12, -(headR + 6), y - 2);
+    ctx.quadraticCurveTo(headR * 0.7 + bangShift * 0.6, y - 12, headR * 0.46 + bangShift * 0.8, y - 17);
+    ctx.quadraticCurveTo(headR * 0.22 + bangShift * 0.9, y - 21, bangShift, y - 38);
+    ctx.quadraticCurveTo(-headR * 0.22 + bangShift * 0.9, y - 21, -headR * 0.46 + bangShift * 0.8, y - 17);
+    ctx.quadraticCurveTo(-headR * 0.7 + bangShift * 0.6, y - 12, -(headR + 6), y - 2);
   } else if (hairStyle === "ponytail" || hairStyle === "bun") {
     ctx.arc(0, y - 4, headR + 5.5, Math.PI * 0.96, Math.PI * 2.04);
     ctx.quadraticCurveTo(headR + 2, y + 10, headR - 7, y + 24);
-    ctx.quadraticCurveTo(headR - 11, y + 8, headR * 0.8, y - 14);
-    ctx.quadraticCurveTo(headR * 0.42, y - 34, 0, y - 27);
-    ctx.quadraticCurveTo(-headR * 0.42, y - 34, -headR * 0.8, y - 14);
-    ctx.quadraticCurveTo(-(headR - 11), y + 8, -(headR - 7), y + 24);
+    ctx.quadraticCurveTo(headR - 11 + bangShift * 0.3, y + 8, headR * 0.8 + bangShift * 0.5, y - 14);
+    ctx.quadraticCurveTo(headR * 0.42 + bangShift * 0.8, y - 34, bangShift, y - 27);
+    ctx.quadraticCurveTo(-headR * 0.42 + bangShift * 0.8, y - 34, -headR * 0.8 + bangShift * 0.5, y - 14);
+    ctx.quadraticCurveTo(-(headR - 11) + bangShift * 0.3, y + 8, -(headR - 7), y + 24);
     ctx.quadraticCurveTo(-(headR + 2), y + 10, -(headR + 5.5), y - 4);
   } else if (hairStyle === "spiky") {
     ctx.moveTo(-(headR + 6), y - 2);
@@ -1939,7 +2837,7 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
     ctx.lineTo(-headR * 0.72, y - headR * 0.62);
     ctx.lineTo(-headR * 0.68, y - headR - 16);
     ctx.lineTo(-headR * 0.3, y - headR - 4);
-    ctx.lineTo(-headR * 0.02, y - headR - 30);
+    ctx.lineTo(-headR * 0.02 + bangShift * 0.5, y - headR - 30);
     ctx.lineTo(headR * 0.3, y - headR - 4);
     ctx.lineTo(headR * 0.68, y - headR - 18);
     ctx.lineTo(headR * 0.72, y - headR * 0.62);
@@ -1947,41 +2845,87 @@ function traceFrontBangsPath(ctx, hairStyle, headY, headR, offsetY = 0) {
     ctx.lineTo(headR + 1, y - 22);
     ctx.lineTo(headR + 14, y - 16);
     ctx.lineTo(headR + 6, y - 2);
-    ctx.lineTo(headR * 0.84, y - 25);
-    ctx.lineTo(headR * 0.56, y - 35);
-    ctx.lineTo(headR * 0.34, y - 31);
-    ctx.lineTo(headR * 0.22, y - 44);
-    ctx.lineTo(0, y - 32);
-    ctx.lineTo(-headR * 0.22, y - 44);
-    ctx.lineTo(-headR * 0.36, y - 31);
-    ctx.lineTo(-headR * 0.58, y - 35);
-    ctx.lineTo(-headR * 0.84, y - 25);
+    ctx.lineTo(headR * 0.84 + bangShift * 0.4, y - 25);
+    ctx.lineTo(headR * 0.56 + bangShift * 0.6, y - 35);
+    ctx.lineTo(headR * 0.34 + bangShift * 0.7, y - 31);
+    ctx.lineTo(headR * 0.22 + bangShift * 0.8, y - 44);
+    ctx.lineTo(bangShift, y - 32);
+    ctx.lineTo(-headR * 0.22 + bangShift * 0.8, y - 44);
+    ctx.lineTo(-headR * 0.36 + bangShift * 0.7, y - 31);
+    ctx.lineTo(-headR * 0.58 + bangShift * 0.6, y - 35);
+    ctx.lineTo(-headR * 0.84 + bangShift * 0.4, y - 25);
   } else {
     // short: clean asymmetric swept bangs + ear-sideburns + subtle crown tuft
     ctx.moveTo(-(headR + 5.5), y - 4);
-    ctx.bezierCurveTo(-(headR + 7), y - headR * 0.72, -headR * 0.64, y - headR - 6, -headR * 0.08, y - headR - 5);
-    ctx.quadraticCurveTo(headR * 0.05, y - headR - 17, headR * 0.22, y - headR - 6);
+    ctx.bezierCurveTo(-(headR + 7), y - headR * 0.72, -headR * 0.64, y - headR - 6, -headR * 0.08 + bangShift * 0.4, y - headR - 5);
+    ctx.quadraticCurveTo(headR * 0.05 + bangShift * 0.4, y - headR - 17, headR * 0.22 + bangShift * 0.4, y - headR - 6);
     ctx.bezierCurveTo(headR * 0.68, y - headR - 3, headR + 7, y - headR * 0.68, headR + 5.5, y - 4);
     ctx.lineTo(headR - 1, y + 12);
-    ctx.quadraticCurveTo(headR - 10, y + 2, headR * 0.78, y - 14);
-    ctx.quadraticCurveTo(headR * 0.56, y - 6, headR * 0.42, y - 12);
-    ctx.quadraticCurveTo(headR * 0.46, y - 20, headR * 0.26, y - 23);
-    ctx.quadraticCurveTo(headR * 0.12, y - 8, -headR * 0.02, y - 6);
-    ctx.quadraticCurveTo(-headR * 0.06, y - 18, -headR * 0.18, y - 24);
-    ctx.quadraticCurveTo(-headR * 0.36, y - 8, -headR * 0.52, y - 11);
-    ctx.quadraticCurveTo(-headR * 0.64, y - 18, -headR * 0.78, y - 14);
-    ctx.quadraticCurveTo(-(headR - 10), y + 2, -(headR - 1), y + 10);
+    ctx.quadraticCurveTo(headR - 10 + bangShift * 0.3, y + 2, headR * 0.78 + bangShift * 0.5, y - 14);
+    ctx.quadraticCurveTo(headR * 0.56 + bangShift * 0.7, y - 6, headR * 0.42 + bangShift * 0.8, y - 12);
+    ctx.quadraticCurveTo(headR * 0.46 + bangShift * 0.8, y - 20, headR * 0.26 + bangShift * 0.9, y - 23);
+    ctx.quadraticCurveTo(headR * 0.12 + bangShift, y - 8, -headR * 0.02 + bangShift, y - 6);
+    ctx.quadraticCurveTo(-headR * 0.06 + bangShift, y - 18, -headR * 0.18 + bangShift * 0.9, y - 24);
+    ctx.quadraticCurveTo(-headR * 0.36 + bangShift * 0.8, y - 8, -headR * 0.52 + bangShift * 0.7, y - 11);
+    ctx.quadraticCurveTo(-headR * 0.64 + bangShift * 0.6, y - 18, -headR * 0.78 + bangShift * 0.5, y - 14);
+    ctx.quadraticCurveTo(-(headR - 10) + bangShift * 0.3, y + 2, -(headR - 1), y + 10);
   }
   ctx.closePath();
 }
 
-function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke }) {
+function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke, isSideView = false }) {
   if (hairStyle !== "long" && hairStyle !== "bob" && hairStyle !== "ponytail") return;
   ctx.save();
   ctx.fillStyle = backHairFill;
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 5;
   ctx.lineJoin = "round";
+
+  if (isSideView) {
+    if (hairStyle === "long") {
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.92, headY - headR * 0.25);
+      ctx.bezierCurveTo(-headR * 1.32, headY + headR * 0.45, -headR * 1.24, headY + headR * 1.15, -headR * 1.3, headY + headR * 1.82);
+      ctx.quadraticCurveTo(-headR * 1.22, headY + headR * 2.15, -headR * 0.98, headY + headR * 2.24);
+      ctx.quadraticCurveTo(-headR * 0.76, headY + headR * 2.02, -headR * 0.56, headY + headR * 2.18);
+      ctx.quadraticCurveTo(-headR * 0.3, headY + headR * 1.98, -headR * 0.14, headY + headR * 1.84);
+      ctx.quadraticCurveTo(-headR * 0.22, headY + headR * 1.12, -headR * 0.16, headY + headR * 0.52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.96, headY + headR * 0.66);
+      ctx.bezierCurveTo(-headR * 1.12, headY + headR * 1.26, -headR * 1.0, headY + headR * 1.72, -headR * 0.92, headY + headR * 2.08);
+      ctx.moveTo(-headR * 0.58, headY + headR * 1.08);
+      ctx.quadraticCurveTo(-headR * 0.62, headY + headR * 1.64, -headR * 0.5, headY + headR * 2.04);
+      ctx.stroke();
+    } else if (hairStyle === "bob") {
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.94, headY - headR * 0.24);
+      ctx.bezierCurveTo(-headR * 1.32, headY + headR * 0.34, -headR * 1.26, headY + headR * 0.98, -headR * 0.66, headY + headR * 1.2);
+      ctx.quadraticCurveTo(-headR * 0.36, headY + headR * 1.1, -headR * 0.16, headY + headR * 1.08);
+      ctx.quadraticCurveTo(-headR * 0.28, headY + headR * 0.72, -headR * 0.26, headY + headR * 0.34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.26)";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-headR * 1.04, headY + headR * 0.28);
+      ctx.quadraticCurveTo(-headR * 1.1, headY + headR * 0.76, -headR * 0.72, headY + headR * 1.08);
+      ctx.stroke();
+    } else if (hairStyle === "ponytail") {
+      drawPonytailTail(ctx, -headR * 0.86, headY - headR * 0.34, headR, "side", backHairFill, stroke, false);
+    }
+    ctx.restore();
+    return;
+  }
 
   if (hairStyle === "long") {
     ctx.beginPath();
@@ -2042,24 +2986,135 @@ function drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke 
   ctx.restore();
 }
 
-function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode }) {
+function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode, isSilhouette = isBackView && styleMode === "2d-atmos", lookShift = 0, isSideView = false }) {
   if (hairStyle === "bald") return;
-  const isAtmosBack = isBackView && styleMode === "2d-atmos";
+  const isAtmosBack = isSilhouette;
+  const bangShift = Math.max(isSideView ? -9 : -6, Math.min(isSideView ? 9 : 6, lookShift * (isSideView ? 0.5 : 0.45)));
+  const turnDir = lookShift < 0 ? -1 : 1;
   const strandStroke = isAtmosBack ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.28)";
   const glossStroke = isAtmosBack ? (effectiveRim || "rgba(255, 255, 255, 0.16)") : "rgba(255, 255, 255, 0.28)";
 
   ctx.save();
-  if (!isBackView) {
+  if (!isBackView && isSideView) {
+    // True side-profile hair: covers back of head (-X) to nape while keeping rear ear (-20), eyes (+20/+38), and nose (+headR*0.8) unobstructed
+    const sR = headR / 64;
+    const capR = headR + 5.5;
+    const traceSideHairShape = (yOff = 0) => {
+      const y = headY + yOff;
+      ctx.beginPath();
+      if (hairStyle === "spiky") {
+        ctx.moveTo(headR * 0.66, y - headR * 0.72);
+        ctx.lineTo(headR * 0.44, y - headR - 14);
+        ctx.lineTo(headR * 0.14, y - headR - 4);
+        ctx.lineTo(-headR * 0.06, y - headR - 28);
+        ctx.lineTo(-headR * 0.34, y - headR - 5);
+        ctx.lineTo(-headR * 0.72, y - headR - 16);
+        ctx.lineTo(-headR * 0.78, y - headR * 0.58);
+        ctx.lineTo(-headR - 15, y - 36 * sR);
+        ctx.lineTo(-headR - 2, y - 16 * sR);
+        ctx.lineTo(-headR - 14, y + 4 * sR);
+        ctx.lineTo(-headR - 1, y + 22 * sR);
+        ctx.lineTo(-headR * 0.78, y + 44 * sR);
+        ctx.lineTo(-headR * 0.5, y + 59 * sR);
+        ctx.lineTo(-34 * sR, y + 18 * sR);
+        ctx.lineTo(-30 * sR, y - 10 * sR);
+        ctx.quadraticCurveTo(-20 * sR, y - 18 * sR, -10 * sR, y - 24 * sR);
+        ctx.lineTo(14 * sR, y - 30 * sR);
+        ctx.lineTo(28 * sR, y - 40 * sR);
+        ctx.lineTo(44 * sR, y - 32 * sR);
+        ctx.lineTo(54 * sR, y - 39 * sR);
+      } else {
+        const napeAng = hairStyle === "long" ? Math.PI * 0.72 : hairStyle === "bob" ? Math.PI * 0.7 : Math.PI * 0.66;
+        ctx.arc(0, y - 2, capR, Math.PI * 1.74, napeAng, true);
+        if (hairStyle === "long") {
+          ctx.lineTo(-42 * sR, y + 58 * sR);
+          ctx.lineTo(-34 * sR, y + 20 * sR);
+        } else if (hairStyle === "bob") {
+          ctx.quadraticCurveTo(-44 * sR, y + 42 * sR, -34 * sR, y + 16 * sR);
+        } else {
+          ctx.quadraticCurveTo(-38 * sR, y + 36 * sR, -33 * sR, y + 14 * sR);
+        }
+        ctx.lineTo(-31 * sR, y - 8 * sR);
+        ctx.quadraticCurveTo(-22 * sR, y - 16 * sR, -13 * sR, y - 14 * sR);
+        ctx.quadraticCurveTo(-11 * sR, y - 28 * sR, 2 * sR, y - 33 * sR);
+        if (hairStyle === "short") {
+          ctx.quadraticCurveTo(28 * sR, y - 32 * sR, 48 * sR, y - 32 * sR);
+          ctx.quadraticCurveTo(54 * sR, y - 38 * sR, headR * 0.68, y - headR * 0.72);
+        } else if (hairStyle === "bob") {
+          ctx.quadraticCurveTo(26 * sR, y - 30 * sR, 44 * sR, y - 32 * sR);
+          ctx.quadraticCurveTo(52 * sR, y - 40 * sR, headR * 0.68, y - headR * 0.72);
+        } else if (hairStyle === "long") {
+          ctx.quadraticCurveTo(24 * sR, y - 32 * sR, 42 * sR, y - 34 * sR);
+          ctx.quadraticCurveTo(50 * sR, y - 42 * sR, headR * 0.68, y - headR * 0.72);
+        } else {
+          ctx.quadraticCurveTo(22 * sR, y - 36 * sR, 42 * sR, y - 38 * sR);
+          ctx.quadraticCurveTo(48 * sR, y - 46 * sR, headR * 0.68, y - headR * 0.72);
+        }
+      }
+      ctx.closePath();
+    };
+
+    // Subtle under-bang forehead shadow clipped inside head outline
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, headY, headR - 2.5, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
+    traceSideHairShape(6);
+    ctx.fill();
+    ctx.restore();
+
+    // Main side-profile hair cap
+    ctx.fillStyle = backHairFill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 5;
+    ctx.lineJoin = "round";
+    traceSideHairShape(0);
+    ctx.fill();
+    ctx.stroke();
+
+    if (hairStyle === "short") {
+      // Subtle crown tuft
+      ctx.beginPath();
+      ctx.moveTo(-6 * sR, headY - capR + 3);
+      ctx.quadraticCurveTo(8 * sR, headY - capR - 14, 18 * sR, headY - capR + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-6 * sR, headY - capR + 2);
+      ctx.quadraticCurveTo(8 * sR, headY - capR - 14, 18 * sR, headY - capR + 4);
+      ctx.stroke();
+    }
+
+    // Side strand contour lines
+    ctx.strokeStyle = strandStroke;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-headR * 0.48, headY - headR * 0.64);
+    ctx.quadraticCurveTo(-headR * 0.56, headY - 12 * sR, -headR * 0.44, headY + 26 * sR);
+    ctx.moveTo(-headR * 0.16, headY - headR * 0.78);
+    ctx.quadraticCurveTo(4 * sR, headY - 46 * sR, 18 * sR, headY - 34 * sR);
+    ctx.stroke();
+
+    // Crown gloss highlight
+    ctx.strokeStyle = glossStroke;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, headY - 6, headR - 14, Math.PI * 1.15, Math.PI * 1.54);
+    ctx.stroke();
+  } else if (!isBackView) {
     // 1. Under-bangs forehead shadow clipped cleanly inside head outline
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, headY, headR - 2.5, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
-    traceFrontBangsPath(ctx, hairStyle, headY, headR, 9);
+    traceFrontBangsPath(ctx, hairStyle, headY, headR, 9, bangShift);
     ctx.fill();
     if (hairStyle === "long") {
       for (const sx of [-1, 1]) {
+        if (isSideView && sx * turnDir > 0) continue;
         ctx.beginPath();
         ctx.moveTo(sx * (headR - 4), headY - 8);
         ctx.quadraticCurveTo(sx * (headR + 6), headY + 28, sx * (headR - 10), headY + 62);
@@ -2076,7 +3131,7 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     ctx.arc(0, headY - 2, headR + 4.5, Math.PI * 1.12, Math.PI * 1.88);
     const capEdgeX = Math.cos(Math.PI * 1.88) * (headR + 4.5);
     const capEdgeY = headY - 2 + Math.sin(Math.PI * 1.88) * (headR + 4.5);
-    ctx.quadraticCurveTo(0, headY - 34, -capEdgeX, capEdgeY);
+    ctx.quadraticCurveTo(bangShift * 0.5, headY - 34, -capEdgeX, capEdgeY);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = stroke;
@@ -2087,13 +3142,14 @@ function drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effe
     ctx.stroke();
 
     // Front bangs silhouette
-    traceFrontBangsPath(ctx, hairStyle, headY, headR, 0);
+    traceFrontBangsPath(ctx, hairStyle, headY, headR, 0, bangShift);
     ctx.fill();
     ctx.stroke();
 
-    // Face-framing cheek locks for long hair
+    // Face-framing cheek locks for long hair (tuck/omit facing-side lock in sideView so profile nose stays clear)
     if (hairStyle === "long") {
       for (const sx of [-1, 1]) {
+        if (isSideView && sx * turnDir > 0) continue;
         ctx.beginPath();
         ctx.moveTo(sx * (headR - 6), headY - 12);
         ctx.quadraticCurveTo(sx * (headR + 11), headY + 26, sx * (headR - 6), headY + 62);
@@ -2494,17 +3550,20 @@ function computeApproachLegPose({ side, legSpread, hipY, legZ, isApproachRun, ru
     };
   }
   const backAmt = -legZ;
-  const footLift = runLift ?? backAmt * 16;
+  const footLift = runLift !== null && runLift !== undefined
+    ? (isApproachRun ? Math.max(runLift, backAmt * 10) : runLift)
+    : backAmt * 16;
   const ankleY = -14 - footLift;
-  const kneeY = (hipY + ankleY) * 0.5 + backAmt * (isApproachRun ? 10 : 6);
+  const kneeX = hipX + side * (isApproachRun ? 7 : 3) * backAmt;
+  const kneeY = (hipY + ankleY) * 0.5 + backAmt * (isApproachRun ? 8 : 5);
   return {
     hipX,
     footX,
     ankleY,
     footLift,
-    tilt: 0.12 * backAmt,
+    tilt: (isApproachRun ? 0.22 : 0.12) * backAmt,
     shoeScale: 1.0 + 0.10 * legZ,
-    knee: [hipX, kneeY],
+    knee: [kneeX, kneeY],
     legZ,
     order: legZ,
   };
@@ -2557,11 +3616,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const isKnockback = pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down";
   const isHitLaunch = pose === "hit_launch" || action === "hit_launch";
   const isFallOrLaunch = isKnockback || isHitLaunch;
+  const isBackView = pose === "back-view" || Boolean(opts.silhouette);
+  const isSideView = Boolean(opts.sideView) && !isBackView && !isFallOrLaunch && !opts.frontView;
+  const drawProf = isSideView ? { ...prof, torsoW: Math.round(prof.torsoW * 0.56) } : prof;
   const isRideMoto = pose === "ride_moto" || action === "ride_moto";
   const isDriveCar = pose === "drive_car" || action === "drive_car";
   let isSitting = pose === "sitting" || action === "sit_talk" || isRideMoto || isDriveCar;
 
-  if (action === "walk_in") {
+  const skipWalkInSlide = Boolean(opts.noSlide || opts.in3D);
+  if (action === "walk_in" && !skipWalkInSlide) {
     const enterDir = enterFrom === "right" ? 1 : -1;
     const arrive = Math.min(1, p / 0.45);
     const ease = arrive * arrive * (3 - 2 * arrive);
@@ -2591,6 +3654,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const isDragged = !isSitting && !isFallOrLaunch && (pose === "dragged" || action === "dragged");
   const isShove = !isSitting && !isFallOrLaunch && action === "shove";
   const isPushed = !isSitting && !isFallOrLaunch && (pose === "pushed" || action === "pushed");
+  const isPunchFlurry = !isSitting && !isFallOrLaunch && (action === "punch_flurry" || (!action && pose === "punch_flurry"));
+  const isDrinking =
+    !isFallOrLaunch &&
+    !isRideMoto &&
+    !isDriveCar &&
+    (action === "drink" || action === "drinking" || pose === "drinking" || pose === "drink");
   const isRunning =
     !isSitting &&
     !isFallOrLaunch &&
@@ -2609,7 +3678,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     !isLiftHeavy &&
     (pose === "walking" ||
       action === "walk" ||
-      (action === "walk_in" && p < 0.45) ||
+      (action === "walk_in" && (skipWalkInSlide || p < 0.45)) ||
       isApproachWalk ||
       ((isCarryBackpack || isHoldHands || isDragActor || isDragged) && Boolean(opts.isMoving)));
 
@@ -2621,21 +3690,38 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     !isDragged &&
     !isShove &&
     !isPushed &&
-    (isApproach ||
-      (isRunning &&
-        ![
-          "hand_over",
-          "open_door",
-          "pick_up",
-          "sit_talk",
-          "drop_spill",
-          "throw_at",
-          "splash_throw",
-          "sword_clash",
-          "staff_strike",
-          "cast_spell",
-        ].includes(action)));
-  const breath = Math.sin(t * 2.2 + ph) * 3.5;
+    isApproach;
+  const isStandingPose =
+    !pose ||
+    pose === "idle" ||
+    pose === "back-view" ||
+    pose === "pointing" ||
+    pose === "thinking" ||
+    pose === "sad" ||
+    pose === "shrug" ||
+    pose === "arms_crossed" ||
+    pose === "facepalm" ||
+    pose === "hide_behind" ||
+    pose === "happy" ||
+    pose === "angry" ||
+    pose === "serious" ||
+    pose === "smug" ||
+    pose === "tired" ||
+    pose === "cool" ||
+    pose === "sleepy";
+  const isStaticAction = !action || action === "idle" || action === "stand" || action === "look_at";
+  const isActionActive = !isStandingPose || !isStaticAction;
+  const isIdleHoldIn3D = Boolean(
+    opts.in3D &&
+      !isWalking &&
+      !isRunning &&
+      !isApproach &&
+      !isSneak &&
+      !isZombieWalk &&
+      !isActionActive &&
+      !talking
+  );
+  const breath = isIdleHoldIn3D ? 0 : Math.sin(t * 2.2 + ph) * 3.5;
   const cheerBob = pose === "cheering" ? -Math.abs(Math.sin(t * 5.2 + ph)) * 22 : 0;
   const runningAction = !isSitting && isRunAction(action);
   const runMotion = runningAction ? getRunMotion(opts.actionProgress ?? p) : { effort: 1, stretch: 0 };
@@ -2648,20 +3734,20 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const rArmZ = -swing;
   const lLegZ = -swing;
   const rLegZ = swing;
-  const walkAngle = t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : isDragActor ? 5.6 : 7.5) + ph;
+  const walkAngle = t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : isDragActor ? 5.6 : 9.0) + ph;
   const strideAngle = isRunning ? runAngle : walkAngle;
   const walkPhase = isWalking || isZombieWalk || isSneak ? Math.sin(walkAngle) : 0;
   const runPhase = isRunning ? Math.sin(runAngle) * runMotion.effort : 0;
   const strideWave = isApproach ? swing : (isRunning ? runPhase : walkPhase);
+  // Bouncy 4% height bob for walking: lowest at contact (walkHipDrop keeps stance foot planted on y=0)
+  const walkHipDrop = isWalking ? (1 - Math.abs(Math.cos(walkAngle))) * 17.2 : 0;
   const walkBob = isRunning
     ? -Math.abs(Math.sin(runStep.angle)) * 10 * runMotion.effort
     : isZombieWalk
       ? Math.pow(Math.max(0, walkPhase), 2) * 10 - Math.abs(Math.cos(walkAngle)) * 7
       : isSneak
         ? -Math.abs(Math.cos(walkAngle)) * 4
-        : isWalking
-          ? -Math.abs(Math.cos(walkAngle)) * 10
-          : 0;
+        : 0;
   const shocked = pose === "shocked" || action === "shocked";
   const shockShake = shocked ? Math.sin(t * 32) * 5 : 0;
   const stretch = runMotion.stretch + (shocked ? getShockStretch(p) : 0);
@@ -2696,13 +3782,18 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     const arcY = isActiveFall && arcU < 1 ? -Math.sin(arcU * Math.PI) * (isLaunch ? 64 : 20) : 0;
     const bounceU = isActiveFall && ap >= 0.56 && ap < 0.78 ? (ap - 0.56) / 0.22 : 1;
     const bounceY = bounceU < 1 ? -Math.sin(bounceU * Math.PI) * (isLaunch ? 18 : 7) : 0;
-    dy += arcY + bounceY - 12 * fallT;
+    dy += arcY + bounceY;
     bodyFallRot = -1.36 * fallT;
     headTilt = -0.22 * (1 - 0.4 * fallT);
   } else if (isRideMoto) {
     dy += Math.sin(t * 28 + ph) * 2.5;
-    torsoLean = 0.24;
-    headTilt = -0.14;
+    if (opts.frontView) {
+      torsoLean = 0;
+      headTilt = 0;
+    } else {
+      torsoLean = 0.24;
+      headTilt = -0.14;
+    }
   } else if (isDriveCar) {
     dy += Math.sin(t * 22 + ph) * 1.5;
     torsoLean = 0.06;
@@ -2714,11 +3805,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     torsoLean = -0.1 * slip;
     headTilt = -0.1 * slip;
   } else if (isThrowAt) {
-    const wind = Math.min(1, ap / 0.3);
-    const rel = Math.max(0, Math.min(1, (ap - 0.28) / 0.16));
-    const easeRel = rel * rel * (3 - 2 * rel);
-    torsoLean = ap < 0.3 ? -0.15 * wind : -0.15 + 0.38 * easeRel;
-    headTilt = ap < 0.3 ? 0.06 * wind : -0.06 * easeRel;
+    const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+    const throwEnv = strike * (1 - settle * 0.45);
+    torsoLean = -0.18 * wind + 0.44 * throwEnv;
+    headTilt = 0.07 * wind * (1 - strike) - 0.08 * throwEnv;
   } else if (isSplashThrow) {
     const wind = Math.min(1, ap / 0.24);
     const sweep = Math.max(0, Math.min(1, (ap - 0.22) / 0.22));
@@ -2728,23 +3818,31 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     torsoLean = ap < 0.24 ? -0.14 * wind : (-0.14 + 0.36 * easeSweep) * (1 - 0.45 * recover);
     headTilt = ap < 0.24 ? 0.05 * wind : -0.06 * easeSweep * (1 - 0.5 * recover);
   } else if (isSwordClash) {
-    const clashPulse = ap >= 0.25 ? Math.sin(Math.min(1, (ap - 0.25) / 0.22) * Math.PI) : 0;
-    const lungeIn = Math.max(0, Math.min(1, (ap - 0.24) / 0.06));
-    const lungeOut = Math.max(0, Math.min(1, (0.78 - ap) / 0.08));
-    const lunge = lungeIn * lungeIn * (3 - 2 * lungeIn) * (lungeOut * lungeOut * (3 - 2 * lungeOut));
-    dx += dirFlip * 35 * lunge * hScale;
-    torsoLean = 0.14 + clashPulse * 0.12;
-    headTilt = -0.05;
+    const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+    const slashEnv = strike * (1 - settle * 0.35);
+    dx += dirFlip * 38 * slashEnv * hScale;
+    torsoLean = -0.14 * wind + 0.34 * slashEnv;
+    headTilt = 0.05 * wind * (1 - strike) - 0.06 * slashEnv;
   } else if (isStaffStrike) {
-    const wind = Math.min(1, ap / 0.32);
-    const slam = Math.max(0, Math.min(1, (ap - 0.32) / 0.16));
-    const easeSlam = slam * slam * (3 - 2 * slam);
-    const recover = Math.max(0, (ap - 0.72) / 0.28);
-    const lungeEnv = easeSlam * (1 - recover * 0.7);
-    dx += dirFlip * 42 * lungeEnv * hScale;
-    liftCrouch = ap >= 0.32 ? 22 * lungeEnv : 0;
-    torsoLean = ap < 0.32 ? -0.22 * wind : (-0.22 + 0.54 * easeSlam) * (1 - 0.6 * recover);
-    headTilt = ap < 0.32 ? 0.08 * wind : -0.12 * lungeEnv;
+    const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+    const slamEnv = strike * (1 - settle * 0.6);
+    dx += dirFlip * 44 * slamEnv * hScale;
+    liftCrouch = 24 * slamEnv;
+    torsoLean = -0.22 * wind + 0.54 * slamEnv;
+    headTilt = 0.08 * wind * (1 - strike) - 0.12 * slamEnv;
+  } else if (isPunchFlurry) {
+    if (action === "punch_flurry") {
+      const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+      const snapEnv = strike * (1 - settle * 0.45);
+      dx += dirFlip * 28 * snapEnv * hScale;
+      liftCrouch = 18 * Math.max(wind * 0.6, snapEnv);
+      torsoLean = -0.14 * wind + 0.36 * snapEnv;
+      headTilt = 0.05 * wind * (1 - strike) - 0.08 * snapEnv;
+    } else {
+      liftCrouch = 16;
+      torsoLean = 0.16;
+      headTilt = -0.06;
+    }
   } else if (isCastSpell) {
     dy -= Math.sin(Math.min(1, ap * 1.25) * Math.PI) * 8;
     torsoLean = 0.08 * Math.sin(Math.min(1, ap * 1.2) * Math.PI);
@@ -2766,22 +3864,19 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       headTilt = -0.06;
     }
   } else if (isShove) {
-    const wind = Math.min(1, ap / 0.26);
-    const thrust = Math.max(0, Math.min(1, (ap - 0.26) / 0.2));
-    const easeThrust = thrust * thrust * (3 - 2 * thrust);
-    const recover = Math.max(0, (ap - 0.66) / 0.34);
-    const pushEnv = easeThrust * (1 - recover * 0.65);
-    dx += dirFlip * 34 * pushEnv * hScale;
+    const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+    const pushEnv = strike * (1 - settle * 0.65);
+    dx += dirFlip * 36 * pushEnv * hScale;
     liftCrouch = 14 * pushEnv;
-    torsoLean = ap < 0.26 ? -0.1 * wind : (-0.1 + 0.38 * easeThrust) * (1 - 0.65 * recover);
-    headTilt = -0.06 * pushEnv;
+    torsoLean = -0.14 * wind + 0.44 * pushEnv;
+    headTilt = 0.04 * wind * (1 - strike) - 0.08 * pushEnv;
   } else if (isPushed) {
     if (action === "pushed") {
       const recoil = Math.min(1, ap / 0.26);
       const stumbleWave = ap >= 0.18 && ap < 0.88 ? Math.sin(((ap - 0.18) / 0.7) * Math.PI * 3.5) * (1 - (ap - 0.18) / 0.7) : 0;
       const settle = Math.max(0, (ap - 0.78) / 0.22);
-      torsoLean = (-0.34 * recoil + stumbleWave * 0.07) * (1 - 0.6 * settle);
-      headTilt = -0.16 * recoil * (1 - 0.6 * settle);
+      torsoLean = (-0.34 * recoil + stumbleWave * 0.07) * (1 - settle);
+      headTilt = -0.16 * recoil * (1 - settle);
       dy -= Math.abs(stumbleWave) * 10 * hScale;
     } else {
       torsoLean = -0.28 + Math.sin(t * 7 + ph) * 0.04;
@@ -2824,8 +3919,28 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       torsoLean = 0.26 + walkPhase * 0.025;
       headTilt = -0.09;
     } else if (isWalking) {
-      torsoLean = 0.035;
+      torsoLean = 0.02 + 0.075 * Math.abs(Math.sin(walkAngle));
     }
+  }
+
+  const drinkSip = isDrinking
+    ? (action === "drink" || action === "drinking"
+        ? Math.sin(Math.min(1, ap) * Math.PI)
+        : 0.85 + 0.15 * Math.sin(t * 2.8 + ph))
+    : 0;
+  if (isDrinking) {
+    headTilt += -0.14 * drinkSip;
+  }
+
+  const hitAmt = !isSitting && !isFallOrLaunch && opts.hitReact
+    ? Math.max(0, Math.min(1, Number(opts.hitReact.amount) || 0))
+    : 0;
+  if (hitAmt > 0.001) {
+    const worldDirX = Number(opts.hitReact.dirX ?? -dirFlip);
+    const localSign = worldDirX * dirFlip >= 0 ? 1 : -1;
+    dx += worldDirX * 16 * hitAmt * hScale;
+    torsoLean += localSign * 0.28 * hitAmt;
+    headTilt += localSign * 0.16 * hitAmt;
   }
 
   const stroke = styleMode === "2d-atmos" ? "#0b0f19" : "#1c1917";
@@ -2835,25 +3950,25 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const shoesColor = outfit.shoes?.color || "#111827";
   const longSleeve = LONG_SLEEVE_TOPS.has(top.style);
   const isDress = top.style === "dress";
-  const isBackView = pose === "back-view" || Boolean(opts.silhouette);
+  const isSilhouette = opts.silhouette === true || (isBackView && styleMode === "2d-atmos" && !opts.in3D);
   const effectiveRim = resolveRimColor(styleMode, rimColor, opts.mood);
   const expr = resolveExpression(pose, action, opts, face);
-  const shadowAlpha = styleMode === "2d-atmos" ? 0.28 : 0.17;
+  const shadowAlpha = opts.in3D ? 0.04 : (styleMode === "2d-atmos" ? 0.28 : 0.17);
   const facingSign = flipX * dirFlip;
 
   ctx.save();
   ctx.translate(x + dx + shockShake, y + dy + cheerBob + (isRunning ? 0 : walkBob));
   ctx.scale(hScale * facingSign, hScale);
 
-  // Soft ground shadow (subtly shrinks when bouncing upward during stride or airborne launch; hidden inside car/moto mount)
-  if (opts.inVehicle !== "car" && opts.inVehicle !== "moto") {
+  // Soft ground shadow (subtly shrinks when bouncing upward during stride or airborne launch; hidden in 3D billboard & car/moto mount)
+  if (!opts.in3D && opts.inVehicle !== "car" && opts.inVehicle !== "moto") {
     const shadowPulse = groundShadowDy < -20
       ? Math.max(0.42, 1 + groundShadowDy / (440 * hScale))
-      : 1 + walkBob / 160;
+      : 1 + (isWalking ? -Math.abs(Math.cos(walkAngle)) * 17.2 : walkBob) / 160;
     const shadowY = groundShadowDy !== 0 ? -groundShadowDy / hScale + 4 : 4;
     ctx.fillStyle = styleMode === "2d-atmos" ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.2)";
     ctx.beginPath();
-    ctx.ellipse(bodyFallRot !== 0 ? -110 * fallT : 0, shadowY, prof.torsoW * (bodyFallRot !== 0 ? 1.45 : 0.68) * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(bodyFallRot !== 0 ? -110 * fallT : 0, shadowY, drawProf.torsoW * (bodyFallRot !== 0 ? 1.45 : 0.68) * shadowPulse, 16 * shadowPulse, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -2865,9 +3980,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   if (bodyFallRot !== 0) {
-    ctx.translate(0, -40);
+    const fallPivotY = isKnockback ? -40 + 28 * fallT : -40;
+    ctx.translate(0, fallPivotY);
     ctx.rotate(bodyFallRot);
-    ctx.translate(0, 40);
+    ctx.translate(0, -fallPivotY);
   }
 
   if (runningAction && runStep.dustAge < 1 && runMotion.effort > 0) {
@@ -2890,8 +4006,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
 
   if (isRunning) ctx.translate(0, walkBob / hScale);
 
-  const crouchDrop = isSneak
-    ? 32
+  const crouchDrop = (isSneak
+    ? 18
     : isSwordClash
       ? 14
       : isZombieWalk
@@ -2902,7 +4018,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
             ? 16
             : isDragActor
               ? 12
-              : liftCrouch;
+              : liftCrouch) + walkHipDrop;
   const hipY = isSitting ? -105 : -158 + crouchDrop;
   const torsoH = 136;
   const shoulderY = hipY - torsoH + 18 + breath;
@@ -2910,44 +4026,138 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const headY = shoulderY - 22 - headR;
   const hairStyle = hair.style || "short";
   const hairColor = hair.color || "#261914";
-  const backHairFill = isBackView && styleMode === "2d-atmos" ? "#0b101b" : hairColor;
+  const backHairFill = isSilhouette ? "#0b101b" : hairColor;
 
   // 1. Legs & Shoes with 2-bone knee IK, foot lift, and shoe tilt
-  const legSpread = prof.torsoW * 0.28;
+  const legSpread = drawProf.torsoW * 0.28;
   const legBase = isDress || bottom.style === "skirt" ? outfit.socks || skin : bottom.color || "#1e293b";
-  const legColor = isBackView && styleMode === "2d-atmos" ? "#0f172a" : legBase;
-  const shoeFill = isBackView && styleMode === "2d-atmos" ? "#0b0f19" : shoesColor;
+  const legColor = isSilhouette ? "#0f172a" : legBase;
+  const shoeFill = isSilhouette ? "#0b0f19" : shoesColor;
 
-  if (isSitting) {
-    drawPolylineLimbCel(
-      ctx,
-      [[-legSpread, hipY], [-legSpread - 18, hipY + 48], [-legSpread - 12, -12]],
-      prof.legW,
-      legColor,
-      stroke,
-      effectiveRim,
-      shadowAlpha
-    );
-    drawPolylineLimbCel(
-      ctx,
-      [[legSpread, hipY], [legSpread + 18, hipY + 48], [legSpread + 12, -12]],
-      prof.legW,
-      legColor,
-      stroke,
-      effectiveRim,
-      shadowAlpha
-    );
-    // Seated knee crease shading
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    for (const kx of [-legSpread - 18, legSpread + 18]) {
+  if (isRideMoto) {
+    // Straddling tucked moto legs: symmetric front straddle when facing camera, else side-view footpeg tuck
+    const motoLegs = opts.frontView
+      ? [
+          {
+            hip: [-legSpread * 0.65, hipY],
+            knee: [-(legSpread + 10), hipY + 10],
+            ankle: [-(legSpread + 6), -12],
+            legFill: legColor,
+            bootFill: shoeFill,
+            shadow: shadowAlpha,
+            rim: effectiveRim,
+            bootY: 0,
+            bootTilt: 0,
+          },
+          {
+            hip: [legSpread * 0.65, hipY],
+            knee: [legSpread + 10, hipY + 10],
+            ankle: [legSpread + 6, -12],
+            legFill: legColor,
+            bootFill: shoeFill,
+            shadow: shadowAlpha,
+            rim: effectiveRim,
+            bootY: 0,
+            bootTilt: 0,
+          },
+        ]
+      : [
+          {
+            hip: [isSideView ? -2 : -legSpread * 0.38, hipY],
+            knee: [isSideView ? 36 : legSpread * 0.78 + 20, hipY + (isSideView ? 36 : 34)],
+            ankle: [-10, isSideView ? -22 : -20],
+            legFill: isSilhouette ? legColor : darkenHexColor(legColor, isSideView ? 0.22 : 0.18),
+            bootFill: isSilhouette ? shoeFill : darkenHexColor(shoeFill, isSideView ? 0.22 : 0.18),
+            shadow: shadowAlpha + 0.12,
+            rim: isBackView ? effectiveRim : null,
+            bootY: isSideView ? -8 : -6,
+            bootTilt: 0.24,
+          },
+          {
+            hip: [isSideView ? 2 : legSpread * 0.25, hipY],
+            knee: [isSideView ? 44 : legSpread * 0.92 + 26, hipY + (isSideView ? 42 : 40)],
+            ankle: [-2, -16],
+            legFill: legColor,
+            bootFill: shoeFill,
+            shadow: shadowAlpha,
+            rim: effectiveRim,
+            bootY: -2,
+            bootTilt: 0.24,
+          },
+        ];
+    for (const ml of motoLegs) {
+      drawPolylineLimbCel(
+        ctx,
+        [ml.hip, ml.knee, ml.ankle],
+        prof.legW,
+        ml.legFill,
+        stroke,
+        ml.rim,
+        ml.shadow
+      );
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(kx, hipY + 48, prof.legW * 0.36, -0.4, 0.8);
+      ctx.arc(ml.knee[0], ml.knee[1], prof.legW * 0.34, -0.5, 0.7);
       ctx.stroke();
+      drawShoe(ctx, ml.ankle[0], ml.bootFill, stroke, ml.rim, ml.bootY, ml.bootTilt, 1, isSideView);
     }
-    drawShoe(ctx, -legSpread - 12, shoeFill, stroke, effectiveRim, 0, 0);
-    drawShoe(ctx, legSpread + 12, shoeFill, stroke, effectiveRim, 0, 0);
+  } else if (isSitting) {
+    if (isSideView) {
+      const sitLegs = [
+        { hx: -2, kx: 38, ky: hipY + 44, ax: 34, fill: darkenHexColor(legColor, 0.22), boot: darkenHexColor(shoeFill, 0.22), rim: null, shadow: shadowAlpha + 0.14 },
+        { hx: 2, kx: 46, ky: hipY + 48, ax: 42, fill: legColor, boot: shoeFill, rim: effectiveRim, shadow: shadowAlpha },
+      ];
+      for (const sl of sitLegs) {
+        drawPolylineLimbCel(
+          ctx,
+          [[sl.hx, hipY], [sl.kx, sl.ky], [sl.ax, -14]],
+          prof.legW,
+          sl.fill,
+          stroke,
+          sl.rim,
+          sl.shadow
+        );
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(sl.kx, sl.ky, prof.legW * 0.36, -0.4, 0.8);
+        ctx.stroke();
+        drawShoe(ctx, sl.ax, sl.boot, stroke, sl.rim, 0, 0, 1, true);
+      }
+    } else {
+      drawPolylineLimbCel(
+        ctx,
+        [[-legSpread, hipY], [-legSpread - 18, hipY + 48], [-legSpread - 12, -12]],
+        prof.legW,
+        legColor,
+        stroke,
+        effectiveRim,
+        shadowAlpha
+      );
+      drawPolylineLimbCel(
+        ctx,
+        [[legSpread, hipY], [legSpread + 18, hipY + 48], [legSpread + 12, -12]],
+        prof.legW,
+        legColor,
+        stroke,
+        effectiveRim,
+        shadowAlpha
+      );
+      // Seated knee crease shading
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      for (const kx of [-legSpread - 18, legSpread + 18]) {
+        ctx.beginPath();
+        ctx.arc(kx, hipY + 48, prof.legW * 0.36, -0.4, 0.8);
+        ctx.stroke();
+      }
+      drawShoe(ctx, -legSpread - 12, shoeFill, stroke, effectiveRim, 0, 0);
+      drawShoe(ctx, legSpread + 12, shoeFill, stroke, effectiveRim, 0, 0);
+    }
   } else {
     const thighLen = 76;
     const calfLen = 74;
@@ -2959,24 +4169,24 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           hipY,
           legZ: side < 0 ? lLegZ : rLegZ,
           isApproachRun,
-          runLift: isApproachRun ? (1 + side * Math.cos(runStep.angle)) * 17 * runMotion.effort : null,
+          runLift: isApproachRun ? (1 + side * Math.sin(runStep.angle)) * 17 * runMotion.effort : null,
         });
       }
-      if (isSneak) {
+      if (isSneak && !isSideView) {
         const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
         const s = Math.sin(theta);
         const c = Math.cos(theta);
         const hipX = side * legSpread * 0.92;
         const footLift = c > 0 ? Math.pow(c, 0.85) * 14 : 0;
-        const footX = hipX + s * 22;
-        const ankleY = -20 - footLift;
+        const footX = hipX + s * 30;
+        const ankleY = -16 - footLift;
         const knee = computeElbow2D(hipX, hipY, footX, ankleY, -1, thighLen, calfLen);
         return {
           hipX,
           footX,
           ankleY,
-          footLift: footLift + 5.6,
-          tilt: 0.28 - (footLift / 14) * 0.14,
+          footLift: footLift + 2,
+          tilt: 0.16 - (footLift / 14) * 0.12,
           shoeScale: 1,
           knee,
           legZ: 0,
@@ -2987,7 +4197,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
         const s = Math.sin(theta);
         const c = Math.cos(theta);
-        const hipX = side * legSpread * 0.92;
+        const hipX = isSideView ? side * 2 : side * legSpread * 0.92;
         const liftMax = side < 0 ? 18 : 7;
         const footLift = c > 0 ? Math.pow(c, 0.85) * liftMax : 0;
         const footX = hipX + s * (side < 0 ? 24 : 18);
@@ -3001,8 +4211,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           tilt: side > 0 ? 0.16 : -0.14 * (footLift / liftMax),
           shoeScale: 1,
           knee,
-          legZ: 0,
-          order: footLift + s * 2,
+          legZ: isSideView && side < 0 ? -0.9 : 0,
+          order: isSideView ? (side < 0 ? -1 : 1) + footLift * 0.01 : footLift + s * 2,
         };
       }
       if (isHitLaunch) {
@@ -3036,10 +4246,28 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           order: side,
         };
       }
+      if (isKnockback) {
+        const hx = side * legSpread * (side < 0 ? 0.82 : 1.04);
+        const footLift = (side > 0 ? 30 : 12) * fallT;
+        const fx = hx + (side > 0 ? -30 : 12) * fallT;
+        const ankleY = -14 - footLift;
+        const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX: hx,
+          footX: fx,
+          ankleY,
+          footLift,
+          tilt: (side > 0 ? 0.28 : -0.18) * fallT,
+          shoeScale: 1,
+          knee,
+          legZ: 0,
+          order: side,
+        };
+      }
       if (isLiftHeavy || isShove || isStaffStrike || (isDragActor && !isWalking)) {
         const spreadMult = isStaffStrike ? 1.45 : isLiftHeavy ? 1.44 : isShove ? 1.38 : 1.32;
-        const hx = side * legSpread * 0.96;
-        const fx = side * legSpread * spreadMult;
+        const hx = isSideView ? side * 2 : side * legSpread * 0.96;
+        const fx = isSideView ? (side < 0 ? -24 : 26) : side * legSpread * spreadMult;
         const ankleY = -14;
         const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
         return {
@@ -3050,7 +4278,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           tilt: side > 0 && (isStaffStrike || isShove) ? 0.08 : 0,
           shoeScale: 1,
           knee,
-          legZ: 0,
+          legZ: isSideView && side < 0 ? -0.9 : 0,
           order: side,
         };
       }
@@ -3061,7 +4289,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           const theta = (side < 0 ? 0 : Math.PI) - ap * Math.PI * 3.8 + ph;
           const s = Math.sin(theta) * amp;
           const c = Math.cos(theta) * amp;
-          const hx = side * legSpread * 0.95;
+          const hx = isSideView ? side * 2 : side * legSpread * 0.95;
           const footLift = c > 0 ? Math.pow(c, 0.8) * 16 : 0;
           const fx = hx + s * 26 - 10 * amp;
           const ankleY = -14 - footLift;
@@ -3074,12 +4302,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
             tilt: 0.18 * amp,
             shoeScale: 1,
             knee,
-            legZ: 0,
-            order: footLift + s * 2,
+            legZ: isSideView && side < 0 ? -0.9 : 0,
+            order: isSideView ? (side < 0 ? -1 : 1) + footLift * 0.01 : footLift + s * 2,
           };
         }
-        const hx = side * legSpread;
-        const fx = side < 0 ? hx - legSpread * 0.35 : hx + legSpread * 0.35;
+        const hx = isSideView ? side * 2 : side * legSpread;
+        const fx = isSideView ? (side < 0 ? -16 : 14) : (side < 0 ? hx - legSpread * 0.35 : hx + legSpread * 0.35);
         const footLift = side > 0 ? 10 : 0;
         const ankleY = -14 - footLift;
         const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
@@ -3091,13 +4319,13 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           tilt: side > 0 ? -0.22 : 0.08,
           shoeScale: 1,
           knee,
-          legZ: 0,
+          legZ: isSideView && side < 0 ? -0.9 : 0,
           order: side,
         };
       }
       if (isDragged && !isWalking) {
         const dragMove = action === "dragged" ? Math.sin(t * 7.5 + ph + (side < 0 ? 0 : Math.PI)) : 0;
-        const hx = side * legSpread * 0.92;
+        const hx = isSideView ? side * 2 : side * legSpread * 0.92;
         const footLift = action === "dragged" && dragMove > 0 ? dragMove * 13 : 0;
         const fx = hx + (opts.dragPullSide === "back" ? -18 : 22) + dragMove * 14;
         const ankleY = -14 - footLift;
@@ -3110,14 +4338,14 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           tilt: opts.dragPullSide === "back" ? 0.22 : -0.24,
           shoeScale: 1,
           knee,
-          legZ: 0,
-          order: footLift + side,
+          legZ: isSideView && side < 0 ? -0.9 : 0,
+          order: isSideView ? (side < 0 ? -1 : 1) + footLift * 0.01 : footLift + side,
         };
       }
-      if (isSwordClash || isCastSpell) {
-        const spreadMult = isSwordClash ? 1.42 : 1.18;
-        const hx = side * legSpread * 0.95;
-        const fx = side * legSpread * spreadMult;
+      if (isSwordClash || isCastSpell || isPunchFlurry) {
+        const spreadMult = isSwordClash || isPunchFlurry ? 1.42 : 1.18;
+        const hx = isSideView ? side * 2 : side * legSpread * 0.95;
+        const fx = isSideView ? (side < 0 ? -24 : 26) : side * legSpread * spreadMult;
         const ankleY = -14;
         const knee = computeElbow2D(hx, hipY, fx, ankleY, -1, thighLen, calfLen);
         return {
@@ -3125,32 +4353,71 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           footX: fx,
           ankleY,
           footLift: 0,
-          tilt: isSwordClash && side > 0 ? 0.08 : 0,
+          tilt: (isSwordClash || isPunchFlurry) && side > 0 ? 0.08 : 0,
           shoeScale: 1,
           knee,
-          legZ: 0,
+          legZ: isSideView && side < 0 ? -0.9 : 0,
           order: side,
         };
       }
-      if (!isWalking && !isRunning) {
-        const hx = side * legSpread;
+      if (!isWalking && !isRunning && !(isSneak && isSideView)) {
+        const hx = isSideView ? side * 2 : side * legSpread;
+        const fx = isSideView ? (side < 0 ? -8 : 6) : hx;
         return {
           hipX: hx,
-          footX: hx,
+          footX: fx,
           ankleY: -14,
           footLift: 0,
           tilt: 0,
           shoeScale: 1,
-          knee: [hx, (hipY - 14) / 2],
-          legZ: 0,
+          knee: computeElbow2D(hx, hipY, fx, -14, -1, 73, 72),
+          legZ: isSideView && side < 0 ? -0.9 : 0,
           order: side,
         };
       }
       const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
+      if ((isWalking && !isRunning) || (isSneak && isSideView)) {
+        const hipX = isSideView ? side * 2 : side * legSpread * 0.85;
+        const strideX = isSneak ? 32 : (isSideView ? 34 : 28);
+        const liftMax = isSneak ? 18 : 22;
+        const baseAnkleY = isSneak ? -16 : -14;
+        // Phase-align cyclePos=0 with theta=PI/2 (contact), 0.25 passing, 0.5 toe-off, 0.75 swing peak
+        const cyclePos = ((((theta - Math.PI / 2) / (Math.PI * 2)) % 1) + 1) % 1;
+        let strideOffsetX;
+        let footLift;
+        let tilt;
+        if (cyclePos < 0.5) {
+          // Linear planted stance: foot moves steadily backward relative to hip so sole sticks without skating
+          const u = cyclePos / 0.5;
+          strideOffsetX = (1 - 2 * u) * strideX;
+          footLift = 0;
+          tilt = isSneak ? 0.12 : 0;
+        } else {
+          // Cycloid swing: zero ground speed at liftoff and touchdown
+          const u = (cyclePos - 0.5) / 0.5;
+          strideOffsetX = (-1 + 2 * u - Math.sin(Math.PI * 2 * u) / Math.PI) * strideX;
+          footLift = Math.sin(Math.PI * u) * liftMax;
+          tilt = (isSneak ? 0.08 : 0) + 0.24 * Math.sin(Math.PI * u) * (1 - 1.6 * u);
+        }
+        const footX = hipX + strideOffsetX;
+        const ankleY = baseAnkleY - footLift;
+        const knee = computeElbow2D(hipX, hipY, footX, ankleY, -1, thighLen, calfLen);
+        return {
+          hipX,
+          footX,
+          ankleY,
+          footLift: isSneak ? footLift + 2 : footLift,
+          tilt,
+          shoeScale: 1,
+          knee,
+          legZ: isSideView && side < 0 ? -0.9 : 0,
+          order: isSideView ? (side < 0 ? -1 : 1) + footLift * 0.01 : footLift + (strideOffsetX / strideX) * 2,
+        };
+      }
       const s = Math.sin(theta) * runMotion.effort;
       const c = Math.cos(theta) * runMotion.effort;
-      const hipX = side * legSpread * (isRunning ? 1 - 0.28 * runMotion.effort : 0.85);
-      const strideX = isRunning ? 36 : 26;
+      const hipX = isSideView ? side * 2 : side * legSpread * (isRunning ? 1 - 0.28 * runMotion.effort : 0.85);
+      const strideX = isSideView ? 34 : (isRunning ? 36 : 26);
       const liftMax = isRunning ? 40 : 18;
       const forwardLift = c > 0 ? Math.pow(c, 0.85) * liftMax : 0;
       const backKick =
@@ -3173,14 +4440,14 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         tilt,
         shoeScale: 1,
         knee,
-        legZ: 0,
-        order: footLift + s * 2,
+        legZ: isSideView && side < 0 ? -0.9 : 0,
+        order: isSideView ? (side < 0 ? -1 : 1) + footLift * 0.01 : footLift + s * 2,
       };
     });
 
     legs.sort((a, b) => a.order - b.order);
     for (const leg of legs) {
-      const legBackAmt = isApproach && leg.legZ < 0 ? -leg.legZ : 0;
+      const legBackAmt = (isApproach || isSideView) && leg.legZ < 0 ? -leg.legZ : 0;
       const legFwdAmt = isApproach && leg.legZ >= 0 ? leg.legZ : 0;
       const curLegW = isApproach
         ? prof.legW * (legBackAmt > 0 ? 1 - 0.08 * legBackAmt : 1 + 0.06 * legFwdAmt)
@@ -3217,7 +4484,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       ctx.quadraticCurveTo(leg.knee[0], leg.knee[1] + 3, leg.knee[0] + 7, leg.knee[1] - 1);
       ctx.stroke();
 
-      drawShoe(ctx, leg.footX, curShoeFill, stroke, curLegRim, -leg.footLift, leg.tilt, leg.shoeScale);
+      drawShoe(ctx, leg.footX, curShoeFill, stroke, curLegRim, -leg.footLift, leg.tilt, leg.shoeScale, isSideView);
     }
   }
 
@@ -3245,31 +4512,38 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const backpack = accessories.find((a) => a.type === "backpack");
   const packColor = backpack?.color || "#d97706";
   if (backpack || isCarryBackpack) {
-    ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0b101b" : packColor;
+    ctx.fillStyle = isSilhouette ? "#0b101b" : packColor;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 5;
-    roundRect(ctx, -prof.torsoW * 0.62, shoulderY + 4, prof.torsoW * 1.24, torsoH * 0.72, 18);
+    roundRect(
+      ctx,
+      -drawProf.torsoW * 0.62 - (isSideView ? 10 : 0),
+      shoulderY + 4,
+      drawProf.torsoW * (isSideView ? 0.92 : 1.24),
+      torsoH * 0.72,
+      18
+    );
     ctx.fill();
     ctx.stroke();
     if (isBackView) {
       ctx.fillStyle = "rgba(15, 23, 42, 0.2)";
-      roundRect(ctx, -prof.torsoW * 0.42, shoulderY + 20, prof.torsoW * 0.84, torsoH * 0.34, 10);
+      roundRect(ctx, -drawProf.torsoW * 0.42, shoulderY + 20, drawProf.torsoW * 0.84, torsoH * 0.34, 10);
       ctx.fill();
     }
   }
 
   // Resolve arms before torso so backward-swinging approach arms (armZ < 0) render behind the body
-  const shL = -prof.torsoW / 2 + 3;
-  const shR = prof.torsoW / 2 - 3;
+  const shL = isSideView ? -4 : -drawProf.torsoW / 2 + 3;
+  const shR = isSideView ? 4 : drawProf.torsoW / 2 - 3;
   let lShY = shoulderY + 11;
   let rShY = shoulderY + 11;
   const upperLen = 50 + (prof.torsoW - 108) * 0.1;
   const lowerLen = 48 + (prof.torsoW - 108) * 0.1;
   const armReach = upperLen + lowerLen;
-  const armFill = isBackView && styleMode === "2d-atmos"
+  const armFill = isSilhouette
     ? "#0f172a"
     : (longSleeve ? top.color : skin);
-  const handFillBase = isBackView && styleMode === "2d-atmos" ? "#0b101b" : skin;
+  const handFillBase = isSilhouette ? "#0b101b" : skin;
 
   let armSpecs;
   if (useDepthArmSwing) {
@@ -3284,17 +4558,17 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         upperLen,
         lowerLen,
       });
-      const isBackArm = armZ < 0;
-      const backAmt = isBackArm ? -armZ : 0;
-      const fwdAmt = isBackArm ? 0 : armZ;
+      const isBackArm = isSideView ? sideSign < 0 : armZ < 0;
+      const backAmt = isBackArm ? Math.max(isSideView ? 0.8 : 0, -armZ) : 0;
+      const fwdAmt = isBackArm ? 0 : Math.max(0, armZ);
       const darkenAmount = isBackArm ? 0.22 * backAmt : 0;
       return {
         shX,
         shY,
         elbow: poseRes.elbow,
         hand: poseRes.hand,
-        limbW: isBackArm ? prof.limbW * (1 - 0.12 * backAmt) : prof.limbW * (1 + 0.08 * fwdAmt),
-        handRadius: prof.limbW * 0.52 * (isBackArm ? 1 - 0.12 * backAmt : 1.0 + 0.16 * fwdAmt),
+        limbW: isBackArm ? drawProf.limbW * (1 - 0.12 * backAmt) : drawProf.limbW * (1 + 0.08 * fwdAmt),
+        handRadius: drawProf.limbW * 0.52 * (isBackArm ? 1 - 0.12 * backAmt : 1.0 + 0.16 * fwdAmt),
         darkenAmount,
         shadow: isBackArm ? shadowAlpha + 0.16 * backAmt : shadowAlpha,
         rim: isBackArm && !isBackView && backAmt > 0.25 ? null : effectiveRim,
@@ -3307,18 +4581,21 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       buildApproachArm(1, shR, rShY, rArmZ, Boolean(hold)),
     ];
   } else {
-    const walkArmSwing = isWalking ? walkPhase * 16 : 0;
-    const walkArmX = isWalking ? walkPhase * 9 : 0;
-    let lHand = [shL - 10 - walkArmX, shoulderY + 105 + walkArmSwing];
-    let rHand = [shR + 10 + walkArmX, shoulderY + 105 - walkArmSwing];
+    const walkArmSwing = isWalking ? walkPhase * 12 : 0;
+    const walkArmX = isWalking ? walkPhase * (isSideView ? 38 : 18) : 0;
+    const walkArmLift = isWalking ? Math.abs(walkPhase) * (isSideView ? 14 : 8) : 0;
+    let lHand = [shL - (isSideView ? 2 : 8) - walkArmX, shoulderY + 94 - walkArmLift];
+    let rHand = [shR + (isSideView ? 2 : 8) + walkArmX, shoulderY + 94 - walkArmLift];
     let lBend = 1;
-    let rBend = -1;
+    let rBend = isSideView ? 1 : -1;
+    let lElbowOverride = null;
+    let rElbowOverride = null;
     let deferRightArm = false;
     let holdAngle = 0;
 
     const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
 
-  if (isHitLaunch) {
+    if (isHitLaunch) {
       lShY = shoulderY + 6;
       rShY = shoulderY + 6;
       lHand = [shL - 56 * fallT - 14, shoulderY - 46 * fallT + 22];
@@ -3328,19 +4605,28 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     } else if (isKnockback) {
       lShY = shoulderY + 6;
       rShY = shoulderY + 6;
-      lHand = [shL - 52 * fallT - 12, shoulderY - 38 * fallT + 30];
-      rHand = [shR + 48 * fallT + 14, shoulderY - 30 * fallT + 26];
-      lBend = -1;
-      rBend = 1;
+      lHand = [shL - 14 - 4 * fallT, shoulderY + 32 - 36 * fallT];
+      rHand = [shR + 14 - 84 * fallT, shoulderY + 30 + 44 * fallT];
+      lBend = 1;
+      rBend = -1;
     } else if (isRideMoto) {
       const steer = Math.sin(t * 3.2 + ph) * 4;
-      lHand = [shL + 74, shoulderY + 26 + steer];
-      rHand = [shR + 70, shoulderY + 22 - steer];
-      lBend = 1;
-      rBend = 1;
+      if (opts.frontView) {
+        lHand = [Math.min(-18, shL + 22), shoulderY + 48 + steer];
+        rHand = [Math.max(18, shR - 22), shoulderY + 48 - steer];
+        lElbowOverride = [-(drawProf.torsoW / 2 + 6), shoulderY + 34];
+        rElbowOverride = [drawProf.torsoW / 2 + 6, shoulderY + 34];
+        lBend = -1;
+        rBend = 1;
+      } else {
+        lHand = [isSideView ? 54 : Math.max(drawProf.torsoW / 2 + 18, shR + 28), shoulderY + (isSideView ? 18 : 20) + steer];
+        rHand = [isSideView ? 74 : shR + 70, shoulderY + 22 - steer];
+        lBend = 1;
+        rBend = 1;
+      }
     } else if (isDriveCar) {
       const steer = Math.sin(t * 2.4 + ph) * 6;
-      lHand = [shL + 66, shoulderY + 34 + steer];
+      lHand = [Math.max(drawProf.torsoW / 2 + 16, shR + 20), shoulderY + 26 + steer];
       rHand = [shR + 58, shoulderY + 30 - steer];
       lBend = 1;
       rBend = 1;
@@ -3358,23 +4644,21 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       rBend = 1;
       holdAngle = ap < 0.18 ? (ap / 0.18) * 0.65 : 0;
     } else if (isThrowAt) {
-      const wind = Math.min(1, ap / 0.3);
-      const rel = Math.max(0, Math.min(1, (ap - 0.28) / 0.16));
-      const easeRel = rel * rel * (3 - 2 * rel);
-      if (ap < 0.3) {
-        // Left arm extends out-front for aim/balance; right arm winds back-up
-        lHand = [shL + 46 * wind - 12, shoulderY + 56 - 24 * wind];
-        rHand = [shR + 18 - 30 * wind, shoulderY + 34 - 68 * wind];
-        lBend = 1;
-        rBend = 1;
-        holdAngle = -0.35 * wind;
-      } else {
-        // Left arm swings naturally back-down as counter-balance (no chest-crossing elbow)
-        lHand = [shL - 20 - 30 * easeRel, shoulderY + 86 + 4 * easeRel];
-        rHand = [shR - 12 + 86 * easeRel, shoulderY - 34 + 44 * easeRel];
-        lBend = 1;
-        rBend = 1;
-      }
+      const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+      const throwEnv = strike * (1 - settle * 0.45);
+      const lAimX = shL + 46 * wind - 12;
+      const lAimY = shoulderY + 56 - 24 * wind;
+      const rWindX = shR + 18 - 30 * wind;
+      const rWindY = shoulderY + 34 - 68 * wind;
+      const lThrowX = shL - 20 - 30 * throwEnv;
+      const lThrowY = shoulderY + 86 + 4 * throwEnv;
+      const rThrowX = shR - 12 + 86 * throwEnv;
+      const rThrowY = shoulderY - 34 + 44 * throwEnv;
+      lHand = [lAimX + (lThrowX - lAimX) * strike, lAimY + (lThrowY - lAimY) * strike];
+      rHand = [rWindX + (rThrowX - rWindX) * strike, rWindY + (rThrowY - rWindY) * strike];
+      lBend = 1;
+      rBend = 1;
+      holdAngle = -0.38 * wind * (1 - strike) + 0.45 * throwEnv;
     } else if (isSplashThrow) {
       const wind = Math.min(1, ap / 0.24);
       const sweep = Math.max(0, Math.min(1, (ap - 0.22) / 0.22));
@@ -3394,45 +4678,59 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         holdAngle = (-0.35 + 1.15 * easeSweep) * (1 - 0.55 * recover);
       }
     } else if (isSwordClash) {
-      const wind = Math.min(1, ap / 0.25);
-      const slash = Math.max(0, Math.min(1, (ap - 0.24) / 0.2));
-      const easeSlash = slash * slash * (3 - 2 * slash);
-      const vib = ap >= 0.36 && ap <= 0.88 ? Math.sin(t * 42 + ph) * 3 : 0;
-      lHand = [shL - 64, shoulderY + 24];
+      const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+      const slashEnv = strike * (1 - settle * 0.35);
+      const vib = ap >= 0.46 && ap <= 0.88 ? Math.sin(t * 42 + ph) * 3 * (1 - settle * 0.7) : 0;
+      lHand = [shL - 44 - 20 * slashEnv, shoulderY + 34 - 10 * slashEnv];
       lBend = -1;
       rBend = 1;
-      if (ap < 0.25) {
-        rHand = [shR + 24, shoulderY + 20 - 58 * wind];
-        holdAngle = -0.45 * wind;
-      } else {
-        rHand = [shR + 24 + 50 * easeSlash + vib, shoulderY - 38 + 56 * easeSlash - vib * 0.5];
-        holdAngle = -0.45 + 1.17 * easeSlash + vib * 0.015;
-      }
+      const rWindX = shR + 24 - 10 * wind;
+      const rWindY = shoulderY + 20 - 58 * wind;
+      const rTargetX = shR + 74;
+      const rTargetY = shoulderY + 18;
+      rHand = [
+        rWindX + (rTargetX - rWindX) * slashEnv + vib,
+        rWindY + (rTargetY - rWindY) * slashEnv - vib * 0.5,
+      ];
+      holdAngle = -0.52 * wind + 1.24 * slashEnv + vib * 0.015;
     } else if (isStaffStrike) {
-      const wind = Math.min(1, ap / 0.32);
-      const slam = Math.max(0, Math.min(1, (ap - 0.32) / 0.16));
-      const easeSlam = slam * slam * (3 - 2 * slam);
-      const recover = Math.max(0, (ap - 0.72) / 0.28);
+      const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+      const slamEnv = strike * (1 - settle * 0.6);
       const panOffset = hold === "frying_pan" ? -Math.PI * 0.45 : 0;
       const twoHandStaff = hold === "wooden_staff";
+      lBend = twoHandStaff ? 1 : -1;
+      rBend = 1;
+      const rWindX = shR + 20 - 34 * wind;
+      const rWindY = shoulderY + 20 - 82 * wind;
+      const lWindX = twoHandStaff ? shL + (shR - 14 - shL) * wind : shL - 38 * wind;
+      const lWindY = twoHandStaff ? shoulderY + 32 - 70 * wind : shoulderY + 32;
+      rHand = [rWindX + 84 * slamEnv, rWindY + 110 * slamEnv];
+      lHand = twoHandStaff
+        ? [lWindX + 56 * slamEnv, lWindY + 86 * slamEnv]
+        : [lWindX - 18 * slamEnv, lWindY + 30 * slamEnv];
+      holdAngle = panOffset - 1.25 * wind + 2.55 * slamEnv;
+    } else if (isPunchFlurry) {
+      if (action === "punch_flurry") {
+        const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+        const snapEnv = strike * (1 - settle * 0.45);
+        const jabWave = strike > 0 ? Math.sin((ap - 0.46) * Math.PI * 6) * (1 - settle) : 0;
+        const rExt = snapEnv * (0.78 + 0.22 * Math.max(0, jabWave));
+        const lExt = strike > 0 ? snapEnv * Math.max(0, -jabWave) * 0.85 : 0;
+        const rGuardX = shR - 14 * wind;
+        const rGuardY = shoulderY + 38 - 10 * wind;
+        const lGuardX = shL + 28 * wind;
+        const lGuardY = shoulderY + 34 - 12 * wind;
+        rHand = [rGuardX + 86 * rExt, rGuardY + 4 * rExt];
+        lHand = [lGuardX + 64 * lExt, lGuardY + 8 * lExt];
+      } else {
+        const punch = Math.sin(t * 16.5 + ph);
+        const rExt = Math.max(0, punch);
+        const lExt = Math.max(0, -punch);
+        rHand = [shR + 12 + 64 * rExt, shoulderY + 28];
+        lHand = [shL + 24 + 58 * lExt, shoulderY + 22];
+      }
       lBend = 1;
       rBend = 1;
-      if (ap < 0.32) {
-        rHand = [shR + 20 - 34 * wind, shoulderY + 20 - 82 * wind];
-        lHand = twoHandStaff
-          ? [shL + 58 * wind, shoulderY + 42 - 78 * wind]
-          : [shL - 38 * wind, shoulderY + 32];
-        if (!twoHandStaff) lBend = -1;
-        holdAngle = panOffset - 1.25 * wind;
-      } else {
-        const sEnv = easeSlam * (1 - 0.55 * recover);
-        rHand = [shR - 14 + 84 * sEnv, shoulderY - 62 + 110 * sEnv];
-        lHand = twoHandStaff
-          ? [shL + 48 + 52 * sEnv, shoulderY - 36 + 90 * sEnv]
-          : [shL - 38 - 18 * sEnv, shoulderY + 32 + 30 * sEnv];
-        if (!twoHandStaff) lBend = -1;
-        holdAngle = panOffset - 1.25 + 2.55 * sEnv;
-      }
     } else if (isCastSpell) {
       const hover = Math.sin(t * 5 + ph) * 4;
       const charge = Math.min(1, ap / 0.32);
@@ -3443,10 +4741,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       holdAngle = 0.22 * charge + Math.sin(t * 4 + ph) * 0.04;
     } else if (isCarryBackpack) {
       const strapBounce = isWalking ? Math.sin(walkAngle) * 3 : Math.sin(t * 2.2 + ph) * 1.5;
-      lHand = [-prof.torsoW * 0.27, shoulderY + 38 + strapBounce];
+      lHand = [-drawProf.torsoW * 0.27, shoulderY + 38 + strapBounce];
       rHand = hold
         ? [shR + 36, shoulderY + 38 + strapBounce]
-        : [prof.torsoW * 0.27, shoulderY + 38 - strapBounce];
+        : [drawProf.torsoW * 0.27, shoulderY + 38 - strapBounce];
       lBend = 1;
       rBend = hold ? 1 : -1;
     } else if (isLiftHeavy) {
@@ -3459,8 +4757,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       } else {
         liftY = shoulderY + 72 + Math.sin(t * 28 + ph) * 1.2;
       }
-      lHand = [shL + 64, liftY - 4];
-      rHand = [shR + 28, liftY];
+      lHand = [Math.max(drawProf.torsoW / 2 + 16, shR + 18), liftY - 6];
+      rHand = [Math.max(drawProf.torsoW / 2 + 24, shR + 28), liftY];
       lBend = 1;
       rBend = 1;
     } else if (isHoldHands) {
@@ -3480,7 +4778,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     } else if (isDragActor) {
       const tug = Math.sin(t * 5.5 + ph) * 8;
       if (opts.dragPullSide === "front") {
-        lHand = [shL + 72 - tug * 0.6, shoulderY + 38];
+        lHand = [Math.max(drawProf.torsoW / 2 + 18, shR + 24) - tug * 0.6, shoulderY + 36];
         rHand = [shR + 52 - tug * 0.6, shoulderY + 42];
         lBend = 1;
         rBend = 1;
@@ -3504,53 +4802,83 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         rBend = 1;
       }
     } else if (isShove) {
-      const wind = Math.min(1, ap / 0.26);
-      const thrust = Math.max(0, Math.min(1, (ap - 0.26) / 0.2));
-      const easeThrust = thrust * thrust * (3 - 2 * thrust);
-      const recover = Math.max(0, (ap - 0.66) / 0.34);
-      const pushEnv = easeThrust * (1 - recover * 0.65);
-      if (ap < 0.26) {
-        lHand = [shL + 18 * wind, shoulderY + 42 - 10 * wind];
-        rHand = [shR + 6 * wind, shoulderY + 44 - 10 * wind];
+      const { wind, strike, settle } = computeSnapStrikeCurve(ap);
+      const pushEnv = strike * (1 - settle * 0.65);
+      if (isSideView) {
+        lHand = [shL + 8 * wind * (1 - pushEnv) + 68 * pushEnv, shoulderY + 34 - 10 * wind - 2 * pushEnv];
+        rHand = [shR + 2 * wind * (1 - pushEnv) + 72 * pushEnv, shoulderY + 40 - 10 * wind - 2 * pushEnv];
       } else {
-        lHand = [shL + 18 + 74 * pushEnv, shoulderY + 32 - 6 * pushEnv];
-        rHand = [shR + 6 + 64 * pushEnv, shoulderY + 34 - 6 * pushEnv];
+        const thrustTargetX = Math.max(drawProf.torsoW / 2 + 20, shR + 24);
+        const lBaseX = shL + 18 * wind;
+        const lBaseY = shoulderY + 42 - 12 * wind;
+        const rBaseX = shR + 6 * wind;
+        const rBaseY = shoulderY + 44 - 12 * wind;
+        lHand = [lBaseX + (thrustTargetX - lBaseX) * pushEnv, lBaseY - 4 * pushEnv];
+        rHand = [rBaseX + 66 * pushEnv, rBaseY - 4 * pushEnv];
       }
       lBend = 1;
       rBend = 1;
     } else if (isPushed) {
       const settle = action === "pushed" ? Math.max(0, (ap - 0.78) / 0.22) : 0;
       const flail = action === "pushed" ? Math.sin(ap * Math.PI * 4) * 14 * (1 - settle) : Math.sin(t * 7 + ph) * 8;
-      const recoil = action === "pushed" ? Math.min(1, ap / 0.26) * (1 - 0.5 * settle) : 1;
-      lHand = [shL - 44 * recoil, shoulderY + 22 + flail];
-      rHand = [shR + 48 * recoil, shoulderY + 18 - flail];
+      const recoil = action === "pushed" ? Math.min(1, ap / 0.26) * (1 - settle) : 1;
+      lHand = [shL - 10 - 34 * recoil, shoulderY + 105 - 83 * recoil + flail];
+      rHand = [shR + 10 + 38 * recoil, shoulderY + 105 - 87 * recoil - flail];
       lBend = -1;
       rBend = 1;
     } else if (isZombieWalk) {
       const zSway = Math.sin(t * 4.2 + ph) * 5;
       lShY = shoulderY + 8;
       rShY = shoulderY + 13;
-      lHand = [shL + 66, shoulderY + 6 + zSway];
+      lHand = [Math.max(drawProf.torsoW / 2 + 22, shR + 30), shoulderY + 6 + zSway];
       rHand = [shR + 68, shoulderY + 22 - zSway];
       lBend = 1;
       rBend = 1;
     } else if (isSneak) {
-      const creep = walkPhase * 10;
-      // Both arms reach stealthily forward (+X) with elbows tucked naturally back-down (no X-crossing)
-      lHand = [shL + 62 + creep * 0.6, shoulderY + 34 + creep * 0.5];
-      rHand = [shR + 48 - creep * 0.6, shoulderY + 40 - creep * 0.5];
+      if (isSideView) {
+        const swingArm = walkPhase * 18;
+        const liftArm = Math.abs(walkPhase) * 6;
+        lHand = [shL + 36 - swingArm, shoulderY + 44 - liftArm];
+        rHand = [shR + 38 + swingArm, shoulderY + 48 - liftArm];
+      } else {
+        const creep = walkPhase * 10;
+        // Both arms reach stealthily forward (+X) past torso front edge with elbows tucked naturally
+        lHand = [Math.max(drawProf.torsoW / 2 + 18, shR + 24) + creep * 0.6, shoulderY + 30 + creep * 0.5];
+        rHand = [shR + 48 - creep * 0.6, shoulderY + 40 - creep * 0.5];
+      }
       lBend = 1;
       rBend = 1;
     } else if (action === "hand_over") {
-      const ext = Math.min(1, p / 0.4);
-      rHand = [shR + 44 + ext * 34, shoulderY + 36 - ext * 16];
+      const ext = Math.min(1, ap / 0.4);
+      if (isSideView) {
+        lHand = [shL + 38 + ext * 32, shoulderY + 38 - ext * 16];
+        rHand = [shR + 42 + ext * 36, shoulderY + 42 - ext * 16];
+        lBend = 1;
+      } else {
+        rHand = [shR + 44 + ext * 34, shoulderY + 36 - ext * 16];
+      }
       rBend = 1;
+    } else if (action === "receive") {
+      const ext = Math.min(1, ap / 0.35);
+      rHand = [shR + 34 + ext * 26, shoulderY + 48 - ext * 16];
+      rBend = 1;
+      lHand = [shL - 8, shoulderY + 86];
+      lBend = 1;
     } else if (action === "open_door") {
       const ext = Math.min(1, p / 0.5);
       rHand = [shR + 40 + ext * 36, shoulderY + 20];
       rBend = 1;
+    } else if (isDrinking) {
+      rHand = isSideView
+        ? [shR + 38 - 12 * drinkSip, shoulderY + 36 - 64 * drinkSip]
+        : [shR + 26 - 48 * drinkSip, shoulderY + 36 - 64 * drinkSip];
+      rElbowOverride = [shR + (isSideView ? 12 : 10) - 2 * drinkSip, rShY + 22 - 10 * drinkSip];
+      rBend = 1;
+      holdAngle = -0.32 - 0.16 * drinkSip;
+      deferRightArm = true;
     } else if (action === "hold" || (hold && !action && pose === "idle")) {
-      rHand = [shR + 42, shoulderY + 38 + Math.sin(t * 2.6 + ph) * 6];
+      const holdBob = isIdleHoldIn3D ? 0 : Math.sin(t * 2.6 + ph) * 6;
+      rHand = [shR + 42, shoulderY + 38 + holdBob];
       rBend = 1;
     } else if (action === "pick_up") {
       const bend = Math.sin(Math.min(1, p * 1.35) * Math.PI);
@@ -3565,14 +4893,26 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     } else if (isRunning) {
       const lPump = -runPhase;
       const rPump = runPhase;
-      lHand = [shL - 3 + lPump * 20, shoulderY + 59 - lPump * 11];
-      lBend = 1;
-      if (hold) {
-        rHand = [shR + 34, shoulderY + 40 - rPump * 8];
-        rBend = 1;
+      if (isSideView) {
+        lHand = [shL + 2 + lPump * 38, shoulderY + 56 - Math.max(0, lPump) * 14 + Math.max(0, -lPump) * 4];
+        lBend = 1;
+        if (hold) {
+          rHand = [shR + 36, shoulderY + 40 - rPump * 8];
+          rBend = 1;
+        } else {
+          rHand = [shR + 4 + rPump * 36, shoulderY + 56 - Math.max(0, rPump) * 14 + Math.max(0, -rPump) * 4];
+          rBend = 1;
+        }
       } else {
-        rHand = [shR + 3 + rPump * 20, shoulderY + 59 - rPump * 11];
-        rBend = rHand[0] >= shR ? 1 : -1;
+        lHand = [shL - 3 + lPump * 20, shoulderY + 59 - lPump * 11];
+        lBend = 1;
+        if (hold) {
+          rHand = [shR + 34, shoulderY + 40 - rPump * 8];
+          rBend = 1;
+        } else {
+          rHand = [shR + 3 + rPump * 20, shoulderY + 59 - rPump * 11];
+          rBend = rHand[0] >= shR ? 1 : -1;
+        }
       }
     } else if (pose === "waving") {
       const w = Math.sin(t * 7.5 + ph) * 22;
@@ -3590,10 +4930,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       rHand = [shR + 78, shoulderY + 12];
       rBend = 1;
     } else if (pose === "thinking") {
-      rHand = [14, headY + headR * 0.92];
+      rHand = [isSideView ? 24 : 18, headY + headR + 4];
+      rElbowOverride = [shR + 10, rShY + 14];
       lHand = [shL + 15, shoulderY + 66];
       lBend = 1;
       rBend = 1;
+      deferRightArm = true;
     } else if (pose === "shocked") {
       lShY = shoulderY + 6;
       rShY = shoulderY + 6;
@@ -3615,44 +4957,54 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       lBend = -1;
       rBend = 1;
     } else if (pose === "arms_crossed") {
-      const reachX = Math.min(shR - shL - 24, armReach * 0.78);
-      lHand = [shL + reachX, shoulderY + 46];
-      rHand = [shR - reachX, shoulderY + 50];
-      lBend = 1;
-      rBend = -1;
+      if (isSideView) {
+        lElbowOverride = [-2, shoulderY + 44];
+        rElbowOverride = [-4, shoulderY + 46];
+        lHand = [26, shoulderY + 42];
+        rHand = [14, shoulderY + 46];
+        lBend = 1;
+        rBend = 1;
+      } else {
+        lElbowOverride = [-(drawProf.torsoW / 2 + 10), shoulderY + 46];
+        rElbowOverride = [drawProf.torsoW / 2 + 10, shoulderY + 46];
+        lHand = [drawProf.torsoW * 0.24, shoulderY + 44];
+        rHand = [-drawProf.torsoW * 0.24, shoulderY + 48];
+        lBend = 1;
+        rBend = -1;
+      }
     } else if (pose === "facepalm") {
       rShY = shoulderY + 5;
       lHand = [shL - 10, shoulderY + 104];
-      rHand = [14, headY + 14];
+      rHand = [isSideView ? 28 : 14, headY + 14];
       lBend = 1;
       rBend = 1;
       deferRightArm = true;
     }
 
-    const showHeldItem = Boolean(hold) && !(isDropSpill && ap >= 0.18) && !(isThrowAt && ap >= 0.33);
-    const lElbow = computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen, lowerLen);
-    const rElbow = computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen, lowerLen);
+    const showHeldItem = Boolean(hold) && !(isDropSpill && ap >= 0.18) && !(isThrowAt && ap >= 0.5);
+    const lElbow = lElbowOverride || computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen, lowerLen);
+    const rElbow = rElbowOverride || computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen, lowerLen);
+    const sideBackArm = isSideView && !(isHoldHands && opts.holdHandsSide === "left");
     const leftBehindTorso =
+      sideBackArm ||
       isSneak ||
       isZombieWalk ||
-      isRideMoto ||
+      (isRideMoto && !opts.frontView) ||
       isDriveCar ||
       isLiftHeavy ||
-      isShove ||
       (isDragActor && opts.dragPullSide === "front") ||
-      (isStaffStrike && hold === "wooden_staff") ||
       (isSplashThrow && ap < 0.24) ||
-      (isThrowAt && ap < 0.3);
+      (isThrowAt && ap < 0.46);
     armSpecs = [
       {
         shX: shL,
         shY: lShY,
         elbow: lElbow,
         hand: lHand,
-        limbW: prof.limbW,
-        handRadius: prof.limbW * 0.52,
-        darkenAmount: leftBehindTorso ? 0.14 : 0,
-        shadow: leftBehindTorso ? shadowAlpha + 0.1 : shadowAlpha,
+        limbW: drawProf.limbW,
+        handRadius: drawProf.limbW * 0.52,
+        darkenAmount: leftBehindTorso ? (isSideView ? 0.2 : 0.14) : 0,
+        shadow: leftBehindTorso ? shadowAlpha + 0.12 : shadowAlpha,
         rim: leftBehindTorso ? null : effectiveRim,
         layer: leftBehindTorso ? "before_torso" : "after_torso",
         hasHold: false,
@@ -3663,8 +5015,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         shY: rShY,
         elbow: rElbow,
         hand: rHand,
-        limbW: prof.limbW,
-        handRadius: prof.limbW * 0.52,
+        limbW: drawProf.limbW,
+        handRadius: drawProf.limbW * 0.52,
         darkenAmount: 0,
         shadow: shadowAlpha,
         rim: effectiveRim,
@@ -3687,7 +5039,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       arm.hand[0],
       arm.hand[1],
       arm.limbW,
-      prof.torsoW,
+      drawProf.torsoW,
       shoulderY,
       top,
       longSleeve,
@@ -3697,7 +5049,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       arm.rim,
       arm.shadow,
       curArmFill,
-      arm.darkenAmount
+      arm.darkenAmount,
+      isSilhouette,
+      isSideView
     );
     ctx.fillStyle = curHandFill;
     ctx.strokeStyle = stroke;
@@ -3714,9 +5068,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     }
   };
 
-  // Back hair layer for front view (long / bob / side-swept ponytail)
+  // Back hair layer for front/side view (long / bob / side-swept ponytail)
   if (!isBackView) {
-    drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke });
+    drawBackHairLayer(ctx, { headY, headR, hairStyle, backHairFill, stroke, isSideView });
   }
 
   for (const arm of armSpecs) {
@@ -3724,7 +5078,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   // Neck column with crisp chin cast shadow
-  const neckFill = isBackView ? (styleMode === "2d-atmos" ? "#0b101b" : skin) : skin;
+  const neckFill = isSilhouette ? "#0b101b" : skin;
   ctx.fillStyle = neckFill;
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 4.5;
@@ -3733,34 +5087,36 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.stroke();
 
   if (!isBackView) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
+    ctx.fillStyle = opts.in3D ? "rgba(15, 23, 42, 0.14)" : "rgba(15, 23, 42, 0.28)";
     ctx.beginPath();
     ctx.ellipse(0, headY + headR + 2, 13, 8, 0, 0, Math.PI);
     ctx.fill();
   }
 
-  ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (top.color || "#3b82f6");
+  ctx.fillStyle = isSilhouette ? "#0f172a" : (top.color || "#3b82f6");
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 5;
-  traceTorsoPath(ctx, prof.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare);
+  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView);
   ctx.fill();
 
-  // Clipped torso cel-shading (key highlight, right/bottom shadow band, chin/collar cast shadow)
+  // Clipped torso cel-shading (skip heavy baked directional strips in 3D so cardShade handles 3D shading cleanly)
   ctx.save();
-  traceTorsoPath(ctx, prof.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare);
+  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView);
   ctx.clip();
-  ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
-  roundRect(ctx, -prof.torsoW / 2 + 4, shoulderY - 2, prof.torsoW * 0.26, torsoH - 12, 12);
-  ctx.fill();
-  ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
-  roundRect(ctx, prof.torsoW * 0.16, shoulderY - 2, prof.torsoW * 0.42, torsoH + 8, 12);
-  ctx.fill();
-  ctx.fillRect(-prof.torsoW, hipY - 12, prof.torsoW * 2, 24);
+  if (!opts.in3D) {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+    roundRect(ctx, -drawProf.torsoW / 2 + 4, shoulderY - 2, drawProf.torsoW * 0.26, torsoH - 12, 12);
+    ctx.fill();
+    ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
+    roundRect(ctx, drawProf.torsoW * 0.16, shoulderY - 2, drawProf.torsoW * 0.42, torsoH + 8, 12);
+    ctx.fill();
+    ctx.fillRect(-drawProf.torsoW, hipY - 12, drawProf.torsoW * 2, 24);
+  }
 
   if (!isBackView) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
+    ctx.fillStyle = opts.in3D ? "rgba(15, 23, 42, 0.12)" : "rgba(15, 23, 42, 0.24)";
     ctx.beginPath();
-    ctx.ellipse(0, shoulderY, 26, 13, 0, 0, Math.PI);
+    ctx.ellipse(isSideView ? 6 : 0, shoulderY, isSideView ? 18 : 26, 12, 0, 0, Math.PI);
     ctx.fill();
   }
   ctx.restore();
@@ -3768,7 +5124,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   // Torso outline + rim highlight
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 5;
-  traceTorsoPath(ctx, prof.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare);
+  traceTorsoPath(ctx, drawProf.torsoW, shoulderY, torsoH, 22, clothSway, clothFlare, isSideView);
   ctx.stroke();
 
   if (effectiveRim && !isBackView) {
@@ -3776,38 +5132,38 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.lineWidth = 3.2;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-prof.torsoW / 2 + 12, shoulderY - 2);
-    ctx.quadraticCurveTo(-prof.torsoW / 2 + 4, shoulderY + 4, -prof.torsoW / 2 + 4, shoulderY + torsoH * 0.48);
+    ctx.moveTo(-drawProf.torsoW / 2 + 12, shoulderY - 2);
+    ctx.quadraticCurveTo(-drawProf.torsoW / 2 + 4, shoulderY + 4, -drawProf.torsoW / 2 + 4, shoulderY + torsoH * 0.48);
     ctx.stroke();
   }
 
   if (!isBackView) {
-    drawTorsoOutfitFront(ctx, { prof, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway });
+    drawTorsoOutfitFront(ctx, { prof: drawProf, shoulderY, hipY, torsoH, top, bottom, isDress, stroke, clothSway, isSideView });
     if (isCarryBackpack) {
-      drawBackpackShoulderStraps(ctx, { prof, shoulderY, torsoH, packColor, stroke, isBackView, styleMode });
+      drawBackpackShoulderStraps(ctx, { prof: drawProf, shoulderY, torsoH, packColor, stroke, isBackView, isSideView, styleMode, isSilhouette });
     }
   } else {
-    drawBackCollar(ctx, { prof, shoulderY, top, accessories, styleMode, stroke, rim: effectiveRim });
+    drawBackCollar(ctx, { prof: drawProf, shoulderY, top, accessories, styleMode, isSilhouette, stroke, rim: effectiveRim });
   }
 
   // Skirt / Dress hem with pleats, hem shading, and stride/lean follow-through
   if (bottom.style === "skirt" || isDress) {
-    const skirtFill = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (isDress ? top.color : bottom.color);
+    const skirtFill = isSilhouette ? "#0f172a" : (isDress ? top.color : bottom.color);
     const skirtDrop = isSitting ? 34 : 46;
     const skSway = clothSway;
     const skFlare = clothFlare;
-    const skBL = -prof.torsoW * 0.68 - skFlare + skSway;
-    const skBR = prof.torsoW * 0.68 + skFlare + skSway;
+    const skBL = -drawProf.torsoW * 0.68 - skFlare + skSway;
+    const skBR = drawProf.torsoW * 0.68 + skFlare + skSway;
     const skYL = hipY + skirtDrop - Math.max(0, skSway) * 0.16;
     const skYR = hipY + skirtDrop - Math.max(0, -skSway) * 0.16;
 
     const traceSkirt = () => {
       ctx.beginPath();
-      ctx.moveTo(-prof.torsoW * 0.48, hipY - 12);
-      ctx.lineTo(prof.torsoW * 0.48, hipY - 12);
-      ctx.quadraticCurveTo(prof.torsoW * 0.6 + skSway * 0.35, hipY + skirtDrop * 0.45, skBR, skYR);
+      ctx.moveTo(-drawProf.torsoW * 0.48, hipY - 12);
+      ctx.lineTo(drawProf.torsoW * 0.48, hipY - 12);
+      ctx.quadraticCurveTo(drawProf.torsoW * 0.6 + skSway * 0.35, hipY + skirtDrop * 0.45, skBR, skYR);
       ctx.quadraticCurveTo(skSway, hipY + skirtDrop + 4 + clothFlutter, skBL, skYL);
-      ctx.quadraticCurveTo(-prof.torsoW * 0.6 + skSway * 0.35, hipY + skirtDrop * 0.45, -prof.torsoW * 0.48, hipY - 12);
+      ctx.quadraticCurveTo(-drawProf.torsoW * 0.6 + skSway * 0.35, hipY + skirtDrop * 0.45, -drawProf.torsoW * 0.48, hipY - 12);
       ctx.closePath();
     };
 
@@ -3820,12 +5176,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.save();
     ctx.clip();
     ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
-    ctx.fillRect(-prof.torsoW, hipY - 12, prof.torsoW * 2, 12);
-    ctx.fillRect(-prof.torsoW, hipY + skirtDrop - 12, prof.torsoW * 2, 22);
-    ctx.fillRect(prof.torsoW * 0.16 + skSway * 0.3, hipY - 12, prof.torsoW * 0.9, skirtDrop + 24);
+    ctx.fillRect(-drawProf.torsoW, hipY - 12, drawProf.torsoW * 2, 12);
+    ctx.fillRect(-drawProf.torsoW, hipY + skirtDrop - 12, drawProf.torsoW * 2, 22);
+    ctx.fillRect(drawProf.torsoW * 0.16 + skSway * 0.3, hipY - 12, drawProf.torsoW * 0.9, skirtDrop + 24);
     ctx.strokeStyle = "rgba(15, 23, 42, 0.24)";
     ctx.lineWidth = 2.5;
-    for (const px of [-prof.torsoW * 0.24, 0, prof.torsoW * 0.24]) {
+    for (const px of [-drawProf.torsoW * 0.24, 0, drawProf.torsoW * 0.24]) {
       ctx.beginPath();
       ctx.moveTo(px * 0.75, hipY - 8);
       ctx.quadraticCurveTo(px * 0.95 + skSway * 0.4, hipY + skirtDrop * 0.45, px * 1.15 + skSway * 0.85, hipY + skirtDrop - 2);
@@ -3838,45 +5194,49 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   // Open coat / jacket / cardigan flaps swaying over hips or skirt
-  drawCoatFlaps(ctx, { prof, hipY, top, isSitting, isBackView, styleMode, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter });
+  drawCoatFlaps(ctx, { prof: drawProf, hipY, top, isSitting, isBackView, isSideView, styleMode, isSilhouette, stroke, shadowAlpha, clothSway, clothFlare, clothFlutter });
 
   // Torso accessories: scarf, stethoscope (front-only; back-view shows clean coat back)
   if (!isBackView) {
     for (const acc of accessories) {
       if (acc.type === "scarf") {
+        const scarfHalfW = Math.min(38, drawProf.torsoW * 0.46);
         ctx.fillStyle = acc.color || "#dc2626";
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 4;
-        roundRect(ctx, -38, shoulderY - 14, 76, 24, 10);
+        roundRect(ctx, -scarfHalfW, shoulderY - 14, scarfHalfW * 2, 24, 10);
         ctx.fill();
         ctx.stroke();
         const tailSway = clothSway * 0.7;
+        const tailX = isSideView ? 4 : 8;
+        const tailW = isSideView ? 18 : 22;
         if (Math.abs(tailSway) < 0.1) {
-          roundRect(ctx, 8, shoulderY + 6, 22, 54, 8);
+          roundRect(ctx, tailX, shoulderY + 6, tailW, 54, 8);
         } else {
           ctx.beginPath();
-          ctx.moveTo(14, shoulderY + 6);
-          ctx.lineTo(24, shoulderY + 6);
-          ctx.quadraticCurveTo(30, shoulderY + 6, 30, shoulderY + 12);
-          ctx.quadraticCurveTo(30 + tailSway * 0.4, shoulderY + 34, 30 + tailSway, shoulderY + 52);
-          ctx.quadraticCurveTo(30 + tailSway, shoulderY + 60, 22 + tailSway, shoulderY + 60);
-          ctx.lineTo(16 + tailSway, shoulderY + 60);
-          ctx.quadraticCurveTo(8 + tailSway, shoulderY + 60, 8 + tailSway, shoulderY + 52);
-          ctx.quadraticCurveTo(8 + tailSway * 0.4, shoulderY + 34, 8, shoulderY + 12);
-          ctx.quadraticCurveTo(8, shoulderY + 6, 14, shoulderY + 6);
+          ctx.moveTo(tailX + 6, shoulderY + 6);
+          ctx.lineTo(tailX + tailW - 6, shoulderY + 6);
+          ctx.quadraticCurveTo(tailX + tailW, shoulderY + 6, tailX + tailW, shoulderY + 12);
+          ctx.quadraticCurveTo(tailX + tailW + tailSway * 0.4, shoulderY + 34, tailX + tailW + tailSway, shoulderY + 52);
+          ctx.quadraticCurveTo(tailX + tailW + tailSway, shoulderY + 60, tailX + tailW - 8 + tailSway, shoulderY + 60);
+          ctx.lineTo(tailX + 8 + tailSway, shoulderY + 60);
+          ctx.quadraticCurveTo(tailX + tailSway, shoulderY + 60, tailX + tailSway, shoulderY + 52);
+          ctx.quadraticCurveTo(tailX + tailSway * 0.4, shoulderY + 34, tailX, shoulderY + 12);
+          ctx.quadraticCurveTo(tailX, shoulderY + 6, tailX + 6, shoulderY + 6);
           ctx.closePath();
         }
         ctx.fill();
         ctx.stroke();
       } else if (acc.type === "stethoscope") {
+        const stethR = isSideView ? 20 : 28;
         ctx.strokeStyle = acc.color || "#0f172a";
         ctx.lineWidth = 6;
         ctx.beginPath();
-        ctx.arc(0, shoulderY + 18, 28, 0.1, Math.PI - 0.1);
+        ctx.arc(0, shoulderY + 18, stethR, 0.1, Math.PI - 0.1);
         ctx.stroke();
         ctx.fillStyle = "#cbd5e1";
         ctx.beginPath();
-        ctx.arc(-26, shoulderY + 46, 10, 0, Math.PI * 2);
+        ctx.arc(isSideView ? -14 : -26, shoulderY + 46, isSideView ? 8.5 : 10, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -3889,7 +5249,49 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   // 6. Head + Ears + Expressive Face + Hair + Hats
-  const lookShift = lookAt === "left" ? -12 : lookAt === "right" ? 12 : action === "look_at" ? 12 : 0;
+  const isDirectionalTurn =
+    !isFallOrLaunch &&
+    (isWalking ||
+      isRunning ||
+      isApproach ||
+      isSneak ||
+      isShove ||
+      (isRideMoto && !opts.frontView) ||
+      isDriveCar ||
+      isZombieWalk ||
+      isDragActor ||
+      isLiftHeavy ||
+      action === "hand_over" ||
+      action === "open_door" ||
+      action === "receive" ||
+      action === "throw_at" ||
+      action === "splash_throw" ||
+      action === "sword_clash" ||
+      action === "staff_strike" ||
+      isPunchFlurry ||
+      pose === "pointing");
+  let lookShift = 0;
+  if (lookAt === "left") {
+    lookShift = -12;
+  } else if (lookAt === "right" || action === "look_at") {
+    lookShift = 12;
+  } else if (typeof lookAt === "number" && Number.isFinite(lookAt)) {
+    lookShift = Math.max(-14, Math.min(14, lookAt * 12));
+  } else if (lookAt !== "camera") {
+    if (isSideView) {
+      lookShift = 14;
+    } else if (isDirectionalTurn) {
+      lookShift = 9;
+    } else if (opts.facingDir !== undefined && opts.facingDir < 0 && !isFallOrLaunch) {
+      lookShift = 8;
+    }
+  }
+  if (isSideView) {
+    lookShift = 14;
+  }
+  const headTurnAmt = Math.max(-1, Math.min(1, lookShift / 12));
+  const headTurnAbs = Math.abs(headTurnAmt);
+
   ctx.save();
   if (headTilt !== 0) {
     const neckPivotY = headY + headR - 4;
@@ -3897,18 +5299,24 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.rotate(headTilt);
     ctx.translate(0, -neckPivotY);
   }
-  // Ears
-  ctx.fillStyle = isBackView ? (styleMode === "2d-atmos" ? "#0b101b" : skin) : skin;
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 4.5;
-  for (const sx of [-1, 1]) {
-    ctx.beginPath();
-    ctx.ellipse(sx * (headR - 2), headY + 4, 12, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  // Ears (front/3-4 ears draw behind head outline; true sideView draws ONLY ONE rear ear at x=-20 after head circle)
+  if (!isSideView) {
+    ctx.fillStyle = isSilhouette ? "#0b101b" : skin;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4.5;
+    for (const sx of [-1, 1]) {
+      const isFarEar = headTurnAmt !== 0 && sx * headTurnAmt > 0;
+      const earScaleX = isFarEar ? 1 - 0.28 * headTurnAbs : 1;
+      const earScaleY = isFarEar ? 1 - 0.1 * headTurnAbs : 1;
+      const earTuck = isFarEar ? 3.5 * headTurnAbs : 0;
+      ctx.beginPath();
+      ctx.ellipse(sx * (headR - 2 - earTuck), headY + 4, 12 * earScaleX, 16 * earScaleY, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
-  ctx.fillStyle = isBackView ? (styleMode === "2d-atmos" ? "#0b101b" : hairColor) : skin;
+  ctx.fillStyle = isSilhouette ? "#0b101b" : (isBackView ? (hairStyle === "bald" ? skin : hairColor) : skin);
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -3916,15 +5324,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.fill();
   ctx.stroke();
 
-  // Cheek cel-shading crescent on lower-right of face
-  if (!isBackView) {
+  // Cheek cel-shading crescent on lower-right of face (skip in 3D so cardShade avoids muddy double-shading)
+  if (!isBackView && !opts.in3D) {
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, headY, headR - 3, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = "rgba(180, 83, 9, 0.14)";
     ctx.beginPath();
-    ctx.arc(headR * 0.35, headY + headR * 0.25, headR * 0.92, 0, Math.PI * 2);
+    ctx.arc(headR * 0.35 + lookShift * 0.3, headY + headR * 0.25, headR * 0.92, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -3938,62 +5346,116 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.stroke();
   }
 
-  // Blink + Eyes + Blush + Mouth (omitted in faceless back-view / silhouette horror mode)
+  // Blink + Eyes + Blush + Nose + Mouth (omitted in faceless back-view / silhouette horror mode)
+  const headScaleRatio = headR / 64;
   const eyeY = headY - 4;
-  const mouthX = lookShift * 0.7;
+  const mouthX = isSideView ? 26 * headScaleRatio : lookShift * 0.7;
   const mouthY = headY + 24;
   if (!isBackView) {
-    drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, expr, face, hairColor, stroke, talking, speechAmp, t, ph, seed });
+    drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView, expr, face, skin, hairColor, stroke, talking, speechAmp, t, ph, seed });
   }
 
-  // Front hair bangs + strands + highlights (or back-view hair silhouettes & accessories)
-  drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode });
+  // Single rear ear (x = -20) drawn on head side in true side profile (no front-edge ear)
+  if (isSideView && !isBackView) {
+    const earX = -20 * headScaleRatio;
+    const earY = headY + 4;
+    ctx.fillStyle = isSilhouette ? "#0b101b" : skin;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(earX, earY, 10, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(earX + 1, earY, 5.5, Math.PI * 0.65, Math.PI * 1.45);
+    ctx.stroke();
+  }
+
+  // Front hair bangs + strands + highlights (or back-view / side-profile hair silhouettes & accessories)
+  drawHeadHair(ctx, { headY, headR, hairStyle, backHairFill, stroke, effectiveRim, isBackView, styleMode, isSilhouette, lookShift, isSideView });
+
+  // Face accessories (glasses, mustache) draw before after_head arms so facepalm/drink sit on top
+  if (!isBackView) {
+    for (const acc of accessories) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      if (acc.type === "glasses") {
+        ctx.strokeStyle = acc.color || "#1e293b";
+        ctx.lineWidth = 4.5;
+        if (isSideView) {
+          const nx = 20 * headScaleRatio;
+          const fx = 38 * headScaleRatio;
+          ctx.beginPath();
+          ctx.ellipse(nx, eyeY, 11, 13, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(fx, eyeY, 7.5, 13, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(nx - 11, eyeY);
+          ctx.lineTo(-20 * headScaleRatio, eyeY);
+          ctx.moveTo(nx + 11, eyeY);
+          ctx.lineTo(fx - 7.5, eyeY);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(-22 + lookShift, eyeY, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(22 + lookShift, eyeY, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-6 + lookShift, eyeY);
+          ctx.lineTo(6 + lookShift, eyeY);
+          ctx.stroke();
+        }
+      } else if (acc.type === "mustache") {
+        ctx.fillStyle = acc.color || "#9ca3af";
+        if (isSideView) {
+          roundRect(ctx, mouthX - 11, mouthY - 13, 28, 11, 5);
+        } else {
+          roundRect(ctx, -22 + mouthX, mouthY - 14, 44, 12, 6);
+        }
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
 
   for (const arm of armSpecs) {
     if (arm.layer === "after_head") renderArm(arm);
   }
 
-  // Head accessories: glasses, mustache (front only), hats
+  // Headwear (hats) remain on top of after_head arms
   for (const acc of accessories) {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 4;
-    if (acc.type === "glasses" && !isBackView) {
-      ctx.strokeStyle = acc.color || "#1e293b";
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.arc(-22 + lookShift, eyeY, 16, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(22 + lookShift, eyeY, 16, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-6 + lookShift, eyeY);
-      ctx.lineTo(6 + lookShift, eyeY);
-      ctx.stroke();
-    } else if (acc.type === "mustache" && !isBackView) {
-      ctx.fillStyle = acc.color || "#9ca3af";
-      roundRect(ctx, -22 + mouthX, mouthY - 14, 44, 12, 6);
-      ctx.fill();
-      ctx.stroke();
-    } else if (acc.type === "cap" || acc.type === "police_cap") {
-      ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (acc.color || "#1e3a8a");
+    if (acc.type === "cap" || acc.type === "police_cap") {
+      ctx.fillStyle = isSilhouette ? "#0f172a" : (acc.color || "#1e3a8a");
       roundRect(ctx, -headR * 1.05, headY - headR - 14, headR * 2.1, 34, 14);
       ctx.fill();
       ctx.stroke();
       if (!isBackView) {
         ctx.fillStyle = acc.type === "police_cap" ? "#0f172a" : acc.color || "#2563eb";
-        roundRect(ctx, -headR * 0.9, headY - headR + 12, headR * 2.15, 12, 6);
+        if (isSideView) {
+          roundRect(ctx, -headR * 0.2, headY - headR + 12, headR * 1.45, 12, 6);
+        } else {
+          roundRect(ctx, -headR * 0.9, headY - headR + 12, headR * 2.15, 12, 6);
+        }
         ctx.fill();
         ctx.stroke();
         if (acc.type === "police_cap") {
           ctx.fillStyle = "#facc15";
           ctx.beginPath();
-          ctx.arc(0, headY - headR + 2, 10, 0, Math.PI * 2);
+          ctx.arc(isSideView ? headR * 0.56 : 0, headY - headR + 2, isSideView ? 8 : 10, 0, Math.PI * 2);
           ctx.fill();
         }
       }
     } else if (acc.type === "chef_hat") {
-      ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0f172a" : "#ffffff";
+      ctx.fillStyle = isSilhouette ? "#0f172a" : "#ffffff";
       roundRect(ctx, -headR * 0.9, headY - headR - 18, headR * 1.8, 30, 8);
       ctx.fill();
       ctx.stroke();
@@ -4004,7 +5466,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         ctx.stroke();
       }
     } else if (acc.type === "fedora") {
-      ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0f172a" : (acc.color || "#926c44");
+      ctx.fillStyle = isSilhouette ? "#0f172a" : (acc.color || "#926c44");
       roundRect(ctx, -headR * 1.35, headY - headR + 6, headR * 2.7, 14, 7);
       ctx.fill();
       ctx.stroke();
@@ -4014,7 +5476,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       ctx.fillStyle = "#1e293b";
       ctx.fillRect(-headR * 0.86, headY - headR - 2, headR * 1.72, 10);
     } else if (acc.type === "nurse_cap") {
-      ctx.fillStyle = isBackView && styleMode === "2d-atmos" ? "#0f172a" : "#ffffff";
+      ctx.fillStyle = isSilhouette ? "#0f172a" : "#ffffff";
       roundRect(ctx, -46, headY - headR - 28, 92, 34, 8);
       ctx.fill();
       ctx.stroke();
@@ -4029,7 +5491,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   // Visual storytelling indicator (glow_nose, question, exclamation, sweat, heart)
   if (opts.indicator) {
     const hatClearance = getHeadTopClearance(headR, hairStyle, accessories);
-    drawIndicator(ctx, { indicator: opts.indicator, headY, headR, lookShift, hatClearance, isBackView, stroke, t, ph, facingSign });
+    drawIndicator(ctx, { indicator: opts.indicator, headY, headR, lookShift, hatClearance, isBackView, isSideView, stroke, t, ph, facingSign });
   }
 
   ctx.restore();

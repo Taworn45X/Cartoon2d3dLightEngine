@@ -1,0 +1,404 @@
+{
+  "meta": {
+    "title": "คำสาปแก้วนมเย็น (2din3dland)",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "playful",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 1.4
+  },
+  "cast": {
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "hair": { "style": "spiky", "color": "#1e293b" }
+    },
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_cafe_dress@1.0.0",
+      "hair": { "style": "bob", "color": "#3b2314" }
+    },
+    "ploy": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0",
+      "hair": { "style": "ponytail", "color": "#1f2937" }
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "กติกาคือห้ามทำแก้วนี้[หก]เด็ดขาดครับ",
+      "pause": 0.4,
+      "sfx": "ding@w:หก",
+      "scene": "cafe_shop",
+      "camera": "wide-establish",
+      "lighting": "warm_desk",
+      "effects": ["warm-dust"],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "pose": "idle",
+          "expression": "serious",
+          "hold": "coffee_cup",
+          "indicator": "sweat"
+        },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "right",
+          "pose": "pointing",
+          "expression": "serious",
+          "indicator": "exclamation"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ถ้าหกหนึ่งหยด โดนปรับ [500 บาท] ครับ",
+      "say": "ถ้าหกหนึ่งหยด โดนปรับห้าร้อยบาทครับ",
+      "pause": 0.4,
+      "sfx": "blip@w:500",
+      "scene": "cafe_shop",
+      "camera": "close-right",
+      "lighting": "warm_desk",
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "continuity": "continue",
+          "pose": "scared",
+          "expression": "scared",
+          "hold": "coffee_cup",
+          "indicator": "sweat"
+        },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "right",
+          "continuity": "continue",
+          "pose": "arms_crossed",
+          "expression": "smug",
+          "faceStyle": "decal"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "ต้นเลยย่องสุดชีวิตผ่านกลาง[ตลาด]ครับ",
+      "pause": 0.4,
+      "scene": "thai_market",
+      "camera": "wide-establish",
+      "lighting": "sunset",
+      "effects": ["warm-dust"],
+      "items": [
+        { "id": "cup1", "type": "coffee_cup", "owner": "ton" }
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "x": -1.2,
+          "z": 0.3,
+          "expression": "serious",
+          "action": "sneak",
+          "to": [-0.35, 0.3]
+        },
+        {
+          "id": "ploy",
+          "cast": "ploy",
+          "x": 0.85,
+          "z": 0.3,
+          "pose": "idle",
+          "expression": "happy",
+          "hold": "bottle_beer"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "แต่พลอยดันหันมา[ชน]เข้าเต็มเปาเลยครับ",
+      "pause": 0.35,
+      "sfx": "thud@w:ชน",
+      "scene": "thai_market",
+      "camera": "static",
+      "lighting": "sunset",
+      "items": [
+        { "id": "cup1", "type": "coffee_cup", "owner": "ton" }
+      ],
+      "actors": [
+        {
+          "id": "ploy",
+          "cast": "ploy",
+          "at": "right",
+          "continuity": "continue",
+          "sequence": [
+            { "action": "walk", "to": [0.1, 0.3], "start": 0, "end": 0.42 },
+            { "action": "shove", "target": "ton", "start": 0.45, "end": 0.85 }
+          ],
+          "expression": "surprised"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "continuity": "continue",
+          "sequence": [
+            { "action": "pushed", "target": "ploy", "start": 0.48, "end": 0.92 }
+          ],
+          "expression": "shock",
+          "indicator": "exclamation"
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "แก้ว[ปลิว]ลอยขึ้นฟ้าต่อหน้าต่อตาครับ",
+      "pause": 0.45,
+      "sfx": "whoosh@w:ปลิว",
+      "scene": "thai_market",
+      "camera": "jolt",
+      "lighting": "sunset",
+      "items": [
+        { "id": "cup1", "type": "coffee_cup", "owner": "ton" }
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "continuity": "continue",
+          "sequence": [
+            { "action": "drop_spill", "object": "cup1", "start": 0.1, "end": 0.9 }
+          ],
+          "expression": "cry",
+          "faceStyle": "decal"
+        },
+        {
+          "id": "ploy",
+          "cast": "ploy",
+          "at": "right",
+          "continuity": "continue",
+          "pose": "shocked",
+          "expression": "pop",
+          "faceStyle": "decal",
+          "indicator": "question"
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "ต้นไม่ยอมแพ้ ซิ่งมอไซค์[ลัดทุ่ง]ไปซื้อใหม่ครับ",
+      "pause": 0.4,
+      "sfx": "whoosh",
+      "scene": "isaan_road",
+      "camera": "helicopter-flyover",
+      "lighting": "sunset",
+      "effects": ["speed-lines", "smoke-exhaust"],
+      "props": [
+        { "id": "moto1", "type": "dek_waen_moto", "x": 0.8, "z": -4.5, "scale": 1 }
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "center",
+          "pose": "ride_moto",
+          "action": "ride_moto",
+          "target": "moto1",
+          "from": [0.8, -4.5],
+          "to": [0.8, 2.0],
+          "expression": "cool",
+          "faceStyle": "decal"
+        }
+      ]
+    },
+    {
+      "id": "s6b",
+      "key": "b6b",
+      "t": "ต้นพุ่งเข้าร้านสะดวกซื้อคว้าแก้วใหม่[ทันที]ครับ",
+      "pause": 0.45,
+      "sfx": "ding@w:ทันที",
+      "scene": "convenience_store",
+      "camera": "wide-establish",
+      "lighting": "studio_soft",
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "hold": "coffee_cup",
+          "action": "walk_in",
+          "from": [-6.8, 0.6],
+          "to": [-1.2, 0.6],
+          "expression": "serious"
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "key": "b7",
+      "t": "มาถึงลานหมู่บ้านทันเวลาพอดี[เป๊ะ]เลยครับ",
+      "pause": 0.4,
+      "sfx": "chime@w:เป๊ะ",
+      "scene": "isaan_village",
+      "camera": "wide-establish",
+      "lighting": "sunset",
+      "effects": ["warm-dust"],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "hold": "coffee_cup",
+          "action": "approach_run",
+          "to": [-0.45, 0.15],
+          "expression": "happy"
+        },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "right",
+          "pose": "arms_crossed",
+          "expression": "curious"
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "key": "b8",
+      "t": "แต่พอมิ้น[ชิม]คำแรกเข้าไปเท่านั้นแหละครับ",
+      "pause": 0.55,
+      "sfx": "blip@w:ชิม",
+      "scene": "isaan_village",
+      "camera": "close-right",
+      "lighting": "sunset",
+      "items": [
+        { "id": "cup2", "type": "coffee_cup", "owner": "ton" }
+      ],
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "continuity": "continue",
+          "sequence": [
+            { "action": "walk", "to": [0.45, 0.15], "start": 0, "end": 0.28 },
+            { "action": "hand_over", "target": "mint", "object": "cup2", "start": 0.3, "end": 0.55 }
+          ],
+          "expression": "smug"
+        },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "right",
+          "continuity": "continue",
+          "sequence": [
+            { "action": "drink", "start": 0.58, "end": 0.96 }
+          ],
+          "expression": "shock",
+          "faceStyle": "decal",
+          "indicator": "question"
+        }
+      ]
+    },
+    {
+      "id": "s9",
+      "key": "b9",
+      "t": "ต้นซื้อผิดร้าน นี่มัน[น้ำปลาพริก]ครับ",
+      "pause": 0.5,
+      "sfx": "pop@w:น้ำปลาพริก",
+      "scene": "isaan_village",
+      "camera": "pull-back",
+      "lighting": "sunset",
+      "effects": ["sparkles"],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "right",
+          "continuity": "continue",
+          "pose": "facepalm",
+          "expression": "cry",
+          "faceStyle": "decal"
+        },
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "continuity": "continue",
+          "pose": "shrug",
+          "expression": "whistle",
+          "faceStyle": "decal",
+          "indicator": "sweat"
+        },
+        {
+          "id": "ploy",
+          "cast": "ploy",
+          "at": "center",
+          "pose": "cheering",
+          "expression": "happy"
+        }
+      ]
+    },
+    {
+      "id": "s10",
+      "key": "b10",
+      "t": "งานนี้โดนปรับคูณสองเป็น [1,000 บาท] เลยครับ",
+      "say": "งานนี้โดนปรับคูณสองเป็นหนึ่งพันบาทเลยครับ",
+      "pause": 0.6,
+      "sfx": "thud@w:1,000",
+      "scene": "isaan_village",
+      "camera": "jolt",
+      "lighting": "sunset",
+      "actors": [
+        {
+          "id": "ton",
+          "cast": "ton",
+          "at": "left",
+          "continuity": "continue",
+          "action": "fall_down",
+          "expression": "cry",
+          "faceStyle": "decal"
+        },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "at": "right",
+          "continuity": "continue",
+          "pose": "pointing",
+          "expression": "angry",
+          "faceStyle": "decal",
+          "indicator": "exclamation"
+        },
+        {
+          "id": "ploy",
+          "cast": "ploy",
+          "at": "center",
+          "continuity": "continue",
+          "pose": "cheering",
+          "expression": "smug"
+        }
+      ]
+    }
+  ]
+}

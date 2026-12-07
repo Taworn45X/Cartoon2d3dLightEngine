@@ -283,16 +283,123 @@ export function buildExtraStageGeometry(THREE, stageGroup, name) {
   }
 
   if (name === "convenience_store") {
-    const floor = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
-    const wall = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 });
+    const floor = new THREE.MeshStandardMaterial({ color: 0xc8d2de, roughness: 0.62, metalness: 0.04 });
+    const wall = new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.84 });
     const green = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 });
     const orange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
     const cooler = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x7dd3fc, emissiveIntensity: 0.45, roughness: 0.2 });
+    const doorGlass = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.22,
+      transparent: true,
+      opacity: 0.36,
+      roughness: 0.08,
+      metalness: 0.2,
+      depthWrite: false,
+    });
+    const glassGlintMat = new THREE.MeshStandardMaterial({
+      color: 0xf0f9ff,
+      emissive: 0xe0f2fe,
+      emissiveIntensity: 0.45,
+      transparent: true,
+      opacity: 0.36,
+      roughness: 0.08,
+      depthWrite: false,
+    });
+    const alumMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.72 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
+    const whiteCurb = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 });
+    const redCurb = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
+    const lampGlow = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfbbf24, emissiveIntensity: 1.5 });
+    const extBuildingMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+    const extWindowMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.45 });
     floor.userData.surfaceKind = "tile";
-    box(THREE, stageGroup, 15, 0.4, 23, floor, 0, -0.2, 0);
+    sidewalkMat.userData.surfaceKind = "plaster";
+    asphaltMat.userData.surfaceKind = "asphalt";
+
+    // Interior floor bounded at x = -6.3 so exterior sidewalk meets threshold cleanly at x < -6.2
+    box(THREE, stageGroup, 12.6, 0.4, 23, floor, 0, -0.2, 0);
     box(THREE, stageGroup, 15, 8, 0.4, wall, 0, 3.8, -3.9);
-    box(THREE, stageGroup, 0.4, 8, 21, wall, -6.1, 3.8, 0);
+    // Split leftWall (x = -6.1) around entrance doorway (z in [-0.6, 1.8]) + flanking storefront sidelights
+    box(THREE, stageGroup, 0.4, 8, 7.9, wall, -6.1, 3.8, -6.55);
+    box(THREE, stageGroup, 0.4, 8, 6.7, wall, -6.1, 3.8, 7.15);
+    box(THREE, stageGroup, 0.4, 5.3, 6.4, wall, -6.1, 5.15, 0.6);
+    box(THREE, stageGroup, 0.4, 1.05, 2.0, wall, -6.1, 0.325, -1.6);
+    box(THREE, stageGroup, 0.4, 1.05, 2.0, wall, -6.1, 0.325, 2.8);
     box(THREE, stageGroup, 0.4, 8, 21, wall, 6.1, 3.8, 0);
+    // Crisp interior dark baseboards grounding walls onto the tile floor
+    box(THREE, stageGroup, 12.2, 0.14, 0.08, trim, 0, 0.07, -3.68);
+    box(THREE, stageGroup, 0.06, 0.14, 9.9, trim, -5.88, 0.07, -5.55);
+    box(THREE, stageGroup, 0.06, 0.14, 8.7, trim, -5.88, 0.07, 6.15);
+    box(THREE, stageGroup, 0.06, 0.14, 21, trim, 5.88, 0.07, 0);
+
+    // Full-depth doorway portal jambs, threshold sill, transom, and storefront sidelight windows
+    box(THREE, stageGroup, 0.48, 2.5, 0.09, trim, -6.1, 1.25, -0.555);
+    box(THREE, stageGroup, 0.48, 2.5, 0.09, trim, -6.1, 1.25, 1.755);
+    box(THREE, stageGroup, 0.48, 0.09, 2.4, trim, -6.1, 2.46, 0.6);
+    box(THREE, stageGroup, 0.24, 0.06, 2.34, trim, -6.06, 2.08, 0.6);
+    box(THREE, stageGroup, 0.42, 0.022, 2.4, alumMat, -6.11, 0.011, 0.6);
+    box(THREE, stageGroup, 0.04, 0.34, 2.28, doorGlass, -6.08, 2.27, 0.6);
+    box(THREE, stageGroup, 0.045, 0.3, 0.05, glassGlintMat, -6.075, 2.27, 0.2, 0.55, 0, 0);
+    box(THREE, stageGroup, 0.045, 0.3, 0.05, glassGlintMat, -6.075, 2.27, 1.0, 0.55, 0, 0);
+    // Flanking storefront glass windows (z in [-2.6, -0.6] and [1.8, 3.8], y in [0.85, 2.5])
+    for (const [zc, outerZ] of [[-1.6, -2.56], [2.8, 3.76]]) {
+      box(THREE, stageGroup, 0.48, 0.08, 2.04, trim, -6.1, 0.87, zc);
+      box(THREE, stageGroup, 0.48, 0.08, 2.04, trim, -6.1, 2.46, zc);
+      box(THREE, stageGroup, 0.48, 1.66, 0.08, trim, -6.1, 1.66, outerZ);
+      box(THREE, stageGroup, 0.44, 1.58, 0.06, trim, -6.1, 1.66, zc);
+      box(THREE, stageGroup, 0.04, 1.54, 1.92, doorGlass, -6.06, 1.66, zc);
+      box(THREE, stageGroup, 0.045, 0.95, 0.07, glassGlintMat, -6.055, 1.68, zc - 0.36, 0.55, 0, 0);
+      box(THREE, stageGroup, 0.045, 0.65, 0.04, glassGlintMat, -6.055, 1.62, zc + 0.44, 0.55, 0, 0);
+    }
+    // Green / orange / red convenience-store storefront fascia stripes visible from inside & outside
+    box(THREE, stageGroup, 0.5, 0.14, 6.44, green, -6.1, 2.66, 0.6);
+    box(THREE, stageGroup, 0.5, 0.09, 6.44, orange, -6.1, 2.54, 0.6);
+    box(THREE, stageGroup, 0.5, 0.05, 6.44, red, -6.1, 2.47, 0.6);
+    // Parted transparent sliding glass panels (open center corridor z in [0.04, 1.16])
+    for (const pz of [-0.24, 1.44]) {
+      const handleZ = pz < 0.6 ? -0.02 : 1.22;
+      box(THREE, stageGroup, 0.04, 2.02, 0.56, doorGlass, -6.04, 1.04, pz);
+      box(THREE, stageGroup, 0.045, 0.72, 0.055, glassGlintMat, -6.035, 1.54, pz, 0.52, 0, 0);
+      box(THREE, stageGroup, 0.08, 2.04, 0.05, alumMat, -6.04, 1.04, pz - 0.26);
+      box(THREE, stageGroup, 0.08, 2.04, 0.05, alumMat, -6.04, 1.04, pz + 0.26);
+      box(THREE, stageGroup, 0.08, 0.06, 0.56, alumMat, -6.04, 0.04, pz);
+      box(THREE, stageGroup, 0.08, 0.06, 0.56, alumMat, -6.04, 2.04, pz);
+      box(THREE, stageGroup, 0.06, 0.08, 0.52, green, -6.04, 1.08, pz);
+      box(THREE, stageGroup, 0.06, 0.04, 0.52, orange, -6.04, 1.01, pz);
+      box(THREE, stageGroup, 0.06, 0.44, 0.03, alumMat, -5.99, 1.04, handleZ);
+    }
+
+    // Continuous exterior sidewalk, red-white curb, asphalt road & across-street silhouettes outside x < -6.2
+    box(THREE, stageGroup, 4.0, 0.38, 28, sidewalkMat, -8.2, -0.2, -2);
+    box(THREE, stageGroup, 8.8, 0.34, 28, asphaltMat, -14.6, -0.24, -2);
+    for (let cz = -12.5; cz <= 8.5; cz += 1.0) {
+      box(THREE, stageGroup, 0.22, 0.12, 0.94, Math.abs(Math.round(cz)) % 2 === 0 ? whiteCurb : redCurb, -10.12, 0.02, cz);
+    }
+    // Exterior canopy overhang + warm exterior streetlamps outside glass
+    box(THREE, stageGroup, 1.1, 0.16, 3.2, wall, -6.9, 2.66, 0.6);
+    box(THREE, stageGroup, 1.14, 0.08, 3.24, green, -6.9, 2.74, 0.6);
+    box(THREE, stageGroup, 1.14, 0.06, 3.24, orange, -6.9, 2.62, 0.6);
+    for (const lz of [-2.0, 3.6]) {
+      const extPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.4, 8), trim);
+      extPole.position.set(-9.5, 1.7, lz);
+      const extHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.22), lampGlow);
+      extHead.position.set(-9.25, 3.35, lz);
+      stageGroup.add(extPole, extHead);
+    }
+    for (const [bx, bz, bh, bd] of [[-19.6, -6.5, 4.2, 5.4], [-19.6, 0.4, 3.8, 4.8], [-19.6, 6.8, 4.4, 5.0]]) {
+      box(THREE, stageGroup, 1.8, bh, bd, extBuildingMat, bx, bh * 0.5 - 0.1, bz);
+      box(THREE, stageGroup, 0.08, 0.72, bd * 0.56, extWindowMat, bx + 0.91, 1.65, bz);
+    }
+    if (THREE.PointLight) {
+      const extLight = new THREE.PointLight(0xffedd5, 2.2, 9.5, 1.35);
+      extLight.position.set(-7.6, 2.45, 0.6);
+      stageGroup.add(extLight);
+    }
+
     // Brand stripe banner + glowing beverage coolers
     box(THREE, stageGroup, 10, 0.28, 0.1, green, 0, 3.15, -3.65);
     box(THREE, stageGroup, 10, 0.16, 0.1, orange, 0, 2.9, -3.65);

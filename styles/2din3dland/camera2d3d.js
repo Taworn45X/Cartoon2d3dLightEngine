@@ -5,6 +5,8 @@
  * and Node unit tests can evaluate and verify camera bounds deterministically.
  */
 
+import { getStageNavMap } from "../../core/spatial/navmap.mjs";
+
 export const BILLBOARD_CARD_HEIGHT_M = 2.45;
 export const BILLBOARD_CARD_WIDTH_M = BILLBOARD_CARD_HEIGHT_M * (640 / 760); // ~2.063m
 const DEFAULT_ASPECT = 1080 / 1920; // 0.5625 (9:16 vertical)
@@ -106,15 +108,45 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
   const propPlacements = opts.propPlacements;
 
   const subjects = [];
+  const navMap = opts.stageName ? getStageNavMap(opts.stageName) : null;
+  const leftPortal = navMap?.portals?.find((pt) => pt.side === "left") || null;
+  let hasWalkIn = false;
+  let hasLeftEntrance = Boolean(opts.hasLeftEntrance ?? leftPortal);
+  let walkInProgress = 1;
+  let walkInFocusX = null;
 
   if (solved?.actorStates) {
     for (const [actorId, st] of solved.actorStates.entries()) {
       const base = actorBasePlacements?.get?.(actorId);
       const scale = Number(base?.scale ?? 1.0);
+      let ax = Number(st.x ?? 0);
+      if (st.activeAction === "walk_in") {
+        hasWalkIn = true;
+        walkInProgress = Math.min(walkInProgress, Number(st.actionProgress ?? 0));
+        const actorFromX = Number(base?.actor?.from?.[0] ?? st.x ?? 0);
+        const entersFromLeft =
+          base?.actor?.enterFrom === "left" ||
+          actorFromX <= -4.5 ||
+          Number(st.x ?? 0) < Number(base?.x ?? 0) - 2.0;
+        if (opts.indoor && actorFromX <= -4.5) {
+          hasLeftEntrance = true;
+        }
+        // Keep offscreen walk_in spawn within doorway bounds so p=0 avoids extreme lateral camera swing
+        const minWalkX =
+          hasLeftEntrance && entersFromLeft
+            ? Math.min(-4.2, Number(base?.x ?? -1.5))
+            : Math.min(-1.5, Number(base?.x ?? -1.5));
+        const maxWalkX = Math.max(1.5, Number(base?.x ?? 1.5));
+        ax = Math.max(minWalkX, Math.min(maxWalkX, ax));
+        if (hasLeftEntrance && entersFromLeft) {
+          const candidateFocus = Math.min(-3.6, ax);
+          walkInFocusX = walkInFocusX === null ? candidateFocus : Math.min(walkInFocusX, candidateFocus);
+        }
+      }
       subjects.push({
         id: actorId,
         kind: "actor",
-        x: ox + Number(st.x ?? 0),
+        x: ox + ax,
         y: oy + Number(st.y ?? 0),
         z: oz + Number(st.z ?? 0),
         halfW: BILLBOARD_CARD_WIDTH_M * 0.42 * scale,
@@ -177,7 +209,14 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
     }
   }
 
-  return computeActorCentroid(subjects, opts.fallbackTarget);
+  const bounds = computeActorCentroid(subjects, opts.fallbackTarget);
+  bounds.hasWalkIn = hasWalkIn;
+  bounds.hasLeftEntrance = hasLeftEntrance;
+  if (hasWalkIn) {
+    bounds.walkInProgress = walkInProgress;
+    if (walkInFocusX !== null) bounds.walkInFocusX = walkInFocusX;
+  }
+  return bounds;
 }
 
 /**
@@ -230,7 +269,12 @@ export function computeMinSafeDistance(bounds, opts = {}) {
  */
 export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   const cameraType = opts.cameraType || "wide-establish";
-  const minDist = computeMinSafeDistance(bounds, opts);
+  const rawMinDist = computeMinSafeDistance(bounds, opts);
+  const maxZDist =
+    typeof opts.maxZDist === "number" && Number.isFinite(opts.maxZDist)
+      ? opts.maxZDist
+      : Infinity;
+  const minDist = Math.min(rawMinDist, maxZDist);
   const [cx, cy, cz] = bounds.centroid;
 
   const isClose =
@@ -243,9 +287,10 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   // Aim slightly below vertical center so subjects sit in the upper-middle 9:16 safe lane
   const safeTargetY = isClose ? Math.max(1.05, cy + 0.12) : Math.max(0.65, cy - 0.14);
   const trackBlend = isClose ? 0.65 : 0.88;
+  const trackBlendX = opts.preserveTargetX ? 0.15 : trackBlend;
 
   const rawTarget = camState.target || [cx, safeTargetY, cz];
-  const tx = rawTarget[0] * (1 - trackBlend) + cx * trackBlend;
+  const tx = rawTarget[0] * (1 - trackBlendX) + cx * trackBlendX;
   const ty = rawTarget[1] * (1 - trackBlend) + safeTargetY * trackBlend;
   const tz = rawTarget[2] * (1 - trackBlend) + cz * trackBlend;
 
@@ -255,7 +300,8 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   let dz = rawPos[2] - tz;
 
   // Never let the camera pass behind/over the front of the active subject cluster
-  const minFrontZ = Math.max(minDist * 0.68, (bounds.maxZ - tz) + 3.2);
+  const minActorClearZ = (bounds.maxZ - tz) + 3.2;
+  const minFrontZ = Math.max(minDist * 0.68, minActorClearZ);
   if (dz < minFrontZ) {
     dz = minFrontZ;
   }
@@ -274,6 +320,10 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
     dz *= scale;
   }
 
+  if (Number.isFinite(maxZDist) && dz > maxZDist) {
+    dz = Math.max(minActorClearZ, maxZDist);
+  }
+
   // Clamp elevation angle so top-down view never flattens 2D billboard cards (< ~36 deg pitch)
   const finalHoriz = Math.hypot(dx, dz);
   const maxDy = finalHoriz * 0.62;
@@ -288,10 +338,163 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   };
 }
 
+const IMPACT_PEAK_U = Object.freeze({
+  drop_spill: 0.44,
+  sword_clash: 0.40,
+  shove: 0.36,
+  impact: 0.0,
+});
+const KICK_FRAMES = 7;
+
+function collectKickEvents(cameraType, opts = {}) {
+  const events = [];
+  const explicitKickAt = opts.kickAt ?? opts.shot?.kickAt;
+  if (explicitKickAt !== undefined && explicitKickAt !== null && Number.isFinite(Number(explicitKickAt))) {
+    events.push({ kickAt: Number(explicitKickAt), strength: Number(opts.kickStrength ?? 1.0) });
+  }
+
+  const shotImpact = opts.impact ?? opts.shot?.impact;
+  if (shotImpact !== undefined && shotImpact !== null && shotImpact !== false) {
+    if (typeof shotImpact === "number" && Number.isFinite(shotImpact)) {
+      events.push({ kickAt: shotImpact, strength: 1.0 });
+    } else if (typeof shotImpact === "object") {
+      const at = Number(shotImpact.kickAt ?? shotImpact.at ?? shotImpact.progress ?? 0);
+      if (Number.isFinite(at)) {
+        events.push({ kickAt: at, strength: Number(shotImpact.strength ?? 1.0) });
+      }
+    } else if (shotImpact === true) {
+      events.push({ kickAt: 0, strength: 1.0 });
+    }
+  }
+
+  if (Array.isArray(opts.impactActions)) {
+    for (const item of opts.impactActions) {
+      const act = item?.action;
+      if (!(act in IMPACT_PEAK_U)) continue;
+      const peakU = IMPACT_PEAK_U[act];
+      const strength = act === "drop_spill" ? 0.85 : act === "shove" ? 0.9 : 1.0;
+      if (Number.isFinite(Number(item.kickAt))) {
+        events.push({ kickAt: Number(item.kickAt), strength });
+      } else if (Number.isFinite(Number(item.start)) && Number.isFinite(Number(item.end))) {
+        const start = Number(item.start);
+        const end = Math.max(start + 0.001, Number(item.end));
+        events.push({ kickAt: start + (end - start) * peakU, strength });
+      } else if (Number.isFinite(Number(item.u))) {
+        events.push({ relU: Number(item.u) - peakU, durSec: Number(item.durationSec), strength });
+      }
+    }
+  }
+
+  const actors = Array.isArray(opts.shot?.actors) ? opts.shot.actors : null;
+  if (actors) {
+    for (const actor of actors) {
+      const steps = Array.isArray(actor?.sequence) && actor.sequence.length > 0
+        ? actor.sequence
+        : actor?.action
+          ? [{ action: actor.action, start: actor.actionStart ?? 0, end: actor.actionEnd ?? 1 }]
+          : [];
+      for (const st of steps) {
+        const act = st?.action || st?.type;
+        if (!(act in IMPACT_PEAK_U)) continue;
+        const start = Number(st.start ?? 0);
+        const end = Math.max(start + 0.001, Number(st.end ?? 1));
+        const kickAt = start + (end - start) * IMPACT_PEAK_U[act];
+        const strength = act === "drop_spill" ? 0.85 : act === "shove" ? 0.9 : 1.0;
+        events.push({ kickAt, strength });
+      }
+    }
+  } else if (opts.solved?.actorStates) {
+    for (const st of opts.solved.actorStates.values()) {
+      const act = st?.activeAction;
+      if (!(act in IMPACT_PEAK_U)) continue;
+      const peakU = IMPACT_PEAK_U[act];
+      const strength = act === "drop_spill" ? 0.85 : act === "shove" ? 0.9 : 1.0;
+      events.push({ relU: Number(st.actionProgress ?? 0) - peakU, strength });
+    }
+  }
+
+  if (cameraType === "jolt" && !Number.isFinite(Number(explicitKickAt))) {
+    events.push({ kickAt: 0, strength: 1.0 });
+  }
+
+  return events;
+}
+
+/**
+ * Evaluate crisp 7-frame alternating impact kick (`sign = (frameIdx % 2 === 0 ? 1 : -1) * decay`)
+ * for `jolt` camera or shots with `impact` / `sword_clash` / `shove` / `drop_spill` near peak contact.
+ */
+export function evaluateImpactKick(cameraType, progress, t, opts = {}) {
+  const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
+  const fps = Math.max(1, Number(opts.fps ?? 30));
+  const shotDuration = Math.max(0.25, Number(opts.shotDuration ?? 3.0));
+  const events = collectKickEvents(cameraType, opts);
+  if (events.length === 0) {
+    return { active: false, sign: 0, decay: 0, offsetX: 0, offsetY: 0, roll: 0, frameIdx: 0 };
+  }
+
+  let bestDecay = 0;
+  let bestStrength = 0;
+  for (const ev of events) {
+    let relFrame;
+    if (ev.relU !== undefined) {
+      const durSec = Math.max(0.25, Number(ev.durSec || shotDuration));
+      relFrame = ev.relU * durSec * fps;
+    } else {
+      relFrame = (p - ev.kickAt) * shotDuration * fps;
+    }
+    if (relFrame < -1e-6 || relFrame >= KICK_FRAMES) continue;
+    const clampedFrame = Math.max(0, relFrame);
+    const decay = (1 - clampedFrame / KICK_FRAMES) * Math.exp(-clampedFrame * 0.18);
+    const weighted = decay * ev.strength;
+    if (weighted > bestDecay * bestStrength) {
+      bestDecay = decay;
+      bestStrength = ev.strength;
+    }
+  }
+
+  if (bestDecay <= 1e-4) {
+    return { active: false, sign: 0, decay: 0, offsetX: 0, offsetY: 0, roll: 0, frameIdx: 0 };
+  }
+
+  const frameIdx = Math.round(Math.max(0, Number(t ?? 0)) * fps);
+  const sign = (frameIdx % 2 === 0 ? 1 : -1) * bestDecay;
+  const amp = bestStrength;
+  return {
+    active: true,
+    sign,
+    decay: bestDecay,
+    frameIdx,
+    offsetX: sign * 0.11 * amp,
+    offsetY: sign * 0.055 * amp,
+    roll: sign * 0.022 * amp,
+  };
+}
+
+function applyImpactKick(camState, kick) {
+  if (!kick?.active) {
+    return { ...camState, roll: 0 };
+  }
+  return {
+    ...camState,
+    position: [
+      camState.position[0] + kick.offsetX,
+      camState.position[1] + kick.offsetY,
+      camState.position[2],
+    ],
+    target: [
+      camState.target[0] + kick.offsetX * 0.65,
+      camState.target[1] + kick.offsetY * 0.65,
+      camState.target[2],
+    ],
+    roll: kick.roll,
+  };
+}
+
 /**
  * Evaluate dynamic subject-tracking camera for `2din3dland`.
  * Handles `aerial-swoop` and `helicopter-flyover` natively around the live subject centroid,
- * and applies the 9:16 margin guard to all other rails.
+ * and applies the 9:16 margin guard + 7-frame `kickAt` impact camera shake.
  */
 export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, baseEvaluator, opts = {}) {
   const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
@@ -301,6 +504,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   const minDist = computeMinSafeDistance(bounds, { fovDeg, aspect, cameraType });
   const [cx, cy, cz] = bounds.centroid;
   const aimY = Math.max(0.68, cy - 0.12);
+  const kick = evaluateImpactKick(cameraType, p, t, opts);
 
   if (cameraType === "aerial-swoop") {
     const angle = -0.42 + ease * 0.84;
@@ -315,7 +519,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       ],
       target: [cx, aimY, cz],
     };
-    return clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType });
+    return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
   }
 
   if (cameraType === "helicopter-flyover") {
@@ -326,21 +530,63 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       position: [cx + sweepX, height, cz + zDist],
       target: [cx, aimY, cz],
     };
-    return clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType });
+    return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
   }
 
   if (cameraType === "wide-establish") {
-    const zDist = Math.max(minDist * 1.08, 9.6 - ease * 0.45);
+    const isIndoor = Boolean(opts.indoor);
+    const hasWalkIn = Boolean(opts.hasWalkIn ?? bounds?.hasWalkIn);
+    const hasLeftEntrance = Boolean(opts.hasLeftEntrance ?? bounds?.hasLeftEntrance);
+    const basePos = railCfg?.basePos || [0, 1.6, 7.2];
+    const maxIndoorZ = basePos[2] + 1.6;
+    let zDist = isIndoor
+      ? Math.min(Math.max(minDist * 1.02, basePos[2]), maxIndoorZ)
+      : Math.max(minDist * 1.08, 9.6 - ease * 0.45);
+    let targetX = cx;
+    let camX = cx + (ease - 0.5) * 0.65;
+    if (isIndoor && hasWalkIn && hasLeftEntrance) {
+      const wu = Math.max(0, Math.min(1, Number(bounds?.walkInProgress ?? p)));
+      const wSmooth = 1 - wu * wu * (3 - 2 * wu);
+      const focusX = Number(bounds?.walkInFocusX ?? Math.min(cx, -3.6));
+      targetX = cx + (focusX - cx) * 0.75 * wSmooth;
+      camX = targetX + 0.55 * wSmooth + (ease - 0.5) * (0.65 - 0.3 * wSmooth);
+      zDist = Math.min(maxIndoorZ, Math.max(zDist, basePos[2] + 1.2 * wSmooth));
+    }
     const raw = {
-      position: [cx + (ease - 0.5) * 0.65, Math.max(cy + 1.15, 2.35), cz + zDist],
-      target: [cx, aimY, cz],
+      position: [camX, Math.max(cy + 1.15, 2.35), cz + zDist],
+      target: [targetX, aimY, cz],
     };
-    return clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType });
+    return applyImpactKick(
+      clampCameraToSubjectBounds(raw, bounds, {
+        fovDeg,
+        aspect,
+        cameraType,
+        indoor: isIndoor,
+        maxZDist: isIndoor ? maxIndoorZ : undefined,
+        preserveTargetX: isIndoor && hasWalkIn && hasLeftEntrance,
+      }),
+      kick
+    );
+  }
+
+  if (cameraType === "jolt") {
+    const baseStatic = typeof baseEvaluator === "function"
+      ? baseEvaluator("static", railCfg, p, t, opts.railOpts || {})
+      : { position: railCfg?.basePos || [cx, cy + 1.4, cz + minDist], target: [cx, aimY, cz] };
+    const raw = {
+      position: [
+        baseStatic.position[0],
+        baseStatic.position[1],
+        baseStatic.position[2] - ease * 0.4,
+      ],
+      target: baseStatic.target,
+    };
+    return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
   }
 
   const raw = typeof baseEvaluator === "function"
     ? baseEvaluator(cameraType, railCfg, p, t, opts.railOpts || {})
     : { position: railCfg?.basePos || [cx, cy + 1.4, cz + minDist], target: [cx, aimY, cz] };
 
-  return clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType });
+  return applyImpactKick(clampCameraToSubjectBounds(raw, bounds, { fovDeg, aspect, cameraType }), kick);
 }

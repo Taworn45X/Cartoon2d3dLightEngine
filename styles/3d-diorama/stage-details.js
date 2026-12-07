@@ -167,6 +167,164 @@ export function decorateStage3D(THREE, stageGroup, name) {
       leg.position.set(sx, 0.31, -0.82);
       stageGroup.add(seat, leg);
     }
+
+    // Flank cafe bistro tables + chairs + coffee cups (|x| in [2.2, 3.1], z in [-0.3, 1.5], keeping |x| <= 1.75 clear)
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 });
+    const tableWood = new THREE.MeshStandardMaterial({ color: 0x7c4d2b, roughness: 0.58 });
+    const chairCushion = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.8 });
+    const cupCeramic = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
+    const coffeeTop = new THREE.MeshStandardMaterial({ color: 0x3b1f0e, roughness: 0.2 });
+
+    const addCafeBistroSet = (tx, tz) => {
+      const tg = new THREE.Group();
+      tg.position.set(tx, 0, tz);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.04, 14), ironMat);
+      base.position.y = 0.02;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.7, 10), ironMat);
+      post.position.y = 0.37;
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.045, 18), tableWood);
+      top.position.y = 0.74;
+      tg.add(base, post, top);
+
+      // Two chairs flanking the table along Z
+      for (const [cx, cz, ry] of [[-0.12, -0.5, 0.22], [0.12, 0.5, Math.PI - 0.22]]) {
+        const ch = new THREE.Group();
+        ch.position.set(cx, 0, cz);
+        ch.rotation.y = ry;
+        const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.17, 0.05, 12), chairCushion);
+        seat.position.y = 0.44;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.045), tableWood);
+        back.position.set(0, 0.65, -0.15);
+        ch.add(seat, back);
+        for (const [lx, lz] of [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12]]) {
+          const cLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.015, 0.44, 6), ironMat);
+          cLeg.position.set(lx, 0.22, lz);
+          ch.add(cLeg);
+        }
+        tg.add(ch);
+      }
+
+      // Two ceramic coffee cups + saucers
+      for (const [kx, kz] of [[-0.13, -0.09], [0.13, 0.1]]) {
+        const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.05, 0.014, 12), cupCeramic);
+        saucer.position.set(kx, 0.77, kz);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.075, 12), cupCeramic);
+        cup.position.set(kx, 0.81, kz);
+        const brew = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.01, 10), coffeeTop);
+        brew.position.set(kx, 0.845, kz);
+        tg.add(saucer, cup, brew);
+      }
+      stageGroup.add(tg);
+    };
+    addCafeBistroSet(-2.65, 0.55);
+    addCafeBistroSet(2.65, 0.35);
+
+    // Glowing window with curtains on left side wall (x = -3.86)
+    const leftWinGroup = new THREE.Group();
+    addWindowWithCurtains(THREE, leftWinGroup, 0, 0, 0, 1.55, 1.32, 0xfef3c7);
+    leftWinGroup.rotation.y = Math.PI / 2;
+    leftWinGroup.position.set(-3.84, 2.05, -0.35);
+    stageGroup.add(leftWinGroup);
+
+    // Framed cafe posters on right side wall (x = 3.85)
+    const posterDefs = [
+      { key: "cafe-poster-roast", z: -1.05, bg: "#1c1917", accent: "#f59e0b", title: "FRESH ROAST", sub: "ARABICA 100%" },
+      { key: "cafe-poster-tea", z: 0.45, bg: "#14532d", accent: "#fde68a", title: "THAI TEA", sub: "CRAFTED DAILY" },
+    ];
+    for (const p of posterDefs) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.12, 0.05), stoolMat);
+      frame.rotation.y = -Math.PI / 2;
+      frame.position.set(3.86, 2.08, p.z);
+      stageGroup.add(frame);
+      const tex = makeSignTexture(THREE, p.key, 256, 320, (ctx, w, h) => {
+        ctx.fillStyle = p.bg;
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = p.accent;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(14, 14, w - 28, h - 28);
+        ctx.fillStyle = p.accent;
+        ctx.beginPath();
+        ctx.arc(w / 2, h * 0.42, 46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 28px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(p.title, w / 2, h * 0.72);
+        ctx.fillStyle = p.accent;
+        ctx.font = "bold 20px sans-serif";
+        ctx.fillText(p.sub, w / 2, h * 0.84);
+      });
+      if (tex) {
+        const plane = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.74, 0.98),
+          new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65 })
+        );
+        plane.rotation.y = -Math.PI / 2;
+        plane.position.set(3.825, 2.08, p.z);
+        stageGroup.add(plane);
+      }
+    }
+
+    // Warm wall sconces on left & right side walls
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.35, metalness: 0.72 });
+    const sconceGlow = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 1.45 });
+    const addWallSconce = (wx, wz, inwardSign) => {
+      const sg = new THREE.Group();
+      sg.position.set(wx, 2.22, wz);
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12), brassMat);
+      plate.rotation.z = Math.PI / 2;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, 0.025), brassMat);
+      arm.position.set(inwardSign * 0.07, -0.02, 0);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.16, 12), sconceGlow);
+      shade.position.set(inwardSign * 0.14, 0.05, 0);
+      sg.add(plate, arm, shade);
+      stageGroup.add(sg);
+    };
+    for (const wz of [-1.7, 1.0]) addWallSconce(-3.88, wz, 1);
+    for (const wz of [-2.0, 1.35]) addWallSconce(3.88, wz, -1);
+
+    // A-frame chalkboard stand near right flank (outside |x| <= 1.75 actor lane)
+    const aFrame = new THREE.Group();
+    aFrame.position.set(2.14, 0, -0.82);
+    aFrame.rotation.y = -0.38;
+    const chalkBoardMat = new THREE.MeshStandardMaterial({ color: 0x143d28, roughness: 0.85 });
+    const frontBoard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.94, 0.04), slatMat);
+    frontBoard.position.set(0, 0.47, 0.14);
+    frontBoard.rotation.x = -0.18;
+    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.94, 0.04), slatMat);
+    backBoard.position.set(0, 0.47, -0.14);
+    backBoard.rotation.x = 0.18;
+    const slate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.02), chalkBoardMat);
+    slate.position.set(0, 0.51, 0.165);
+    slate.rotation.x = -0.18;
+    aFrame.add(frontBoard, backBoard, slate);
+    const aTex = makeSignTexture(THREE, "cafe-aframe-board", 256, 384, (ctx, w, h) => {
+      ctx.fillStyle = "#143d28";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#fde68a";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "bold 30px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("TODAY'S", w / 2, 68);
+      ctx.fillText("SPECIAL", w / 2, 106);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "24px sans-serif";
+      ctx.fillText("Iced Milk  50฿", w / 2, 190);
+      ctx.fillText("Espresso   65฿", w / 2, 245);
+      ctx.fillText("Croissant  70฿", w / 2, 300);
+    });
+    if (aTex) {
+      const aPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.44, 0.68),
+        new THREE.MeshStandardMaterial({ map: aTex, roughness: 0.8 })
+      );
+      aPlane.position.set(0, 0.51, 0.18);
+      aPlane.rotation.x = -0.18;
+      aFrame.add(aPlane);
+    }
+    stageGroup.add(aFrame);
   } else if (name === "living_room" || name === "room") {
     addWindowWithCurtains(THREE, stageGroup, -1.55, 2.15, -3.26, 1.45, 1.25, 0xfef3c7);
     addBookshelf(THREE, stageGroup, 1.85, 0, -3.05);

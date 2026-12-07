@@ -15,6 +15,10 @@ const AMBIENCE = new Map([
     signal: `0.20*${fanNoise}+(0.056*sin(2*PI*50*t)+0.031*sin(2*PI*150*t)+0.013*sin(2*PI*200*t))*(0.86+0.14*sin(2*PI*0.68*t))`,
     filter: "highpass=f=45,lowpass=f=720",
   }],
+  ["thai_market", {
+    signal: `0.36*${fanNoise}*(0.62+0.20*sin(2*PI*0.61*t)+0.18*sin(2*PI*1.73*t))+0.018*sin(2*PI*100*t)`,
+    filter: "highpass=f=180,lowpass=f=2200",
+  }],
 ]);
 
 /** Gather uninterrupted spans of the same room tone from the video shot windows. */

@@ -539,43 +539,354 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   return { exposure, gradeTint, vignetteStrength, vignetteColor, atmosphereWash };
 }
 
-const skyTexCache = new Map();
+export const NOINK_LAYER = 1;
 
-function getSkyTexture(THREE, top, mid, horizon, stars = false) {
-  const key = `${top}|${mid}|${horizon}|${stars ? 1 : 0}`;
-  if (skyTexCache.has(key)) return skyTexCache.get(key);
-  if (typeof document === "undefined") return null;
+const DEG2RAD = Math.PI / 180;
+const DARK_SKY_MOODS = new Set(["dread", "horror", "hollow"]);
 
+const SKY_4STOP_PRESETS = Object.freeze({
+  day: Object.freeze({
+    stops: ["#d8ecf7", "#8ccbf8", "#4aa3f2", "#2a7fe6"],
+    elevDeg: [3, 12, 30],
+    theme: "day",
+    stars: 0,
+    showClouds: true,
+    showSunGlow: false,
+  }),
+  sunset: Object.freeze({
+    stops: ["#ffd08a", "#ffad7e", "#e9849a", "#8c78c4"],
+    elevDeg: [4, 14, 32],
+    theme: "sunset",
+    stars: 0,
+    showClouds: true,
+    showSunGlow: true,
+  }),
+  overcast: Object.freeze({
+    stops: ["#cbd5e1", "#aab9ce", "#8294ab", "#526278"],
+    elevDeg: [4, 14, 32],
+    theme: "overcast",
+    stars: 0,
+    showClouds: true,
+    showSunGlow: false,
+  }),
+  moonlight: Object.freeze({
+    stops: ["#2e4d80", "#223c6b", "#142952", "#071024"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 1.0,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  "neon-rim": Object.freeze({
+    stops: ["#4b164c", "#381448", "#1e1142", "#09071a"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0.9,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  flicker: Object.freeze({
+    stops: ["#26222c", "#1e1d28", "#141824", "#060811"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0.7,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  candle: Object.freeze({
+    stops: ["#5c2e1c", "#472518", "#2d1a14", "#140d0c"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0.25,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  "dim-backlit": Object.freeze({
+    stops: ["#1e293b", "#192231", "#131b26", "#090d14"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0.7,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  dread: Object.freeze({
+    stops: ["#2a1e2e", "#201d2f", "#141b30", "#060913"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 1.0,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  horror: Object.freeze({
+    stops: ["#2a1219", "#1f141d", "#111622", "#040509"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 1.0,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  hollow: Object.freeze({
+    stops: ["#384b66", "#2c3c56", "#1d2a42", "#0a101d"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 1.0,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  tense: Object.freeze({
+    stops: ["#4a334d", "#382943", "#221e38", "#0e0c1a"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0.4,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+  urgent: Object.freeze({
+    stops: ["#991b1b", "#6e1a22", "#3d1c2a", "#1a0d16"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0,
+    showClouds: false,
+    showSunGlow: false,
+  }),
+});
+
+/**
+ * Resolve 4-stop elevation sky palette and cloud/sun-glow flags from `{ moodName, lightingName }`.
+ */
+export function resolveSkyStops(moodName = "calm", lightingName = null) {
+  let canonicalLighting = lightingName || null;
+  if (canonicalLighting === "studio_soft") canonicalLighting = "studio-key";
+  else if (canonicalLighting === "noir_rim") canonicalLighting = "neon-rim";
+  else if (canonicalLighting === "warm_desk") canonicalLighting = "candle";
+  else if (canonicalLighting === "cold_corridor") canonicalLighting = "moonlight";
+
+  let key = "day";
+  if (canonicalLighting && canonicalLighting !== "studio-key") {
+    key = SKY_4STOP_PRESETS[canonicalLighting] ? canonicalLighting : "day";
+  } else if (DARK_SKY_MOODS.has(moodName)) {
+    key = moodName;
+  } else if (!canonicalLighting && SKY_4STOP_PRESETS[moodName]) {
+    key = moodName;
+  } else if (!canonicalLighting && moodName === "warm") {
+    key = "sunset";
+  } else if (canonicalLighting === "studio-key" && moodName === "tense") {
+    key = "tense";
+  }
+
+  const preset = SKY_4STOP_PRESETS[key] || SKY_4STOP_PRESETS.day;
+  return {
+    key,
+    stops: preset.stops,
+    elevDeg: preset.elevDeg,
+    horizonHex: preset.stops[0],
+    theme: preset.theme,
+    stars: preset.stars,
+    showClouds: preset.showClouds,
+    showSunGlow: preset.showSunGlow,
+  };
+}
+
+const SKY_DOME_VERT = /* glsl */ `
+varying vec3 vP;
+void main() {
+  vP = position;
+  vec4 clipPos = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+  if ( clipPos.w > 0.0 && clipPos.z > clipPos.w * 0.9995 ) {
+    clipPos.z = clipPos.w * 0.9995;
+  }
+  gl_Position = clipPos;
+}
+`;
+
+const SKY_DOME_FRAG = /* glsl */ `
+precision highp float;
+varying vec3 vP;
+uniform vec3 uStop0;
+uniform vec3 uStop1;
+uniform vec3 uStop2;
+uniform vec3 uStop3;
+uniform vec3 uElev;
+uniform float uStars;
+
+float skyHash( vec2 p ) {
+  return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453123 );
+}
+
+void main() {
+  vec3 dir = normalize( vP );
+  float elev = asin( clamp( dir.y, -1.0, 1.0 ) );
+  vec3 col = uStop0;
+  col = mix( col, uStop1, smoothstep( 0.0, uElev.x, elev ) );
+  col = mix( col, uStop2, smoothstep( uElev.x, uElev.y, elev ) );
+  col = mix( col, uStop3, smoothstep( uElev.y, uElev.z, elev ) );
+
+  if ( uStars > 0.01 && elev > 0.12 ) {
+    float az = atan( dir.x, dir.z );
+    vec2 grid = vec2( az * 42.0, elev * 64.0 );
+    vec2 cell = floor( grid );
+    vec2 f = fract( grid ) - 0.5;
+    float rnd = skyHash( cell );
+    if ( rnd > 0.968 ) {
+      float star = smoothstep( 0.24, 0.04, length( f ) ) * smoothstep( 0.12, 0.35, elev );
+      col += vec3( 0.85, 0.9, 1.0 ) * star * 0.72 * uStars;
+    }
+  }
+
+  gl_FragColor = vec4( col, 1.0 );
+  #include <colorspace_fragment>
+}
+`;
+
+const cloudTexCache = new Map();
+const CLOUD_PALETTES = Object.freeze({
+  day: { mid: "#edf5fc", shade: "#b3d2ef", hi: "#ffffff" },
+  sunset: { mid: "#f7b2a6", shade: "#9575b4", hi: "#ffe4bc" },
+  overcast: { mid: "#d2dce7", shade: "#9eb1c5", hi: "#eef3f8" },
+});
+const CLOUD_LOBES = Object.freeze([
+  [
+    [52, 86, 32, 22],
+    [94, 72, 42, 30],
+    [142, 66, 46, 34],
+    [186, 80, 38, 24],
+    [214, 90, 24, 16],
+  ],
+  [
+    [40, 88, 28, 18],
+    [82, 78, 38, 24],
+    [128, 72, 44, 26],
+    [176, 78, 38, 22],
+    [216, 88, 28, 16],
+  ],
+  [
+    [58, 88, 32, 20],
+    [98, 70, 40, 32],
+    [140, 58, 44, 38],
+    [182, 74, 36, 26],
+    [212, 88, 24, 16],
+  ],
+]);
+
+function getCloudTextures(THREE, theme = "day") {
+  const key = CLOUD_PALETTES[theme] ? theme : "day";
+  if (cloudTexCache.has(key)) return cloudTexCache.get(key);
+  if (typeof document === "undefined" || !THREE?.CanvasTexture) return null;
+
+  const pal = CLOUD_PALETTES[key];
+  const textures = CLOUD_LOBES.map((lobes) => {
+    const cv = document.createElement("canvas");
+    cv.width = 256;
+    cv.height = 128;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return null;
+
+    const drawLobes = (ox, oy, sx, sy, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (const [cx, cy, rx, ry] of lobes) {
+        ctx.moveTo(cx + ox + rx * sx, cy + oy);
+        ctx.ellipse(cx + ox, cy + oy, rx * sx, ry * sy, 0, 0, Math.PI * 2);
+      }
+      ctx.ellipse(128 + ox, 94 + oy, 92 * sx, 16 * sy, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    // 1. Midtone cumulus silhouette
+    drawLobes(0, 0, 1.0, 1.0, pal.mid);
+
+    // 2. Crisp 3-tone shading clipped inside the cloud silhouette
+    ctx.save();
+    ctx.globalCompositeOperation = "source-atop";
+    // Cool shadow band along the underside
+    ctx.fillStyle = pal.shade;
+    ctx.beginPath();
+    ctx.ellipse(128, 108, 124, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Sunlit top-left crest highlight
+    drawLobes(-6, -9, 0.88, 0.82, pal.hi);
+    // Re-punch midtone core to separate crisp highlight band from underside shadow
+    drawLobes(2, 4, 0.9, 0.78, pal.mid);
+    ctx.fillStyle = pal.shade;
+    ctx.beginPath();
+    ctx.ellipse(132, 110, 122, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft bottom feather so cloud bases sit cleanly above horizon haze
+    ctx.globalCompositeOperation = "destination-out";
+    const fade = ctx.createLinearGradient(0, 96, 0, 124);
+    fade.addColorStop(0.0, "rgba(0,0,0,0)");
+    fade.addColorStop(1.0, "rgba(0,0,0,0.85)");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 96, 256, 32);
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  });
+
+  cloudTexCache.set(key, textures);
+  return textures;
+}
+
+const sunGlowTexCache = new WeakMap();
+
+function getSunGlowTexture(THREE) {
+  if (typeof document === "undefined" || !THREE?.CanvasTexture) return null;
+  if (sunGlowTexCache.has(THREE)) return sunGlowTexCache.get(THREE);
+
+  const size = 256;
+  const cv = document.createElement("canvas");
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return null;
+
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, "rgba(255, 252, 232, 0.98)");
+  grad.addColorStop(0.14, "rgba(255, 218, 138, 0.86)");
+  grad.addColorStop(0.38, "rgba(255, 146, 78, 0.42)");
+  grad.addColorStop(0.7, "rgba(236, 108, 118, 0.14)");
+  grad.addColorStop(1.0, "rgba(236, 108, 118, 0.0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  sunGlowTexCache.set(THREE, tex);
+  return tex;
+}
+
+const particleTexCache = new WeakMap();
+
+function getSoftParticleTexture(THREE) {
+  if (typeof document === "undefined" || !THREE?.CanvasTexture) return null;
+  if (particleTexCache.has(THREE)) return particleTexCache.get(THREE);
+
+  const size = 64;
   const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 256;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  grad.addColorStop(0.0, top);
-  grad.addColorStop(0.42, mid);
-  grad.addColorStop(0.68, horizon);
-  grad.addColorStop(1.0, mid);
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, "rgba(255, 255, 255, 1.0)");
+  grad.addColorStop(0.35, "rgba(255, 255, 255, 0.85)");
+  grad.addColorStop(0.7, "rgba(255, 255, 255, 0.3)");
+  grad.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  if (stars) {
-    ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
-    for (let i = 0; i < 24; i++) {
-      const sx = ((i * 29 + 11) % 60) + 2;
-      const sy = ((i * 19 + 7) % 105) + 4;
-      const r = i % 3 === 0 ? 1.4 : 0.85;
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
+  ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
-  skyTexCache.set(key, tex);
+  particleTexCache.set(THREE, tex);
   return tex;
 }
 
@@ -752,7 +1063,9 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     stageGroup.add(floor, backWall, dado, boardFrame, board, clockFace, teacherDesk, leftWall, rightWall);
   } else if (name === "cafe_shop") {
     const floorMatCafe = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.58 });
+    floorMatCafe.userData.surfaceKind = "wood";
     const wallMatCafe = new THREE.MeshStandardMaterial({ color: 0xe3cfb8, roughness: 0.86 });
+    const ceilingMatCafe = new THREE.MeshStandardMaterial({ color: 0xd9c3a8, roughness: 0.88 });
     const accentStripe = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.68 });
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c391e, roughness: 0.62 });
     const darkTopMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.2 });
@@ -760,13 +1073,33 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     const cupMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
     const warmLampMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.4 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, roughness: 0.1 });
+    const rugBorderMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.9 });
+    const rugInnerMat = new THREE.MeshStandardMaterial({ color: 0xd6b48a, roughness: 0.92 });
+    const rugAccentMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.88 });
+    rugBorderMat.userData.surfaceKind = "fabric";
+    rugInnerMat.userData.surfaceKind = "fabric";
 
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMatCafe);
-    floor.position.set(0, -0.2, 0);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 18), floorMatCafe);
+    floor.name = "cafe-floor";
+    floor.position.set(0, -0.2, 3);
+    // Warm patterned area rug spanning z in [-0.5, 1.8]
+    const rugBorder = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.016, 2.3), rugBorderMat);
+    rugBorder.position.set(0, 0.008, 0.65);
+    const rugInner = new THREE.Mesh(new THREE.BoxGeometry(3.04, 0.022, 1.96), rugInnerMat);
+    rugInner.position.set(0, 0.011, 0.65);
+    const rugStripeF = new THREE.Mesh(new THREE.BoxGeometry(2.76, 0.024, 0.14), rugAccentMat);
+    rugStripeF.position.set(0, 0.012, 1.42);
+    const rugStripeB = rugStripeF.clone();
+    rugStripeB.position.z = -0.12;
+    const rugMedallion = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.024, 24), rugBorderMat);
+    rugMedallion.position.set(0, 0.012, 0.65);
+
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMatCafe);
     backWall.position.set(0, 3.8, -3.5);
     const wainscot = new THREE.Mesh(new THREE.BoxGeometry(12, 1.2, 0.1), woodMat);
     wainscot.position.set(0, 0.6, -3.28);
+    const backBaseboard = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.18, 0.12), darkTopMat);
+    backBaseboard.position.set(0, 0.09, -3.25);
     // Framed green cafe menu board clearly visible in 9:16 upper-mid frame
     const menuFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 0.1), woodMat);
     menuFrame.position.set(0, 2.35, -3.26);
@@ -786,21 +1119,54 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     cup1.position.set(-0.18, 1.06, -1.42);
     const cup2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 0.13, 12), cupMat);
     cup2.position.set(0.12, 1.06, -1.45);
-    // Hanging warm pendant lamps visible at top of 9:16 frame
+    // Hanging warm pendant lamps anchored up into the enclosed ceiling slab
     for (const lx of [-1.05, 0, 1.05]) {
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 8), darkTopMat);
-      cord.position.set(lx, 3.35, -1.5);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.75, 8), darkTopMat);
+      cord.position.set(lx, 3.625, -1.5);
       const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.24, 14), darkTopMat);
       shade.position.set(lx, 2.75, -1.5);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), warmLampMat);
       bulb.position.set(lx, 2.63, -1.5);
       stageGroup.add(cord, shade, bulb);
     }
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCafe);
-    leftWall.position.set(-4.8, 3.8, 0);
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), wallMatCafe);
-    rightWall.position.set(4.8, 3.8, 0);
-    stageGroup.add(floor, backWall, wainscot, menuFrame, menuBand, counterBody, counterTop, espresso, pastryCase, cup1, cup2, leftWall, rightWall);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 18), wallMatCafe);
+    leftWall.position.set(-4.1, 3.8, 3);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 18), wallMatCafe);
+    rightWall.position.set(4.1, 3.8, 3);
+    const leftBaseboard = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 17.6), darkTopMat);
+    leftBaseboard.position.set(-3.88, 0.09, 3);
+    const rightBaseboard = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 17.6), darkTopMat);
+    rightBaseboard.position.set(3.88, 0.09, 3);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.24, 18), ceilingMatCafe);
+    ceiling.name = "cafe-ceiling";
+    ceiling.position.set(0, 4.6, 3);
+    const crownTrim = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.12, 0.14), woodMat);
+    crownTrim.position.set(0, 4.44, -3.26);
+    stageGroup.add(
+      floor,
+      rugBorder,
+      rugInner,
+      rugStripeF,
+      rugStripeB,
+      rugMedallion,
+      backWall,
+      wainscot,
+      backBaseboard,
+      menuFrame,
+      menuBand,
+      counterBody,
+      counterTop,
+      espresso,
+      pastryCase,
+      cup1,
+      cup2,
+      leftWall,
+      rightWall,
+      leftBaseboard,
+      rightBaseboard,
+      ceiling,
+      crownTrim
+    );
   } else if (name === "hospital_room") {
     const floorMatHosp = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
     const wallMatHosp = new THREE.MeshStandardMaterial({ color: 0xd7f3ef, roughness: 0.78 });
@@ -967,15 +1333,120 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   const rigGroup = new THREE.Group();
   rigGroup.name = "atmosphere-rig";
 
-  const skyGeo = new THREE.SphereGeometry(42, 24, 16);
-  const skyMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-  });
+  const initSky = resolveSkyStops(moodName, lightingName);
+  const skyGeo = new THREE.SphereGeometry(220, 32, 20);
+  const skyUniforms = typeof THREE.ShaderMaterial === "function"
+    ? {
+        uStop0: { value: new THREE.Color(initSky.stops[0]) },
+        uStop1: { value: new THREE.Color(initSky.stops[1]) },
+        uStop2: { value: new THREE.Color(initSky.stops[2]) },
+        uStop3: { value: new THREE.Color(initSky.stops[3]) },
+        uElev: {
+          value: new THREE.Vector3(
+            initSky.elevDeg[0] * DEG2RAD,
+            initSky.elevDeg[1] * DEG2RAD,
+            initSky.elevDeg[2] * DEG2RAD
+          ),
+        },
+        uStars: { value: initSky.stars },
+      }
+    : null;
+  const skyMat = skyUniforms
+    ? new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        vertexShader: SKY_DOME_VERT,
+        fragmentShader: SKY_DOME_FRAG,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      })
+    : new THREE.MeshBasicMaterial({
+        color: initSky.horizonHex,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.name = "sky-dome";
+  skyDome.userData.noInk = true;
+  skyDome.layers?.enable?.(NOINK_LAYER);
+  skyDome.renderOrder = -10;
+  skyDome.frustumCulled = false;
+
+  // Additive sunset sun-glow halo sprite + wide horizon ring of 3-tone cloud sprites (r ~145–185m)
+  let sunGlow = null;
+  let cloudGroup = null;
+  const cloudSprites = [];
+  if (typeof THREE.Sprite === "function" && typeof THREE.SpriteMaterial === "function") {
+    const sunTex = getSunGlowTexture(THREE);
+    if (sunTex) {
+      const sunMat = new THREE.SpriteMaterial({
+        map: sunTex,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      });
+      sunGlow = new THREE.Sprite(sunMat);
+      sunGlow.name = "atmosphere-sun-glow";
+      sunGlow.userData.noInk = true;
+      sunGlow.layers?.enable?.(NOINK_LAYER);
+      sunGlow.renderOrder = -9.5;
+      sunGlow.position.set(-28, 30, -184);
+      sunGlow.scale.set(74, 74, 1);
+      sunGlow.visible = false;
+      skyDome.add(sunGlow);
+    }
+
+    const initCloudTextures = getCloudTextures(THREE, initSky.theme === "sunset" || initSky.theme === "overcast" ? initSky.theme : "day");
+    if (initCloudTextures) {
+      cloudGroup = new THREE.Group();
+      cloudGroup.name = "atmosphere-clouds";
+      cloudGroup.userData.noInk = true;
+      cloudGroup.layers?.enable?.(NOINK_LAYER);
+      // Hero forward-sky angles (-Z) plus evenly spaced 360° horizon ring (145..185m)
+      const cloudAnglesDeg = [
+        -35, -14, 8, 28, 50, 72, 95, 118, 142, 165, 188, 212, 236, 260, 282, 304,
+      ];
+      cloudAnglesDeg.forEach((deg, idx) => {
+        const variant = idx % initCloudTextures.length;
+        const cMat = new THREE.SpriteMaterial({
+          map: initCloudTextures[variant],
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          fog: false,
+          toneMapped: false,
+        });
+        const sprite = new THREE.Sprite(cMat);
+        sprite.name = `atmosphere-cloud-${idx}`;
+        sprite.userData.noInk = true;
+        sprite.layers?.enable?.(NOINK_LAYER);
+        sprite.renderOrder = -9;
+
+        const baseAngle = deg * DEG2RAD;
+        const radius = 148 + ((idx * 17) % 36);
+        const baseY = 23 + ((idx * 11) % 24);
+        const w = 28 + ((idx * 7) % 16);
+        const h = w * (0.38 + ((idx * 3) % 4) * 0.025);
+        sprite.position.set(Math.sin(baseAngle) * radius, baseY, -Math.cos(baseAngle) * radius);
+        sprite.scale.set(w, h, 1);
+        cloudGroup.add(sprite);
+        cloudSprites.push({
+          sprite,
+          variant,
+          baseAngle,
+          radius,
+          baseY,
+          driftSpeed: 0.004 + (idx % 3) * 0.0015,
+        });
+      });
+      skyDome.add(cloudGroup);
+    }
+  }
   rigGroup.add(skyDome);
 
   const ambient = new THREE.AmbientLight(mood.ambient, mood.ambientIntensity);
@@ -1003,6 +1474,7 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   // Deterministic multi-layer particle pools for simultaneous decoupled effects (up to 3 layers)
   const particleCount = 60;
   const particlePools = [];
+  const particleMap = getSoftParticleTexture(THREE);
   for (let pIdx = 0; pIdx < 3; pIdx++) {
     const particleGeo = new THREE.BufferGeometry();
     const positions = new Float32Array(particleCount * 3);
@@ -1013,6 +1485,8 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
       transparent: true,
       opacity: 0.75,
       depthWrite: false,
+      alphaTest: 0.01,
+      ...(particleMap ? { map: particleMap } : {}),
     });
     const points = new THREE.Points(particleGeo, particleMat);
     points.visible = false;
@@ -1046,7 +1520,13 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
     rigGroup,
     skyDome,
     skyMat,
+    skyUniforms,
+    cloudGroup,
+    cloudSprites,
+    sunGlow,
     lastSkyKey: null,
+    lastCloudTheme: initSky.theme,
+    resolvedSky: initSky,
     particles: particlePools[0].points,
     particlePositions: particlePools[0].positions,
     particlePools,
@@ -1127,15 +1607,16 @@ function updateParticlePool(pool, effectName, t, seed) {
     }
   } else if (effectName === "smoke-exhaust") {
     points.material.color.setHex(0xcbd5e1);
-    points.material.size = 0.22;
-    points.material.opacity = 0.52;
+    points.material.size = 0.13;
+    points.material.opacity = 0.44;
     for (let i = 0; i < count; i++) {
       const h1 = ((i * 41 + seed * 13) % 100) / 100;
       const h2 = ((i * 53 + seed * 29) % 100) / 100;
       const h3 = ((i * 29 + seed * 17) % 100) / 100;
-      positions[i * 3] = (h1 - 0.5) * 4.6 + Math.sin(t * 1.4 + i) * 0.3;
-      positions[i * 3 + 1] = 0.15 + ((h2 * 2.6 + t * 0.85) % 2.6);
-      positions[i * 3 + 2] = (h3 - 0.5) * 3.6;
+      const age = (h2 + t * 0.55) % 1.0;
+      positions[i * 3] = (h1 - 0.5) * 2.8 + Math.sin(t * 1.4 + i) * 0.14;
+      positions[i * 3 + 1] = 0.12 + age * 1.15;
+      positions[i * 3 + 2] = -0.25 + (h3 - 0.5) * 2.4 + Math.cos(t * 1.1 + i) * 0.1;
     }
   } else if (effectName === "confetti") {
     const confPalette = [0xfacc15, 0xec4899, 0x38bdf8, 0x22c55e];
@@ -1188,41 +1669,74 @@ export function updateAtmosphere(rig, opts = {}) {
   const { ambient, hemi, keyLight, rimLight, accentLight } = rig.lights;
   const t = Number(opts.t ?? 0);
   const seed = Number(opts.seed ?? 1);
-  const mood = resolveMoodPreset(opts.moodName || rig.defaultMood);
-  const preset = resolveLightingPreset(opts.lightingName || rig.defaultLighting);
+  const effMood = opts.moodName || rig.defaultMood;
+  const effLighting = opts.lightingName !== undefined ? opts.lightingName : rig.defaultLighting;
+  const mood = resolveMoodPreset(effMood);
+  const preset = resolveLightingPreset(effLighting);
   const effects = Array.isArray(opts.effects) ? opts.effects : [];
 
-  const skyTop = preset?.skyOverride?.skyTop || mood.skyTop;
-  const skyMid = preset?.skyOverride?.skyMid || mood.skyMid;
-  const skyHorizon = preset?.skyOverride?.skyHorizon || mood.skyHorizon;
-  const fogColor = preset?.skyOverride?.fog ?? mood.fog;
-  const isNight =
-    opts.lightingName === "moonlight" ||
-    opts.lightingName === "neon-rim" ||
-    opts.lightingName === "flicker" ||
-    opts.lightingName === "dim-backlit" ||
-    opts.moodName === "dread" ||
-    opts.moodName === "hollow" ||
-    opts.moodName === "horror";
+  const skyInfo = resolveSkyStops(effMood, effLighting);
+  rig.resolvedSky = skyInfo;
 
-  const skyKey = `${skyTop}|${skyMid}|${skyHorizon}|${isNight ? 1 : 0}`;
-  if (rig.lastSkyKey !== skyKey) {
-    const tex = getSkyTexture(THREE, skyTop, skyMid, skyHorizon, isNight);
-    if (tex) {
-      skyMat.map = tex;
-      skyMat.needsUpdate = true;
+  if (rig.lastSkyKey !== skyInfo.key) {
+    if (rig.skyUniforms) {
+      rig.skyUniforms.uStop0.value.set(skyInfo.stops[0]);
+      rig.skyUniforms.uStop1.value.set(skyInfo.stops[1]);
+      rig.skyUniforms.uStop2.value.set(skyInfo.stops[2]);
+      rig.skyUniforms.uStop3.value.set(skyInfo.stops[3]);
+      rig.skyUniforms.uElev.value.set(
+        skyInfo.elevDeg[0] * DEG2RAD,
+        skyInfo.elevDeg[1] * DEG2RAD,
+        skyInfo.elevDeg[2] * DEG2RAD
+      );
+      rig.skyUniforms.uStars.value = skyInfo.stars;
+    } else if (skyMat?.color?.set) {
+      skyMat.color.set(skyInfo.horizonHex);
     }
-    rig.lastSkyKey = skyKey;
+    rig.lastSkyKey = skyInfo.key;
   }
 
+  const isOutdoor = opts.outdoor !== false;
+  if (rig.sunGlow) {
+    rig.sunGlow.visible = isOutdoor && skyInfo.showSunGlow;
+    if (rig.sunGlow.visible) {
+      const s = 74 + Math.sin(t * 0.8) * 1.5;
+      rig.sunGlow.scale.set(s, s, 1);
+    }
+  }
+  if (rig.cloudGroup) {
+    const showClouds = isOutdoor && skyInfo.showClouds;
+    rig.cloudGroup.visible = showClouds;
+    if (showClouds) {
+      const cloudTheme = skyInfo.theme === "sunset" || skyInfo.theme === "overcast" ? skyInfo.theme : "day";
+      if (rig.lastCloudTheme !== cloudTheme) {
+        const textures = getCloudTextures(THREE, cloudTheme);
+        if (textures) {
+          for (const c of rig.cloudSprites) {
+            c.sprite.material.map = textures[c.variant];
+            c.sprite.material.needsUpdate = true;
+          }
+        }
+        rig.lastCloudTheme = cloudTheme;
+      }
+      for (const c of rig.cloudSprites) {
+        const ang = c.baseAngle + t * c.driftSpeed;
+        c.sprite.position.set(Math.sin(ang) * c.radius, c.baseY, -Math.cos(ang) * c.radius);
+      }
+    }
+  }
+
+  const fogColor = preset?.skyOverride?.fog ?? mood.fog;
   scene.background = new THREE.Color(fogColor);
   const fogScale = effects.includes("fog-heavy") ? 1.85 : 1.0;
   const baseFogDensity = preset?.fogDensity ?? mood.fogDensity;
   if (!scene.fog) {
     scene.fog = new THREE.FogExp2(fogColor, baseFogDensity * fogScale);
-  } else {
+  } else if (scene.fog.isFogExp2) {
     scene.fog.color.setHex(fogColor);
     scene.fog.density = baseFogDensity * fogScale;
+  } else if (scene.fog.color?.setHex) {
+    scene.fog.color.setHex(fogColor);
   }
 
   hemi.color.setHex(preset?.hemiSky ?? mood.hemiSky);

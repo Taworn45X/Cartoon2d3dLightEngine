@@ -715,6 +715,67 @@ function decorateConvenienceStore(THREE, stageGroup, helpers) {
 
   addSnackRack(1.84, -2.05, -0.28);
   addSnackRack(3.25, -2.65, -0.18);
+
+  // Entrance "OPEN" transom sign, floor welcome mat, and exterior sidewalk bollard/trash bin
+  const openSignTex = makeSignTexture?.(THREE, "pub-cstore-door-open", 256, 112, (ctx, w, h) => {
+    ctx.fillStyle = "#090d1b";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#16a34a";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.strokeStyle = "#f97316";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+    ctx.fillStyle = "#4ade80";
+    ctx.font = "bold 54px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("OPEN", w / 2, h / 2 + 2);
+  });
+  addBox(THREE, stageGroup, 0.05, 0.28, 0.66, darkMetal, -5.88, 2.26, 0.6);
+  addSignPlane(THREE, stageGroup, openSignTex, 0.62, 0.24, -5.845, 2.26, 0.6, {
+    ry: Math.PI / 2,
+    emissive: true,
+    emissiveIntensity: 0.95,
+  });
+  addSignPlane(THREE, stageGroup, openSignTex, 0.62, 0.24, -5.915, 2.26, 0.6, {
+    ry: -Math.PI / 2,
+    emissive: true,
+    emissiveIntensity: 0.95,
+  });
+
+  // Floor welcome mat just inside the left glass entrance (x = -5.42, z = 0.6)
+  const matBase = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.94 });
+  const matTrim = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.88 });
+  addBox(THREE, stageGroup, 0.96, 0.018, 1.66, matBase, -5.42, 0.009, 0.6);
+  addBox(THREE, stageGroup, 0.86, 0.022, 1.54, matTrim, -5.42, 0.011, 0.6);
+  const welcomeTex = makeSignTexture?.(THREE, "pub-cstore-welcome-mat", 256, 128, (ctx, w, h) => {
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#f97316";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 40px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("WELCOME", w / 2, h / 2);
+  });
+  addSignPlane(THREE, stageGroup, welcomeTex, 1.44, 0.74, -5.42, 0.024, 0.6, {
+    rx: -Math.PI / 2,
+    rz: Math.PI / 2,
+    roughness: 0.95,
+  });
+
+  // Exterior sidewalk trash bin & safety bollards outside doorway flanks (keeping z in [-0.6, 1.8] clear)
+  const binGreen = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.62 });
+  addCyl(THREE, stageGroup, 0.24, 0.2, 0.74, 12, binGreen, -6.85, 0.37, -1.25);
+  addCyl(THREE, stageGroup, 0.26, 0.26, 0.06, 12, darkMetal, -6.85, 0.76, -1.25);
+  const bollardYellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+  for (const bz of [-0.95, 2.15]) {
+    addCyl(THREE, stageGroup, 0.08, 0.08, 0.78, 10, bollardYellow, -9.65, 0.39, bz);
+    addCyl(THREE, stageGroup, 0.084, 0.084, 0.12, 10, darkMetal, -9.65, 0.66, bz);
+  }
 }
 
 function decoratePoliceStation(THREE, stageGroup, helpers) {

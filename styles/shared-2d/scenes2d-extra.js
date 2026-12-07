@@ -2682,6 +2682,130 @@ function drawProvincialTownScene(ctx, theme) {
   drawSafeLaneFade(ctx, dark);
 }
 
+/* ============================================================================
+ * 13. THAI MARKET (ตลาดนัด)
+ * ============================================================================ */
+function drawThaiMarketScene(ctx, theme) {
+  const { dark, sketch, stroke, rim, t } = theme;
+  const { isSunset, isNight, isOvercast, isWarmLit, skyTop, skyBot } = resolveOutdoorSkyColors(theme);
+  const horizonY = 875;
+  const vpX = 540;
+
+  drawSkyBase(ctx, theme, {
+    skyTop,
+    skyBot,
+    horizonY,
+    stars: isNight,
+    moon: isNight,
+    sun: !isNight && !isOvercast,
+    celestialX: isSunset ? 540 : 835,
+    celestialY: isSunset ? 620 : 230,
+    clouds: !isNight,
+  });
+
+  // Distant low-rise town treeline behind the market lane
+  drawCitySkylineLayer(ctx, 220, 620, 640, 265, isNight, stroke, theme.seed + 89, t);
+
+  // Market ground & concrete pedestrian lane (x=340..740 standing lane clean!)
+  const groundG = ctx.createLinearGradient(0, horizonY, 0, CANVAS_H);
+  groundG.addColorStop(0, isNight ? "#1e293b" : "#64748b");
+  groundG.addColorStop(1, isNight ? "#0f172a" : "#475569");
+  ctx.fillStyle = groundG;
+  ctx.fillRect(0, horizonY, CANVAS_W, CANVAS_H - horizonY);
+
+  const laneCol = isNight ? "#334155" : "#cbd5e1";
+  drawWobblePoly(ctx, [[vpX - 55, horizonY], [vpX + 55, horizonY], [820, CANVAS_H], [260, CANVAS_H]], laneCol, stroke, 4, 0);
+
+  // Subtle concrete paver seams along pedestrian lane
+  ctx.strokeStyle = isNight ? "rgba(15, 23, 42, 0.45)" : "rgba(51, 65, 85, 0.25)";
+  ctx.lineWidth = 2.5;
+  for (let i = 1; i <= 7; i++) {
+    const f = Math.pow(i / 7, 1.35);
+    const py = horizonY + f * (CANVAS_H - horizonY);
+    const hw = 55 + f * 225;
+    ctx.beginPath();
+    ctx.moveTo(vpX - hw, py);
+    ctx.lineTo(vpX + hw, py);
+    ctx.stroke();
+  }
+
+  // Left & right colorful striped canvas tent rows (flanks x=0..325 and x=755..1080)
+  const tentRows = [
+    { side: -1, yTop: 650, yBot: 1185, xOuter: 0, xInner: 300, cA: "#dc2626", cB: "#f8fafc", tableCol: "#1d4ed8" },
+    { side: -1, yTop: 770, yBot: 1030, xOuter: 235, xInner: 410, cA: "#2563eb", cB: "#f8fafc", tableCol: "#b91c1c" },
+    { side: 1, yTop: 650, yBot: 1185, xOuter: CANVAS_W, xInner: 780, cA: "#f97316", cB: "#fef08a", tableCol: "#15803d" },
+    { side: 1, yTop: 770, yBot: 1030, xOuter: 845, xInner: 670, cA: "#ec4899", cB: "#f8fafc", tableCol: "#7c3aed" },
+  ];
+  for (const r of tentRows) {
+    const xL = Math.min(r.xOuter, r.xInner);
+    const xR = Math.max(r.xOuter, r.xInner);
+    const w = xR - xL;
+    const h = r.yBot - r.yTop;
+    // Steel tent poles
+    for (const px of [xL + 14, xR - 14]) {
+      fillStrokeRect(ctx, px - 5, r.yTop + 85, 10, h - 85, "#cbd5e1", stroke, 3);
+    }
+    // Table + skirt + colorful produce crates
+    const tblY = r.yBot - Math.round(h * 0.28);
+    fillStrokeRect(ctx, xL + 16, tblY, w - 32, r.yBot - tblY, r.tableCol, stroke, 3.5, 6);
+    fillStrokeRect(ctx, xL + 10, tblY - 12, w - 20, 16, "#a16207", stroke, 3, 4);
+    for (let c = 0; c < 3; c++) {
+      const cx = xL + 26 + c * Math.floor((w - 60) / 3);
+      const col = ["#16a34a", "#facc15", "#ef4444"][c % 3];
+      fillStrokeRect(ctx, cx, tblY - 40, 44, 28, col, stroke, 2.5, 4);
+    }
+    // Striped canvas tent canopy
+    const midX = (xL + xR) / 2;
+    drawWobblePoly(ctx, [[xL - 10, r.yTop + 92], [midX, r.yTop], [xR + 10, r.yTop + 92]], r.cA, stroke, 4, sketch ? 1.4 : 0);
+    const sw = (w + 20) / 6;
+    for (let s = 0; s < 6; s++) {
+      const sx = xL - 10 + s * sw;
+      fillStrokeRect(ctx, sx, r.yTop + 92, sw, 30, s % 2 === 0 ? r.cA : r.cB, stroke, 2.5);
+    }
+    if (isWarmLit) {
+      drawGlow(ctx, midX, r.yTop + 140, 8, 95, "rgba(254, 240, 138, 0.42)");
+    }
+  }
+
+  // Overhead "ตลาดนัด" Entrance Banner spanning high above lane (y=310..445)
+  fillStrokeRect(ctx, 250, 320, 18, 860, "#64748b", stroke, 4);
+  fillStrokeRect(ctx, 812, 320, 18, 860, "#64748b", stroke, 4);
+  drawSignPlate2D(ctx, 258, 322, 564, 118, "#831843", "#fde047", "ตลาดนัด", "ของกิน • ผลไม้ • เปิดทุกวัน", stroke);
+
+  // Hanging overhead string bulbs across upper frame
+  for (let row = 0; row < 2; row++) {
+    const yEnd = 490 + row * 125;
+    const xL = 160 + row * 95;
+    const xR = 920 - row * 95;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(xL, yEnd);
+    ctx.quadraticCurveTo(vpX, yEnd + 55, xR, yEnd);
+    ctx.stroke();
+    const cols = ["#fef08a", "#fbbf24", "#f472b6", "#38bdf8", "#fef08a"];
+    for (let i = 1; i <= 7; i++) {
+      const u = i / 8;
+      const bx = xL + (xR - xL) * u;
+      const by = yEnd + 4 * 27.5 * u * (1 - u) + 8;
+      const bc = cols[(i + row) % cols.length];
+      if (isWarmLit) drawGlow(ctx, bx, by, 3, 28, "rgba(254, 240, 138, 0.55)");
+      ctx.fillStyle = bc;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  if (rim) {
+    drawRimEdge(ctx, 265, 322, 815, 322, rim, 0.45, 3);
+  }
+  drawSafeLaneFade(ctx, dark);
+}
+
 const EXTRA_SCENE_HANDLERS = {
   office: drawOfficeScene,
   hospital_room: drawHospitalRoomScene,
@@ -2695,6 +2819,7 @@ const EXTRA_SCENE_HANDLERS = {
   haunted_house_isaan: drawHauntedHouseIsaanScene,
   isaan_village: drawIsaanVillageScene,
   provincial_town: drawProvincialTownScene,
+  thai_market: drawThaiMarketScene,
 };
 
 /**

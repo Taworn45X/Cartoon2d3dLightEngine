@@ -1731,6 +1731,12 @@ function applyHoldHandsArms(rig, holdSide, innerSwing = 0, holdingSomething = fa
   }
 }
 
+function applyDrinkingPose(rig, sip) {
+  rig.head.rotation.x = -0.16 * sip;
+  rig.rightShoulder.rotation.set(-0.98 - 0.44 * sip, -0.14 - 0.22 * sip, 0.12);
+  rig.rightElbow.rotation.set(-0.72 - 0.78 * sip, 0, 0);
+}
+
 /**
  * Build a Roblox-style 3D character instance from a resolved look.
  */
@@ -2058,6 +2064,8 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
           applyCarryBackpackArms(rig, Math.sin(stridePhase * Math.PI * 2) * 0.04);
         } else if (pose === "hold_hands") {
           applyHoldHandsArms(rig, evalState.holdHandSide || "right", s * 0.08, holdingSomething, group.userData.holdHand, -s * 0.45);
+        } else if (pose === "drinking" || pose === "drink") {
+          applyDrinkingPose(rig, 0.85 + 0.15 * Math.sin(t * 2.8 + ph));
         }
       } else {
         torso.rotation.x = breath;
@@ -2070,6 +2078,8 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
           applyCarryBackpackArms(rig, Math.sin(t * 2.4 + ph) * 0.03);
         } else if (pose === "hold_hands") {
           applyHoldHandsArms(rig, evalState.holdHandSide || "right", Math.sin(t * 2.2 + ph) * 0.03, holdingSomething, group.userData.holdHand, 0);
+        } else if (pose === "drinking" || pose === "drink") {
+          applyDrinkingPose(rig, 0.85 + 0.15 * Math.sin(t * 2.8 + ph));
         }
       }
     } else {
@@ -2105,6 +2115,20 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     torso.rotation.x = breath;
     rightShoulder.rotation.set(-1.05, -0.15, 0.12);
     rightElbow.rotation.set(-0.75 + Math.sin(t * 2.5 + ph) * 0.06, 0, 0);
+    leftShoulder.rotation.set(0.05, 0, -0.1);
+  } else if (action === "drink" || action === "drinking" || (!action && (pose === "drinking" || pose === "drink"))) {
+    const sip = action === "drink" || action === "drinking"
+      ? Math.sin(Math.min(1, p) * Math.PI)
+      : 0.85 + 0.15 * Math.sin(t * 2.8 + ph);
+    if (pose === "sitting") {
+      hips.position.y = 0.42;
+      leftHip.rotation.x = -1.45;
+      rightHip.rotation.x = -1.45;
+      leftKnee.rotation.x = 1.45;
+      rightKnee.rotation.x = 1.45;
+    }
+    torso.rotation.x = breath;
+    applyDrinkingPose(rig, sip);
     leftShoulder.rotation.set(0.05, 0, -0.1);
   } else if (action === "hand_over") {
     const ext = Math.sin(Math.min(1, p) * Math.PI);
@@ -2661,8 +2685,9 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     }
   } else if (action === "pushed" || (!action && pose === "pushed")) {
     const u = action === "pushed" ? p : 0.55;
-    const jolt = Math.sin(Math.min(1, u / 0.35) * Math.PI * 0.5) * (1 - 0.32 * smooth01((u - 0.6) / 0.4));
-    const step = Math.sin(u * Math.PI * 2.5) * (1 - u * 0.4);
+    const settle = action === "pushed" ? smooth01((u - 0.78) / 0.22) : 0;
+    const jolt = Math.sin(Math.min(1, u / 0.35) * Math.PI * 0.5) * (1 - settle);
+    const step = Math.sin(u * Math.PI * 2.5) * (1 - u * 0.4) * (1 - settle);
     hips.position.y = 0.62 - 0.06 * jolt;
     scaleRoot.rotation.x = -0.18 * jolt;
     torso.rotation.set(-0.28 * jolt, step * 0.16, step * 0.08);
@@ -2876,9 +2901,9 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
 
   // Item actions were authored for the right arm; reflect their joint rotations
   // across the sagittal plane when the selected socket is on the left.
-  const itemAction = ["pick_up", "put_down", "hold", "hand_over", "receive", "drop_spill", "throw_at", "splash_throw", "sword_clash", "staff_strike"].includes(action);
+  const itemAction = ["pick_up", "put_down", "hold", "drink", "drinking", "hand_over", "receive", "drop_spill", "throw_at", "splash_throw", "sword_clash", "staff_strike"].includes(action);
   const carryPose = holdingSomething && pose !== "carry_backpack" && pose !== "hold_hands" && (
-    (!action && pose === "idle") ||
+    (!action && (pose === "idle" || pose === "drinking" || pose === "drink")) ||
     ["walk", "walk_in", "turn_to", "look_at", "sit_talk", "stand_up", "zombie_walk", "sneak"].includes(action)
   );
   if (group.userData.holdHand === "left" && (itemAction || carryPose)) {
@@ -2902,6 +2927,11 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
       socket.rotation.x = Math.min(1.55, Math.max(-0.45, -(shoulder.rotation.x + elbow.rotation.x) * 0.85 + tip));
     } else if (action === "throw_at") {
       socket.rotation.x = 0.05;
+    } else if (action === "drink" || action === "drinking" || (!action && (pose === "drinking" || pose === "drink")) || (action === "walk" && (pose === "drinking" || pose === "drink"))) {
+      const sip = action === "drink" || action === "drinking"
+        ? Math.sin(Math.min(1, p) * Math.PI)
+        : 0.85 + 0.15 * Math.sin(t * 2.8 + ph);
+      socket.rotation.x = -(shoulder.rotation.x + elbow.rotation.x) - (0.22 + 0.34 * sip);
     } else {
       socket.rotation.x = Math.min(1.55, Math.max(-0.45, -(shoulder.rotation.x + elbow.rotation.x) * 0.85));
     }

@@ -1243,6 +1243,71 @@ function buildRacingPickup(THREE, opts = {}) {
   return enableShadows(g);
 }
 
+function buildMarketStall(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const postMat = stdMat(THREE, { color: 0x94a3b8, roughness: 0.4, metalness: 0.65 });
+  const woodTex = getWoodTexture(THREE, "#8b5e34", "#5c391e");
+  const woodMat = stdMat(THREE, { ...(woodTex ? { map: woodTex } : { color: 0x8b5e34 }), roughness: 0.7 });
+  const clothMat = stdMat(THREE, { color: opts.color ?? 0xdc2626, roughness: 0.78 });
+  const awningTex = getAwningTexture(THREE, "#dc2626", "#fef08a");
+  const awningMat = stdMat(THREE, { ...(awningTex ? { map: awningTex } : { color: 0xdc2626 }), roughness: 0.62 });
+  const crateGreen = stdMat(THREE, { color: 0x16a34a, roughness: 0.65 });
+  const crateOrange = stdMat(THREE, { color: 0xf97316, roughness: 0.65 });
+  const signTex = makeCanvasTexture(THREE, "prop-market-stall-sign", 256, 72, (ctx, w, h) => {
+    ctx.fillStyle = "#831843";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = "#fde047";
+    ctx.font = "bold 28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("ตลาดนัด • ของอร่อย", w / 2, h / 2 + 2);
+  });
+
+  // 4 corner tent poles + sloped striped awning roof
+  for (const [px, pz] of [[-1.05, -0.58], [1.05, -0.58], [-1.05, 0.58], [1.05, 0.58]]) {
+    addBox(THREE, g, 0.06, 2.3, 0.06, postMat, px, 1.15, pz);
+  }
+  addBox(THREE, g, 2.3, 0.1, 1.35, awningMat, 0, 2.32, 0, 0.14, 0, 0);
+  // Folding vendor table + tablecloth skirt
+  addBox(THREE, g, 2.05, 0.07, 0.8, woodMat, 0, 0.78, 0.08);
+  addBox(THREE, g, 1.98, 0.72, 0.72, clothMat, 0, 0.39, 0.08);
+  // Produce crates + fruit display + snack jars on table
+  addBox(THREE, g, 0.5, 0.22, 0.42, crateGreen, -0.56, 0.92, 0.1);
+  addBox(THREE, g, 0.5, 0.22, 0.42, crateOrange, 0.02, 0.92, 0.1);
+  for (const [fx, fcol] of [[-0.64, 0xfacc15], [-0.48, 0xef4444], [-0.06, 0x22c55e], [0.1, 0xf97316]]) {
+    const item = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), stdMat(THREE, { color: fcol, roughness: 0.4 }));
+    item.position.set(fx, 1.06, 0.1);
+    g.add(item);
+  }
+  for (let i = 0; i < 3; i++) {
+    const jar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.065, 0.2, 10),
+      stdMat(THREE, { color: [0x38bdf8, 0xf43f5e, 0xfacc15][i], roughness: 0.3 })
+    );
+    jar.position.set(0.46 + i * 0.18, 0.92, 0.12);
+    g.add(jar);
+  }
+  // Hanging warm bulb + front signboard
+  const bulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.06, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.5 })
+  );
+  bulb.position.set(0, 2.05, 0.32);
+  g.add(bulb);
+  if (signTex) {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.42),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
+    );
+    sign.position.set(0, 1.98, 0.62);
+    g.add(sign);
+  }
+  return enableShadows(g);
+}
+
 export function buildPresetProp(THREE, propType = "pedestal_object", opts = {}) {
   switch (propType) {
     case "character":
@@ -1337,6 +1402,8 @@ export function buildPresetProp(THREE, propType = "pedestal_object", opts = {}) 
       return buildCivicCar(THREE, opts);
     case "racing_pickup":
       return buildRacingPickup(THREE, opts);
+    case "market_stall":
+      return buildMarketStall(THREE, opts);
     case "pedestal_object":
     default:
       return buildPedestalObject(THREE, opts);

@@ -3,8 +3,9 @@
  *
  * Combines our deterministic 3D stage/interaction/vehicle pipeline with patterns from
  * `claude-animated-shorts`:
- * - 2D Canvas characters (`drawCharacter2D`) rendered onto lit `THREE.MeshStandardMaterial`
- *   billboard cards that receive 3D lights, cast real silhouette shadows, and drop contact blobs.
+ * - 2D Canvas characters (`drawCharacter2D`) rendered onto cel-shaded `THREE.MeshLambertMaterial`
+ *   billboard cards (`applyCardShadeShader`) that receive 3D sun shadows, cast silhouette shadows
+ *   on dramatic presets, and drop multiply-blended contact shadow blobs.
  * - Wide game-map terrain skirt with hand-painted procedural ground textures + subtle toon
  *   ink outlines (`EdgesGeometry`) on 3D buildings, props, and vehicles.
  * - Deterministic `seek(t, shot, ctx)` supporting all 39+ 3D stages, wide-map & aerial cameras,
@@ -14,6 +15,8 @@
 import {
   MOOD_PRESETS,
   STAGE_CONFIGS,
+  NOINK_LAYER,
+  resolveSkyStops,
   buildStageGeometry,
   createAtmosphereRig,
   updateAtmosphere,
@@ -27,16 +30,20 @@ import { getForegroundEdge } from "../camera-effects.js";
 import {
   evaluateShotInteractions,
   buildShotEndSnapshot,
+  getActorHoldHand,
   resolveShotInputs,
   normalizeActorSteps,
 } from "../3d-diorama/interactions.js";
+import { getStageNavMap } from "../../core/spatial/navmap.mjs";
 import {
   indexCatalog,
   resolveCharacterLook,
   resolvePlacement,
 } from "../../core/assets/catalog-resolver.mjs";
 import { createBillboardActor, disposeBillboardSharedResources } from "./billboard2d.js";
-import { applyToonInkOutlines, disposePaintCache } from "./paint2d3d.js";
+import { applyTwoToneWorldShader, updateTwoToneUniforms } from "./toonShade.js";
+import { applyToonInkOutlines, disposePaintCache, setSkipToonInkEdges } from "./paint2d3d.js";
+import { createPostPipeline } from "./postPipeline.js";
 import {
   computeActorCentroid,
   trackActiveSubjectBounds,
@@ -60,10 +67,10 @@ const DEFAULT_GLTF_LOADER_URL = "https://esm.sh/three@0.170.0/examples/jsm/loade
 const WIDE_2DIN3D_FOV = 54;
 
 const VEHICLE_SEAT_TUNE = Object.freeze({
-  civic_car: { yOffset: -0.34, scaleMul: 0.72 },
-  car: { yOffset: -0.32, scaleMul: 0.74 },
-  racing_pickup: { yOffset: -0.26, scaleMul: 0.76 },
-  dek_waen_moto: { yOffset: -0.14, scaleMul: 0.92 },
+  civic_car: { hipOffset: 0.30, scaleMul: 0.72, cardForwardBias: 0 },
+  car: { hipOffset: 0.30, scaleMul: 0.74, cardForwardBias: 0 },
+  racing_pickup: { hipOffset: 0.30, scaleMul: 0.76, cardForwardBias: 0 },
+  dek_waen_moto: { hipOffset: 0.30, scaleMul: 0.92, cardForwardBias: 0.24 },
 });
 
 let sharedPropShadowGeo = null;
@@ -94,6 +101,7 @@ function attachPropContactShadow(THREE, obj, placement) {
   const shadow = new THREE.Mesh(sharedPropShadowGeo, sharedPropShadowMat);
   shadow.name = "contact-shadow";
   shadow.userData.noInk = true;
+  shadow.layers?.set?.(NOINK_LAYER);
   shadow.position.set(0, 0.016, 0);
   shadow.scale.set(Math.max(0.7, b.w * 1.15), 1, Math.max(0.7, b.d * 1.15));
   obj.add(shadow);
@@ -122,6 +130,85 @@ let speechEnvelope = null;
 let speechEnvelopeFps = 30;
 let lastInteractionSnapshot = null;
 let activeBaseDir = "";
+let twoToneWorldMaterials = new Set();
+let lastTwoToneKey = null;
+let postPipeline = null;
+
+function applyNoInkLayerRecursive(node, force = false) {
+  if (!node) return;
+  const name = typeof node.name === "string" ? node.name : "";
+  const markSelf =
+    force ||
+    Boolean(node.userData?.noInk) ||
+    name === "wide-horizon-skirt" ||
+    name === "vfx-group" ||
+    name === "contact-shadow" ||
+    name === "sky-dome" ||
+    name === "atmosphere-sun-glow" ||
+    name === "atmosphere-clouds" ||
+    name === "atmosphere-rain-streaks" ||
+    name.startsWith("atmosphere-particles") ||
+    Boolean(node.isPoints || node.isSprite || node.isLine || node.isLineSegments);
+
+  let matNoInk = false;
+  if (node.isMesh && node.material) {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    matNoInk = mats.some(
+      (m) =>
+        Boolean(m?.userData?.noInk) ||
+        (Boolean(m?.transparent) && m?.depthWrite === false && !(Number(m?.alphaTest) > 0))
+    );
+  }
+
+  const isNoInk = markSelf || matNoInk;
+  if (isNoInk) {
+    node.userData = node.userData || {};
+    node.userData.noInk = true;
+    if (!node.isLight) {
+      node.layers?.set?.(NOINK_LAYER);
+    }
+  }
+
+  if (Array.isArray(node.children)) {
+    const cascade = force || Boolean(node.userData?.noInk);
+    for (const child of node.children) {
+      applyNoInkLayerRecursive(child, cascade);
+    }
+  }
+}
+
+function applyTwoToneToSubtree(node, opts = {}) {
+  if (!node || !THREE) return;
+  const includeNoInk = Boolean(opts.includeNoInk);
+  if (node.userData?.isActorBillboard || node.name === "vfx-group" || node.name === "contact-shadow") {
+    return;
+  }
+  if (!includeNoInk && node.userData?.noInk) {
+    return;
+  }
+  if (node.isMesh && !node.isPoints && !node.isLineSegments && !node.isLine && !node.isSprite) {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    const shaderOpts = {
+      THREE,
+      lighting: opts.lighting ?? defaultLightingName,
+      mood: opts.mood ?? defaultMoodName,
+    };
+    for (const mat of mats) {
+      if (!mat) continue;
+      if (mat.isShaderMaterial || mat.isRawShaderMaterial || mat.userData?.cardShadeUniforms) continue;
+      if (!mat.isMeshStandardMaterial && !mat.isMeshLambertMaterial && !mat.isMeshPhongMaterial) continue;
+      applyTwoToneWorldShader(mat, shaderOpts);
+      if (mat.userData?.twoToneUniforms) {
+        twoToneWorldMaterials.add(mat);
+      }
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      applyTwoToneToSubtree(child, opts);
+    }
+  }
+}
 
 let gradeOverlay = null;
 let speedLinesOverlay = null;
@@ -174,24 +261,276 @@ function buildFallbackPropMesh(color = 0x60a5fa) {
   return mesh;
 }
 
+const vfxGeometries = new Set();
+const vfxMaterials = new Set();
+let sharedVfxResources = null;
+
+function trackVfxGeo(geo) {
+  vfxGeometries.add(geo);
+  return geo;
+}
+
+function trackVfxMat(mat) {
+  vfxMaterials.add(mat);
+  return mat;
+}
+
+function getSharedVfxResources() {
+  if (sharedVfxResources || !THREE) return sharedVfxResources;
+  sharedVfxResources = {
+    puddleGeo: trackVfxGeo(new THREE.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2)),
+    puddleRingGeo: trackVfxGeo(new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2)),
+    dropletGeo: trackVfxGeo(new THREE.SphereGeometry(0.032, 8, 8)),
+  };
+  return sharedVfxResources;
+}
+
+function disposeVfxResources() {
+  for (const g of vfxGeometries) g.dispose?.();
+  for (const m of vfxMaterials) m.dispose?.();
+  vfxGeometries.clear();
+  vfxMaterials.clear();
+  sharedVfxResources = null;
+}
+
+function getOrCreateVfxEntry(vfxGroup, vfxPool, key, buildFn) {
+  if (vfxPool.has(key)) return vfxPool.get(key);
+  const entry = buildFn(getSharedVfxResources());
+  entry.group.visible = false;
+  entry.group.userData.noInk = true;
+  applyNoInkLayerRecursive(entry.group, true);
+  vfxGroup.add(entry.group);
+  vfxPool.set(key, entry);
+  return entry;
+}
+
+function getSpillColorHex(itemType) {
+  if (itemType === "coffee_cup") return 0x3b2114;
+  if (itemType === "bottle_beer") return 0xd97706;
+  if (itemType === "bottle_liquor") return 0x92400e;
+  if (typeof itemType === "string" && /milk|tea|boba/i.test(itemType)) return 0xc28550;
+  return 0x38bdf8;
+}
+
 function getVfxMesh(item, key, createFn) {
   let mesh = item.vfxPool.get(key);
   if (!mesh) {
     mesh = createFn();
     mesh.userData.noInk = true;
+    applyNoInkLayerRecursive(mesh, true);
     item.vfxGroup.add(mesh);
     item.vfxPool.set(key, mesh);
   }
   return mesh;
 }
 
-function updateShotVfx(item, solved, progress, t, shot) {
-  for (const m of item.vfxPool.values()) {
-    m.visible = false;
+function updateShotVfx(item, solved, progress, t, shot = null) {
+  for (const entry of item.vfxPool.values()) {
+    if (entry.group) entry.group.visible = false;
+    else entry.visible = false;
+  }
+
+  const effectiveShot = shot || item.shot;
+
+  // 1. drop_spill: cup falls & tumbles from hand (0.15..0.44), lands/tips on floor, 4-lobe puddle & splash burst (persists after st.end)
+  for (const [actorId, base] of item.actorBasePlacements.entries()) {
+    const steps = normalizeActorSteps(base.actor, base);
+    steps.forEach((st, si) => {
+      if (st.type !== "drop_spill" || progress < st.start) return;
+      const dur = Math.max(0.001, st.end - st.start);
+      const stepU = progress > st.end ? 1 : Math.min(1, Math.max(0, (progress - st.start) / dur));
+      if (stepU < 0.15) return;
+
+      item.dropSpillAnchors = item.dropSpillAnchors || new Map();
+      const anchorKey = `${item.shotId}:${actorId}:${si}`;
+      let anchor = item.dropSpillAnchors.get(anchorKey);
+      if (!anchor) {
+        const impactProgress = Math.min(st.end, st.start + dur * 0.44);
+        const impactSolved = evaluateShotInteractions(
+          effectiveShot,
+          item.propPlacements,
+          item.actorBasePlacements,
+          impactProgress,
+          item.carryOver || null
+        );
+        const impactActor = impactSolved.actorStates.get(actorId);
+        const yaw = impactActor ? impactActor.rotationY : (base.rotationY || 0);
+        const ax = impactActor ? impactActor.x : base.x;
+        const ay = impactActor ? impactActor.y : (base.y || 0);
+        const az = impactActor ? impactActor.z : base.z;
+        const handSide = getActorHoldHand(base?.actor, ax) === "left" ? -1 : 1;
+        const sc = base?.scale ?? 1;
+        const hScale = (base?.height ?? 1) * sc;
+        const startX = ax + Math.cos(yaw) * (handSide * 0.24 * sc) + Math.sin(yaw) * 0.3;
+        const startY = ay + 0.92 * hScale;
+        const startZ = az - Math.sin(yaw) * (handSide * 0.24 * sc) + Math.cos(yaw) * 0.3;
+
+        let px = ax + Math.sin(yaw) * 0.36;
+        let pz = az + Math.cos(yaw) * 0.36;
+        let itemType = base.actor?.hold || st.object;
+        if (st.object) {
+          const landProgress = Math.min(st.end, st.start + dur * 0.65);
+          const landSolved = landProgress === impactProgress
+            ? impactSolved
+            : evaluateShotInteractions(
+                effectiveShot,
+                item.propPlacements,
+                item.actorBasePlacements,
+                landProgress,
+                item.carryOver || null
+              );
+          const landItem = landSolved.itemStates.get(st.object);
+          if (landItem) {
+            px = landItem.restPos[0];
+            pz = landItem.restPos[2];
+            itemType = landItem.type || itemType;
+          }
+        }
+        const landX = px + Math.cos(yaw) * 0.24 + Math.sin(yaw) * 0.14;
+        const landZ = pz - Math.sin(yaw) * 0.24 + Math.cos(yaw) * 0.14;
+        anchor = { yaw, startX, startY, startZ, px, pz, landX, landZ, itemType };
+        item.dropSpillAnchors.set(anchorKey, anchor);
+      }
+
+      const itState = st.object ? solved.itemStates.get(st.object) : null;
+      const { yaw, startX, startY, startZ, px, pz, landX, landZ, itemType } = anchor;
+      const colorHex = getSpillColorHex(itemType);
+
+      const entry = getOrCreateVfxEntry(item.vfxGroup, item.vfxPool, `drop:${actorId}:${si}`, (res) => {
+        const g = new THREE.Group();
+        const puddleMat = trackVfxMat(new THREE.MeshStandardMaterial({
+          color: colorHex,
+          roughness: 0.14,
+          metalness: 0.08,
+          emissive: colorHex,
+          emissiveIntensity: 0.04,
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        }));
+        const puddleGroup = new THREE.Group();
+        const lobes = [
+          { x: 0, z: 0, sx: 1.0, sz: 0.84, ry: 0.2 },
+          { x: 0.22, z: 0.1, sx: 0.66, sz: 0.54, ry: 0.7 },
+          { x: -0.2, z: 0.14, sx: 0.58, sz: 0.68, ry: -0.5 },
+          { x: 0.06, z: -0.2, sx: 0.52, sz: 0.44, ry: 1.1 },
+        ];
+        for (const l of lobes) {
+          const disc = new THREE.Mesh(res.puddleGeo, puddleMat);
+          disc.position.set(l.x, 0, l.z);
+          disc.scale.set(l.sx, 1, l.sz);
+          disc.rotation.y = l.ry;
+          puddleGroup.add(disc);
+        }
+        puddleGroup.position.set(0, 0.015, 0);
+
+        const ringMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+        }));
+        const ring = new THREE.Mesh(res.puddleRingGeo, ringMat);
+        ring.position.set(0, 0.017, 0);
+
+        const dropMat = trackVfxMat(new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        }));
+        const droplets = [];
+        for (let i = 0; i < 12; i++) {
+          const d = new THREE.Mesh(res.dropletGeo, dropMat);
+          droplets.push(d);
+          g.add(d);
+        }
+        const cupKind = itemType === "bottle_beer" || itemType === "bottle_liquor" ? itemType : "coffee_cup";
+        let tippedCup = buildHandProp(THREE, cupKind);
+        if (!tippedCup || !tippedCup.children?.length) {
+          tippedCup = new THREE.Group();
+          const fallbackCup = new THREE.Mesh(
+            trackVfxGeo(new THREE.CylinderGeometry(0.068, 0.052, 0.16, 12)),
+            trackVfxMat(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }))
+          );
+          fallbackCup.position.y = 0.04;
+          tippedCup.add(fallbackCup);
+        }
+        tippedCup.scale.setScalar(1.15);
+        tippedCup.visible = false;
+        g.add(puddleGroup, ring, tippedCup);
+        return { group: g, puddleGroup, puddleMat, ring, ringMat, droplets, dropMat, tippedCup };
+      });
+
+      entry.group.visible = true;
+      entry.puddleMat.color.setHex(colorHex);
+      entry.puddleMat.emissive.setHex(colorHex);
+      entry.dropMat.color.setHex(colorHex);
+
+      const impactU = 0.44;
+
+      entry.tippedCup.visible = !itState;
+      if (entry.tippedCup.visible) {
+        if (stepU < impactU) {
+          const fallU = Math.min(1, Math.max(0, (stepU - 0.15) / (impactU - 0.15)));
+          const fx = startX + (landX - startX) * fallU;
+          const fz = startZ + (landZ - startZ) * fallU;
+          const fy = startY + (0.068 - startY) * (fallU * fallU) + Math.sin(fallU * Math.PI) * 0.16;
+          entry.tippedCup.position.set(fx, fy, fz);
+          entry.tippedCup.rotation.set(fallU * (Math.PI / 2), fallU * 0.65, yaw + 0.55 * fallU);
+        } else {
+          const rollU = Math.min(1, (stepU - impactU) / 0.25);
+          const bounce = rollU < 0.5 ? Math.sin((rollU / 0.5) * Math.PI) * 0.045 : 0;
+          entry.tippedCup.position.set(landX + Math.cos(yaw) * 0.05 * rollU, 0.068 + bounce, landZ - Math.sin(yaw) * 0.05 * rollU);
+          entry.tippedCup.rotation.set(Math.PI / 2, 0.65, yaw + 0.55 + 0.25 * rollU);
+        }
+      }
+
+      const showPuddle = stepU >= impactU - 0.02;
+      entry.puddleGroup.visible = showPuddle;
+      if (showPuddle) {
+        const expandU = Math.min(1, Math.max(0, (stepU - (impactU - 0.02)) / 0.5));
+        const ease = 1 - (1 - expandU) * (1 - expandU);
+        entry.puddleGroup.position.set(px, 0.015, pz);
+        entry.puddleGroup.scale.set(0.14 + 0.98 * ease, 1, 0.12 + 0.84 * ease);
+        entry.puddleMat.opacity = 0.88;
+      }
+
+      const showSplash = progress <= st.end && stepU >= impactU && stepU <= 0.92;
+      entry.ring.visible = showSplash;
+      if (showSplash) {
+        const splashU = Math.min(1, Math.max(0, (stepU - impactU) / (0.92 - impactU)));
+        entry.ring.position.set(px, 0.017, pz);
+        entry.ring.scale.setScalar(0.2 + 1.05 * splashU);
+        entry.ringMat.opacity = 0.45 * (1 - splashU);
+        for (let i = 0; i < entry.droplets.length; i++) {
+          const d = entry.droplets[i];
+          d.visible = true;
+          const ang = (i / entry.droplets.length) * Math.PI * 2 + (i % 2) * 0.25;
+          const rad = 0.22 + ((i * 37) % 10) * 0.032;
+          const peak = 0.2 + ((i * 53) % 10) * 0.024;
+          d.position.set(
+            px + Math.cos(ang) * rad * splashU,
+            0.03 + 4 * peak * splashU * (1 - splashU),
+            pz + Math.sin(ang) * rad * splashU
+          );
+          d.scale.setScalar(Math.max(0.25, 1 - splashU * 0.62));
+        }
+        entry.dropMat.opacity = 0.86 * (1 - splashU * splashU);
+      } else {
+        for (let i = 0; i < entry.droplets.length; i++) {
+          entry.droplets[i].visible = false;
+        }
+      }
+    });
   }
 
   for (const [actorId, st] of solved.actorStates.entries()) {
-    // 1. Footstep dust puffs on walk / run
+    // 2. Footstep dust puffs on walk / run
     if (st.activeAction === "walk" || st.activeAction === "run" || st.activeAction === "approach_walk") {
       const dust = getVfxMesh(item, `dust-${actorId}`, () => {
         const g = new THREE.SphereGeometry(0.16, 10, 8);
@@ -203,30 +542,6 @@ function updateShotVfx(item, solved, progress, t, shot) {
       dust.position.set(st.x, 0.08 + pulse * 0.06, st.z - Math.cos(st.rotationY) * 0.25);
       dust.scale.set(0.8 + pulse * 0.5, 0.45 + pulse * 0.25, 0.8 + pulse * 0.5);
       dust.material.opacity = 0.28 * (1 - pulse * 0.5);
-    }
-
-    // 2. World-locked spill puddle when drop_spill triggers
-    if (st.activeAction === "drop_spill" || st.spillOrigin) {
-      const origin = st.spillOrigin || { x: st.x, z: st.z };
-      const u = st.activeAction === "drop_spill" ? Math.max(0, Math.min(1, (st.actionProgress - 0.18) / 0.82)) : 1;
-      if (u > 0) {
-        const puddle = getVfxMesh(item, `spill-${actorId}`, () => {
-          const g = new THREE.CircleGeometry(0.65, 24);
-          g.rotateX(-Math.PI / 2);
-          const m = new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
-            roughness: 0.14,
-            metalness: 0.1,
-            transparent: true,
-            opacity: 0.78,
-          });
-          return new THREE.Mesh(g, m);
-        });
-        puddle.visible = true;
-        puddle.position.set(origin.x, 0.018, origin.z);
-        const s = 0.3 + Math.min(1, u * 1.4) * 0.95;
-        puddle.scale.set(s, 1, s * 0.82);
-      }
     }
 
     // 3. Splash throw arc
@@ -270,17 +585,23 @@ function updateShotVfx(item, solved, progress, t, shot) {
 
 function updateGradeOverlay(grade, effects = [], t = 0) {
   if (!gradeOverlay) return;
-  const vignette = Number(grade?.vignette ?? 0.25);
-  const tint = grade?.tint || "rgba(0,0,0,0)";
-  gradeOverlay.style.background = `radial-gradient(circle at 50% 48%, transparent 52%, rgba(8, 10, 18, ${vignette.toFixed(2)}) 100%)`;
-  gradeOverlay.style.backgroundColor = tint;
+  if (postPipeline?.active) {
+    // WebGL GradePass handles tone mapping, tint, and radial vignette without CSS double-darkening
+    gradeOverlay.style.background = "none";
+    gradeOverlay.style.backgroundColor = "transparent";
+  } else {
+    const vignette = Number(grade?.vignetteStrength ?? grade?.vignette ?? 0.25);
+    const tint = grade?.gradeTint || grade?.tint || "rgba(0,0,0,0)";
+    gradeOverlay.style.background = `radial-gradient(circle at 50% 48%, transparent 52%, rgba(8, 10, 18, ${vignette.toFixed(2)}) 100%)`;
+    gradeOverlay.style.backgroundColor = tint;
+  }
 
   if (speedLinesOverlay) {
     const hasSpeed = effects.includes("speed-lines");
     speedLinesOverlay.style.display = hasSpeed ? "block" : "none";
     if (hasSpeed) {
       const angle = (t * 240) % 360;
-      speedLinesOverlay.style.background = `repeating-conic-gradient(from ${angle}deg at 50% 46%, rgba(255,255,255,0.22) 0deg 2deg, transparent 2deg 12deg)`;
+      speedLinesOverlay.style.background = `repeating-conic-gradient(from ${angle}deg at 50% 48%, rgba(255,255,255,0.14) 0deg 0.35deg, transparent 0.35deg 9deg)`;
     }
   }
 }
@@ -331,7 +652,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     if (formaParts.length > 1) {
       obj.position.x += (idx - (formaParts.length - 1) / 2) * 1.35;
     }
-    applyToonInkOutlines(THREE, obj);
+    applyToonInkOutlines(THREE, obj, { skipEdges: Boolean(postPipeline?.active) });
     group.add(obj);
   });
 
@@ -344,7 +665,10 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
 
     if (isChar) {
       const resolved = resolveCharacterLook(catalog, prop, castMap);
-      const rig = createBillboardActor(THREE, propId, resolved.look, propSeed);
+      const rig = createBillboardActor(THREE, propId, resolved.look, propSeed, {
+        lighting: shot?.lighting || defaultLightingName,
+        mood: shot?.mood || defaultMoodName,
+      });
       rig.group.name = propId;
       rig.group.scale.setScalar(placement.scale);
       rig.group.position.set(placement.x, placement.y, placement.z);
@@ -354,6 +678,9 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
         expression: prop.expression || resolved.look?.face?.expression || null,
         lookAt: prop.lookAt || null,
         mood: shot?.mood || defaultMoodName,
+        indicator: prop.indicator || null,
+        silhouette: Boolean(prop.silhouette),
+        faceStyle: prop.faceStyle || null,
       });
       group.add(rig.group);
       actorWorlds.set(propId, { rig, look: resolved.look, prop });
@@ -375,7 +702,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     obj.position.set(placement.x, placement.y, placement.z);
     obj.rotation.y = placement.rotationY;
     if (builtProp.source !== "glb") {
-      applyToonInkOutlines(THREE, obj);
+      applyToonInkOutlines(THREE, obj, { skipEdges: Boolean(postPipeline?.active) });
     }
     attachPropContactShadow(THREE, obj, placement);
     group.add(obj);
@@ -398,7 +725,10 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     const actorId = actor.id || actor.cast || `actor-${idx}`;
     const actorSeed = actor.seed ?? baseSeed * 31 + idx + 1;
 
-    const rig = createBillboardActor(THREE, actorId, resolved.look, actorSeed);
+    const rig = createBillboardActor(THREE, actorId, resolved.look, actorSeed, {
+      lighting: shot?.lighting || defaultLightingName,
+      mood: shot?.mood || defaultMoodName,
+    });
     rig.group.name = actorId;
     rig.group.userData.actorId = actorId;
     rig.group.userData.talkingOverride = actor.talking;
@@ -425,7 +755,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     if (!obj) return;
     obj.name = item.id;
     obj.scale.setScalar(Number(item.scale ?? 1.15));
-    applyToonInkOutlines(THREE, obj, { opacity: 0.28 });
+    applyToonInkOutlines(THREE, obj, { opacity: 0.28, skipEdges: Boolean(postPipeline?.active) });
     group.add(obj);
     itemObjects.set(item.id, obj);
     itemTypes.set(item.id, item.type);
@@ -433,7 +763,16 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
 
   const vfxGroup = new THREE.Group();
   vfxGroup.name = "vfx-group";
+  vfxGroup.userData.noInk = true;
+  applyNoInkLayerRecursive(vfxGroup, true);
   group.add(vfxGroup);
+
+  applyTwoToneToSubtree(group, {
+    includeNoInk: false,
+    lighting: shot?.lighting || defaultLightingName,
+    mood: shot?.mood || defaultMoodName,
+  });
+  applyNoInkLayerRecursive(group);
 
   return {
     group,
@@ -461,7 +800,7 @@ export async function init(root, storyboard, timing, opts = {}) {
   catalog = opts.catalog || (await fetchCatalogBrowser());
   viewportWidth = Number(storyboard?.meta?.width || 1080);
   viewportHeight = Number(storyboard?.meta?.height || 1920);
-  if (renderer || environmentTarget || gradeOverlay) {
+  if (renderer || environmentTarget || gradeOverlay || postPipeline) {
     dispose();
   }
 
@@ -480,11 +819,19 @@ export async function init(root, storyboard, timing, opts = {}) {
   });
   renderer.setPixelRatio(1);
   renderer.setSize(viewportWidth, viewportHeight, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  postPipeline = createPostPipeline({
+    THREE,
+    renderer,
+    width: viewportWidth,
+    height: viewportHeight,
+  });
+  setSkipToonInkEdges(Boolean(postPipeline?.active));
 
   root.innerHTML = "";
   if (root.style && (!root.style.position || root.style.position === "static")) {
@@ -510,9 +857,9 @@ export async function init(root, storyboard, timing, opts = {}) {
     speedLinesOverlay.style.pointerEvents = "none";
     speedLinesOverlay.style.display = "none";
     speedLinesOverlay.style.webkitMaskImage =
-      "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
+      "radial-gradient(ellipse 68% 58% at 50% 48%, transparent 54%, black 90%)";
     speedLinesOverlay.style.maskImage =
-      "radial-gradient(circle at 50% 46%, transparent 42%, black 72%)";
+      "radial-gradient(ellipse 68% 58% at 50% 48%, transparent 54%, black 90%)";
 
     foregroundOverlay = document.createElement("div");
     foregroundOverlay.setAttribute("data-le-foreground", "1");
@@ -537,6 +884,18 @@ export async function init(root, storyboard, timing, opts = {}) {
   const firstShot = storyboard?.shots?.[0];
   defaultLightingName = firstShot?.lighting || storyboard?.lighting || null;
   atmosphereRig = createAtmosphereRig(THREE, scene, defaultMoodName, defaultLightingName);
+  if (atmosphereRig?.lights?.keyLight?.target && !atmosphereRig.lights.keyLight.target.parent) {
+    scene.add(atmosphereRig.lights.keyLight.target);
+  }
+  if (atmosphereRig) {
+    applyNoInkLayerRecursive(atmosphereRig.skyDome, true);
+    applyNoInkLayerRecursive(atmosphereRig.sunGlow, true);
+    applyNoInkLayerRecursive(atmosphereRig.cloudGroup, true);
+    for (const pool of atmosphereRig.particlePools || []) {
+      applyNoInkLayerRecursive(pool?.points, true);
+    }
+    applyNoInkLayerRecursive(atmosphereRig.rainLines, true);
+  }
 
   stagesRoot = new THREE.Group();
   stagesRoot.name = "stages-root";
@@ -546,6 +905,9 @@ export async function init(root, storyboard, timing, opts = {}) {
   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
   const neededStages = new Set(shots.map((s) => resolveStageKey(s?.scene)));
   if (neededStages.size === 0) neededStages.add("isaan_village");
+
+  twoToneWorldMaterials = new Set();
+  lastTwoToneKey = null;
 
   for (const stageKey of neededStages) {
     const info = buildStageGeometry(THREE, stageKey, defaultMoodName);
@@ -557,8 +919,14 @@ export async function init(root, storyboard, timing, opts = {}) {
           ? "tile"
           : "plaster";
     enhanceGroupMaterials(THREE, info.stageGroup, texKind);
-    applyToonInkOutlines(THREE, info.stageGroup);
+    applyToonInkOutlines(THREE, info.stageGroup, { skipEdges: Boolean(postPipeline?.active) });
     buildMacroWorldForStage(THREE, info, stageKey);
+    applyTwoToneToSubtree(info.stageGroup, {
+      includeNoInk: true,
+      lighting: defaultLightingName,
+      mood: defaultMoodName,
+    });
+    applyNoInkLayerRecursive(info.stageGroup);
     info.stageGroup.visible = false;
     stagesRoot.add(info.stageGroup);
     stageMap.set(stageKey, info);
@@ -574,6 +942,7 @@ export async function init(root, storyboard, timing, opts = {}) {
     0.1,
     280
   );
+  camera.layers?.enable?.(NOINK_LAYER);
   camera.position.set(...activeStage.config.basePos);
   camera.lookAt(...activeStage.config.baseTarget);
 
@@ -698,6 +1067,15 @@ export function seek(t, shot, ctx = {}) {
 
   // Update mood, lighting, and atmosphere first so camera direction is fresh
   const effects = Array.isArray(shot?.effects) ? shot.effects : [];
+  const isOutdoorStage = Boolean(activeStage?.config?.outdoor);
+  const skyInfo = resolveSkyStops(moodName, lightingName);
+  const horizonHex = skyInfo?.horizonHex || MOOD_PRESETS[moodName]?.skyHorizon || "#d8ecf7";
+  if (isOutdoorStage && (!scene.fog || !scene.fog.isFog)) {
+    scene.fog = new THREE.Fog(horizonHex, 24, 185);
+  } else if (!isOutdoorStage && (!scene.fog || !scene.fog.isFogExp2)) {
+    scene.fog = new THREE.FogExp2(MOOD_PRESETS[moodName]?.fog ?? 0x1a172b, 0.012);
+  }
+
   scene.environmentIntensity = ["dread", "horror"].includes(moodName) ? 0.14 : 0.34;
   updateAtmosphere(atmosphereRig, {
     moodName,
@@ -705,15 +1083,33 @@ export function seek(t, shot, ctx = {}) {
     effects,
     t,
     seed: storyboardSeed,
+    outdoor: isOutdoorStage,
   });
 
-  // Soft atmospheric distance fog blended with horizon sky color so Zone 3 (>65m) melts naturally
-  if (scene.fog?.isFogExp2) {
-    scene.fog.density = Math.max(0.0085, Math.min(scene.fog.density, 0.0125));
-    const horizonHex = MOOD_PRESETS[moodName]?.skyHorizon;
-    if (horizonHex && scene.fog.color?.lerp) {
-      scene.fog.color.lerp(new THREE.Color(horizonHex), 0.42);
+  const twoToneKey = `${moodName}|${lightingName ?? ""}`;
+  if (twoToneKey !== lastTwoToneKey) {
+    for (const mat of twoToneWorldMaterials) {
+      updateTwoToneUniforms(mat, { lighting: lightingName, mood: moodName });
     }
+    lastTwoToneKey = twoToneKey;
+  }
+
+  // Outdoor linear horizon fog matching sky stop 0 for clean 20–40% aerial perspective haze
+  if (isOutdoorStage && scene.fog?.isFog) {
+    const fogScale = effects.includes("fog-heavy") ? 0.5 : 1.0;
+    const isSunsetFog = skyInfo?.theme === "sunset";
+    const isOvercastFog = skyInfo?.theme === "overcast";
+    const isDarkFog = skyInfo?.theme === "night";
+    const near = (isDarkFog ? 14 : isSunsetFog || isOvercastFog ? 20 : 24) * fogScale;
+    const far = (isDarkFog ? 125 : isSunsetFog || isOvercastFog ? 165 : 185) * fogScale;
+    scene.fog.color.set(horizonHex);
+    scene.fog.near = near;
+    scene.fog.far = far;
+    if (scene.background?.set) {
+      scene.background.set(horizonHex);
+    }
+  } else if (scene.fog?.isFogExp2) {
+    scene.fog.density = Math.max(0.0085, Math.min(scene.fog.density, 0.0125));
   }
 
   const grade = getMoodPostGrade(moodName, lightingName, effects);
@@ -734,11 +1130,18 @@ export function seek(t, shot, ctx = {}) {
     lastInteractionSnapshot = activeSolved;
   }
 
+  const isIndoor = !activeStage.config.outdoor;
+  const navMap = getStageNavMap(activeStage.name);
+  const leftPortal = navMap?.portals?.find((pt) => pt.side === "left") || null;
+  const hasLeftEntrance = Boolean(leftPortal);
+
   const subjectBounds = trackActiveSubjectBounds(activeSolved, {
     actorBasePlacements: activeItem?.actorBasePlacements,
     propPlacements: activeItem?.propPlacements,
     stageOrigin: activeStage.config.subjectOrigin,
     fallbackTarget: activeStage.config.baseTarget,
+    indoor: isIndoor,
+    hasLeftEntrance,
   });
 
   // Evaluate dynamic subject-tracking camera with 9:16 margin guard
@@ -750,6 +1153,10 @@ export function seek(t, shot, ctx = {}) {
       : activeStage.config;
 
   const camName = shot?.camera || "wide-establish";
+  const shotDuration =
+    Number(ctx.windowEnd) > Number(ctx.windowStart)
+      ? Number(ctx.windowEnd) - Number(ctx.windowStart)
+      : 3.0;
   const camState = evaluate2d3dCamera(
     camName,
     railCfg,
@@ -757,14 +1164,82 @@ export function seek(t, shot, ctx = {}) {
     t,
     subjectBounds,
     evaluateCameraRail,
-    { fovDeg: camera.fov, aspect: viewportWidth / viewportHeight }
+    {
+      fovDeg: camera.fov,
+      aspect: viewportWidth / viewportHeight,
+      indoor: isIndoor,
+      hasLeftEntrance,
+      shot: shot || activeItem?.shot || null,
+      solved: activeSolved,
+      actorBasePlacements: activeItem?.actorBasePlacements,
+      fps: speechEnvelopeFps,
+      shotDuration,
+      kickAt: shot?.kickAt,
+    }
   );
   camera.position.set(...camState.position);
   camera.lookAt(...camState.target);
   camera.updateMatrixWorld(true);
+  if (atmosphereRig?.skyDome) {
+    atmosphereRig.skyDome.position.copy(camera.position);
+  }
 
   const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  camRight.y = 0;
+  if (camRight.lengthSq() > 1e-6) camRight.normalize();
+  else camRight.set(1, 0, 0);
+  const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  camForward.y = 0;
+  if (camForward.lengthSq() > 1e-6) camForward.normalize();
+  else camForward.set(0, 0, -1);
+  if (typeof camState.roll === "number" && Number.isFinite(camState.roll) && camState.roll !== 0) {
+    camera.rotateZ(camState.roll);
+    camera.updateMatrixWorld(true);
+  }
   const actorForward = new THREE.Vector3();
+
+  // Dynamic keyLight shadow frustum tracking active subject bounds + cardShade sun direction
+  const keyLight = atmosphereRig?.lights?.keyLight;
+  const keyDir = new THREE.Vector3(0.45, 0.72, 0.52).normalize();
+  if (keyLight) {
+    if (keyLight.position.lengthSq() > 1e-6) {
+      keyDir.copy(keyLight.position).normalize();
+    }
+    const [cx, cy, cz] = subjectBounds.centroid;
+    const camDist = Math.hypot(
+      camera.position.x - cx,
+      camera.position.y - cy,
+      camera.position.z - cz
+    );
+    const Rr = Math.min(95, Math.max(12, camDist * 1.15 + 7));
+    const sunDist = Math.max(40, Rr * 2.2);
+    keyLight.target.position.set(cx, cy, cz);
+    keyLight.position.set(
+      cx + keyDir.x * sunDist,
+      cy + keyDir.y * sunDist,
+      cz + keyDir.z * sunDist
+    );
+    const sc = keyLight.shadow.camera;
+    sc.left = -Rr;
+    sc.right = Rr;
+    sc.top = Rr;
+    sc.bottom = -Rr;
+    sc.near = Math.max(1, sunDist - Rr * 1.6);
+    sc.far = sunDist + Rr * 1.8;
+    sc.updateProjectionMatrix();
+    keyLight.shadow.normalBias = 0.02 * (Rr / 12);
+    keyLight.updateMatrixWorld(true);
+    keyLight.target.updateMatrixWorld(true);
+  }
+
+  const sunDirViewX = keyDir.dot(camRight);
+  const horizLen = Math.hypot(keyDir.x, keyDir.z);
+  const awayX = horizLen > 1e-4 ? -keyDir.x / horizLen : 0;
+  const awayZ = horizLen > 1e-4 ? -keyDir.z / horizLen : 0.02;
+  const sunElev = Math.max(0.15, Math.min(0.98, keyDir.y));
+  const shadowOffsetDist = Math.min(0.16, Math.max(0.04, 0.06 / Math.tan(Math.asin(sunElev))));
+  const shadowDx = awayX * shadowOffsetDist;
+  const shadowDz = awayZ * shadowOffsetDist;
 
   for (const item of activeObjects) {
     const isVisible = item.shotId === targetId;
@@ -793,14 +1268,22 @@ export function seek(t, shot, ctx = {}) {
       }
     }
 
-    for (const [actorId, rig] of item.actorObjects.entries()) {
+    const actorEntries = [...item.actorObjects.entries()];
+    const hasExplicitSpeaker = actorEntries.some(([aid, r]) => {
+      const ab = item.actorBasePlacements.get(aid)?.actor;
+      return (ab?.talking ?? r.group.userData.talkingOverride) === true;
+    });
+
+    actorEntries.forEach(([actorId, rig], idx) => {
       const st = solved.actorStates.get(actorId);
-      if (!st) continue;
+      if (!st) return;
       const baseMeta = item.actorBasePlacements.get(actorId);
       const baseScale = Number(baseMeta?.scale ?? 1.0);
       const vehType = st.ridingVehicle ? item.propPlacements.get(st.ridingVehicle)?.rendererType : null;
       const seatTune = vehType ? VEHICLE_SEAT_TUNE[vehType] : null;
-      const yFinal = seatTune ? Math.max(0, st.y + seatTune.yOffset) : st.y;
+      const yFinal = seatTune
+        ? (st.seatHeight > 0 ? st.y + Math.max(0, st.seatHeight - (seatTune.hipOffset ?? 0.30)) : Math.max(0, st.y))
+        : st.y;
       rig.group.position.set(st.x, yFinal, st.z);
       rig.group.rotation.y = st.rotationY;
       rig.group.scale.setScalar(seatTune ? baseScale * seatTune.scaleMul : baseScale);
@@ -810,14 +1293,38 @@ export function seek(t, shot, ctx = {}) {
 
       const actorBase = baseMeta?.actor;
       const talking =
-        rig.group.userData.talkingOverride !== undefined
-          ? Boolean(rig.group.userData.talkingOverride) && isSpeech
-          : isSpeech;
+        actorBase?.talking !== undefined
+          ? Boolean(actorBase.talking) && isSpeech
+          : rig.group.userData.talkingOverride !== undefined
+            ? Boolean(rig.group.userData.talkingOverride) && isSpeech
+            : isSpeech && !hasExplicitSpeaker && (actorEntries.length === 1 || idx === 0);
 
-      // Determine screen-relative facing for 2D character drawing
+      // Determine screen-relative facing, back-view, and local eye gaze for 2D character drawing
       actorForward.set(Math.sin(st.rotationY), 0, Math.cos(st.rotationY));
       const dotRight = actorForward.dot(camRight);
-      const derivedLookAt = dotRight < -0.22 ? "left" : dotRight > 0.22 ? "right" : actorBase?.lookAt || null;
+      const dotForward = actorForward.dot(camForward);
+      const facingDir = Math.abs(dotRight) <= 0.35 ? 1 : dotRight < 0 ? -1 : 1;
+      const inVehicle =
+        st.activeAction === "ride_moto" || st.pose === "ride_moto"
+          ? "moto"
+          : st.activeAction === "drive_car" || st.pose === "drive_car"
+            ? "car"
+            : null;
+      const frontView = Boolean(inVehicle && dotForward < -0.4 && Math.abs(dotRight) <= 0.5);
+      const headYaw = st.rotationY + (st.lookAtYaw || 0);
+      const headDotRight = Math.sin(headYaw) * camRight.x + Math.cos(headYaw) * camRight.z;
+      let derivedLookAt = actorBase?.lookAt || null;
+      if (frontView && Math.abs(dotRight) <= 0.35) {
+        derivedLookAt = "camera";
+      } else if (derivedLookAt === "camera") {
+        derivedLookAt = null;
+      } else if (Math.abs(headDotRight) > 0.18) {
+        const screenLook = headDotRight < 0 ? -1 : 1;
+        derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
+      } else if (derivedLookAt === "left" || derivedLookAt === "right") {
+        const screenLook = derivedLookAt === "left" ? -1 : 1;
+        derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
+      }
 
       let holdItem = actorHeldItem.get(actorId) || actorBase?.hold || null;
       if (actorBase) {
@@ -831,9 +1338,26 @@ export function seek(t, shot, ctx = {}) {
         }
       }
 
-      const animAction = st.activeAction === "approach_walk" ? "walk" : st.activeAction;
+      const animAction = st.activeAction;
+      const isFallOrLaunch =
+        st.pose === "knockback" ||
+        st.pose === "fall_down" ||
+        st.pose === "hit_launch" ||
+        animAction === "knockback" ||
+        animAction === "fall_down" ||
+        animAction === "hit_launch";
+      const pose = dotForward > 0.55 && !inVehicle && !st.ridingVehicle && !isFallOrLaunch ? "back-view" : st.pose;
+      const isBackView = pose === "back-view" || Boolean(actorBase?.silhouette);
+      const sideView = Boolean(
+        !isFallOrLaunch &&
+        !isBackView &&
+        Math.abs(dotRight) > 0.45 &&
+        (inVehicle === "moto"
+          ? !frontView
+          : !inVehicle && (Math.abs(dotRight) > 0.72 || ["sneak", "shove", "walk", "run"].includes(animAction)))
+      );
       rig.update({
-        pose: st.pose,
+        pose,
         action: animAction,
         hold: holdItem,
         expression: actorBase?.expression || null,
@@ -844,11 +1368,46 @@ export function seek(t, shot, ctx = {}) {
         progress: st.actionProgress,
         actionProgress: st.actionProgress,
         t,
+        inVehicle,
+        frontView,
+        sideView,
+        facingDir,
+        isMoving: Boolean(st.isWalking),
+        indicator: actorBase?.indicator || null,
+        silhouette: Boolean(actorBase?.silhouette),
+        holdHandsSide: st.holdHandSide || null,
+        holdHand: st.holdHandSide || "right",
+        faceStyle: actorBase?.faceStyle || null,
+        hitReact: st.hitReact || null,
       });
+      rig.setCardShade?.({
+        lighting: lightingName,
+        mood: moodName,
+        sunDirViewX,
+      });
+      rig.setShadowOffset?.(shadowDx, shadowDz);
       rig.faceCamera(camera.position);
-    }
+      const cardBias = seatTune?.cardForwardBias || 0;
+      if (cardBias > 0) {
+        const localScale = Math.max(0.1, rig.group.scale.x || 1);
+        const b = cardBias / localScale;
+        rig.cardMesh.position.set(
+          Math.sin(rig.cardMesh.rotation.y) * b,
+          0,
+          Math.cos(rig.cardMesh.rotation.y) * b
+        );
+      } else {
+        rig.cardMesh.position.set(0, 0, 0);
+      }
+    });
 
     for (const { rig } of item.actorWorlds.values()) {
+      rig.setCardShade?.({
+        lighting: lightingName,
+        mood: moodName,
+        sunDirViewX,
+      });
+      rig.setShadowOffset?.(shadowDx, shadowDz);
       rig.faceCamera(camera.position);
     }
 
@@ -907,7 +1466,34 @@ export function seek(t, shot, ctx = {}) {
     }
   }
 
-  renderer.render(scene, camera);
+  const [focusX, focusY, focusZ] = subjectBounds.centroid;
+  const focusDist =
+    Number.isFinite(Number(shot?.focusDist)) && Number(shot.focusDist) > 0
+      ? Number(shot.focusDist)
+      : Math.max(
+          1.0,
+          Math.hypot(camera.position.x - focusX, camera.position.y - focusY, camera.position.z - focusZ)
+        );
+
+  if (postPipeline) {
+    postPipeline.render(scene, camera, {
+      cameraType: camName,
+      focusDist,
+      mood: moodName,
+      lighting: lightingName,
+      effects,
+      exposure: grade?.exposure ?? renderer.toneMappingExposure,
+      vignetteStrength: grade?.vignetteStrength,
+      vignetteColor: grade?.vignetteColor,
+      t,
+      fogColor: scene.fog?.color ?? null,
+      fogNear: scene.fog?.isFog ? scene.fog.near : undefined,
+      fogFar: scene.fog?.isFog ? scene.fog.far : undefined,
+      fogDensity: scene.fog?.isFogExp2 ? scene.fog.density : undefined,
+    });
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 export function getSubjectBounds() {
@@ -1000,6 +1586,11 @@ export function getActiveState() {
 }
 
 export function dispose() {
+  setSkipToonInkEdges(false);
+  if (postPipeline) {
+    postPipeline.dispose();
+    postPipeline = null;
+  }
   if (gradeOverlay) {
     gradeOverlay.remove();
     gradeOverlay = null;
@@ -1010,10 +1601,17 @@ export function dispose() {
     for (const rig of item.actorObjects?.values() || []) rig.dispose();
     for (const { rig } of item.actorWorlds?.values() || []) rig.dispose();
     for (const m of item.vfxPool?.values() || []) {
-      m.geometry?.dispose();
-      m.material?.dispose();
+      const rootObj = m.group || m;
+      rootObj.traverse?.((node) => {
+        if (node.isMesh) {
+          node.geometry?.dispose?.();
+          if (Array.isArray(node.material)) node.material.forEach((mt) => mt?.dispose?.());
+          else node.material?.dispose?.();
+        }
+      });
     }
   }
+  disposeVfxResources();
   disposeBillboardSharedResources();
   disposePaintCache();
   clearPropGlbCache();
@@ -1027,6 +1625,8 @@ export function dispose() {
     sharedPropShadowMat = null;
   }
   activeBaseDir = "";
+  twoToneWorldMaterials.clear();
+  lastTwoToneKey = null;
   environmentTarget?.dispose();
   environmentTarget = null;
   activeObjects = [];

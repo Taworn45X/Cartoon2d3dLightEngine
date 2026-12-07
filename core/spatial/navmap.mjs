@@ -83,6 +83,57 @@ const STAGE_NAVMAPS = Object.freeze({
     ],
     staticObstacles: [],
   },
+  convenience_store: {
+    walkableZones: [
+      { id: "store_floor", kind: "tile", minX: -5.85, maxX: 5.85, minZ: -3.1, maxZ: 6.0 },
+      { id: "left_doorway_portal", kind: "portal", minX: -6.5, maxX: -5.6, minZ: -0.45, maxZ: 1.65 },
+      { id: "exterior_sidewalk", kind: "sidewalk", minX: -9.8, maxX: -6.25, minZ: -6.0, maxZ: 6.0 },
+    ],
+    portals: [
+      {
+        id: "left_doorway",
+        kind: "doorway",
+        side: "left",
+        x: -6.1,
+        z: 0.6,
+        minZ: -0.6,
+        maxZ: 1.8,
+        width: 2.4,
+        height: 2.5,
+        outside: [-7.4, 0.6],
+        inside: [-4.8, 0.6],
+      },
+    ],
+    roadLanes: [],
+    clearZones: [
+      { id: "left_doorway_clear", x: -6.1, z: 0.6, radius: 1.4 },
+    ],
+    staticObstacles: [
+      { id: "left_wall_back", x: -6.1, z: -5.55, w: 0.45, d: 9.9 },
+      { id: "left_wall_front", x: -6.1, z: 6.15, w: 0.45, d: 8.7 },
+      { id: "checkout_counter", x: -1.88, z: -2.05, w: 1.4, d: 0.85 },
+      { id: "snack_rack_1", x: 1.84, z: -2.05, w: 1.3, d: 0.7 },
+      { id: "snack_rack_2", x: 3.25, z: -2.65, w: 1.3, d: 0.7 },
+    ],
+  },
+  thai_market: {
+    walkableZones: [
+      { id: "market_pedestrian_lane", kind: "plaza", minX: -2.4, maxX: 2.4, minZ: -44, maxZ: 18 },
+      { id: "market_apron_front", kind: "plaza", minX: -3.2, maxX: 3.2, minZ: -1.2, maxZ: 12 },
+    ],
+    roadLanes: [],
+    clearZones: [
+      { id: "market_center_lane", x: 0, z: 0.6, radius: 2.2 },
+      { id: "t_junction", x: 0, z: -44, radius: 3.0 },
+    ],
+    staticObstacles: [
+      { id: "market_row_left", x: -3.75, z: -9.0, w: 1.8, d: 15.2 },
+      { id: "market_row_right", x: 3.75, z: -9.0, w: 1.8, d: 15.2 },
+      { id: "market_arch_l", x: -2.75, z: -4.2, w: 0.45, d: 0.45 },
+      { id: "market_arch_r", x: 2.75, z: -4.2, w: 0.45, d: 0.45 },
+      { id: "market_bin_l", x: -2.65, z: -0.8, w: 0.55, d: 0.55 },
+    ],
+  },
 });
 
 /**

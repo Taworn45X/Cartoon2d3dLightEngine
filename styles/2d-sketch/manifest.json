@@ -56,6 +56,7 @@
     "city_welcome_sign",
     "mor_lam_stage",
     "rmuti_campus",
+    "thai_market",
     "pedestal",
     "studio_stage"
   ],
@@ -105,6 +106,7 @@
     "building",
     "apartment",
     "shopfront",
+    "market_stall",
     "door",
     "doorframe",
     "interactive_door",
@@ -176,7 +178,8 @@
     "hold_hands",
     "dragged",
     "pushed",
-    "hit_launch"
+    "hit_launch",
+    "drinking"
   ],
   "expressions": [
     "neutral",
@@ -229,7 +232,8 @@
     "dragged",
     "shove",
     "pushed",
-    "hit_launch"
+    "hit_launch",
+    "drink"
   ],
   "handItems": [
     "magnifier",

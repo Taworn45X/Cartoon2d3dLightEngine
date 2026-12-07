@@ -115,12 +115,29 @@ const PUSH_IMPACT_SPECS = Object.freeze({
   hit_launch: { dist: 1.2, slideDiv: 1.0, peakY: 0.85 },
 });
 
-function resolvePushVector(targetId, x, z, rotationY, actorBasePlacements, propPlacements) {
+function findShoverId(actorId, actorBasePlacements) {
+  let fallbackShover = null;
+  for (const [peerId, peerBase] of actorBasePlacements.entries()) {
+    if (peerId === actorId) continue;
+    const peerSteps = normalizeActorSteps(peerBase.actor, peerBase);
+    for (const ps of peerSteps) {
+      if (ps.type !== "shove") continue;
+      if (ps.target === actorId) return peerId;
+      if (!ps.target && !fallbackShover) fallbackShover = peerId;
+    }
+  }
+  return fallbackShover;
+}
+
+function resolvePushVector(targetId, x, z, rotationY, actorBasePlacements, propPlacements, carryOver = null) {
   let pushX = -Math.sin(rotationY);
   let pushZ = -Math.cos(rotationY);
   let hitFacing = null;
   if (targetId) {
-    const src = actorBasePlacements.get(targetId) || propPlacements.get(targetId);
+    const actorBase = actorBasePlacements.get(targetId);
+    const src = actorBase
+      ? resolveActorInit(targetId, actorBase, carryOver)
+      : propPlacements.get(targetId);
     if (src) {
       const dx = x - src.x;
       const dz = z - src.z;
@@ -284,7 +301,7 @@ export function normalizeActorSteps(actor, basePlacement) {
     if (actor.action === "walk_in" && !from) {
       const dir = actor.enterFrom === "right" ? 1 : -1;
       from = [basePlacement.x + dir * 2.2, basePlacement.z];
-      to = [basePlacement.x, basePlacement.z];
+      to = Array.isArray(actor.to) ? actor.to : [basePlacement.x, basePlacement.z];
     }
     steps.push({
       type: actor.action,
@@ -756,7 +773,8 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
     // Impact displacement: knockback / fall_down / pushed / hit_launch
     if (st.type in PUSH_IMPACT_SPECS) {
       const spec = PUSH_IMPACT_SPECS[st.type];
-      const { pushX, pushZ, hitFacing } = resolvePushVector(st.target, x, z, rotationY, actorBasePlacements, propPlacements);
+      const pushSourceId = st.target || (st.type === "pushed" ? findShoverId(actorId, actorBasePlacements) : null);
+      const { pushX, pushZ, hitFacing } = resolvePushVector(pushSourceId, x, z, rotationY, actorBasePlacements, propPlacements, carryOver);
       const startPt = st.from || [x, z];
       const endPt = st.to || [startPt[0] + pushX * spec.dist, startPt[1] + pushZ * spec.dist];
       const baseY = init.y;
@@ -773,7 +791,7 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         activeAction = st.type;
         actionProgress = u;
         activePose = st.pose || st.type;
-        activeTarget = st.target;
+        activeTarget = pushSourceId;
       } else if (evalP > st.end) {
         if (hitFacing !== null) rotationY = hitFacing;
         x = endPt[0];
@@ -782,7 +800,7 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
         sitBlend = 0;
         seatedOn = null;
         seatHeight = null;
-        activePose = st.pose || st.type;
+        activePose = st.type === "pushed" ? (st.pose || "idle") : (st.pose || st.type);
       }
       continue;
     }

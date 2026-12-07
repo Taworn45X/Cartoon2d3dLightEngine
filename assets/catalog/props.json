@@ -49,6 +49,7 @@
     { "id": "prop_racing_pickup", "version": "1.0.0", "rendererType": "racing_pickup", "category": "vehicle", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "midground", "bounds": { "w": 1.8, "h": 1.45, "d": 3.75 }, "defaultScale": 1.0 },
     { "id": "prop_character", "version": "1.0.0", "rendererType": "character", "category": "character", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.65, "h": 1.62, "d": 0.45 }, "defaultScale": 1.0 },
     { "id": "prop_thai_sword", "version": "1.0.0", "rendererType": "thai_sword", "category": "hand_item", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.16, "h": 1.05, "d": 0.16 }, "defaultScale": 1.0 },
-    { "id": "prop_wooden_staff", "version": "1.0.0", "rendererType": "wooden_staff", "category": "hand_item", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.14, "h": 1.45, "d": 0.14 }, "defaultScale": 1.0 }
+    { "id": "prop_wooden_staff", "version": "1.0.0", "rendererType": "wooden_staff", "category": "hand_item", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "foreground", "bounds": { "w": 0.14, "h": 1.45, "d": 0.14 }, "defaultScale": 1.0 },
+    { "id": "prop_market_stall", "version": "1.0.0", "rendererType": "market_stall", "category": "shop", "anchor": "bottom-center", "facing": "+Z", "defaultLayer": "midground", "bounds": { "w": 2.3, "h": 2.45, "d": 1.35 }, "defaultScale": 1.0 }
   ]
 }

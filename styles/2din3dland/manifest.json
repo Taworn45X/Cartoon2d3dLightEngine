@@ -50,6 +50,7 @@
     "city_welcome_sign",
     "mor_lam_stage",
     "rmuti_campus",
+    "thai_market",
     "pedestal",
     "studio_stage"
   ],
@@ -118,6 +119,7 @@
     "dek_waen_moto",
     "civic_car",
     "racing_pickup",
+    "market_stall",
     "forma_custom"
   ],
   "lighting": [
@@ -164,7 +166,9 @@
     "hold_hands",
     "dragged",
     "pushed",
-    "hit_launch"
+    "hit_launch",
+    "drinking",
+    "back-view"
   ],
   "expressions": [
     "neutral",
@@ -224,7 +228,8 @@
     "dragged",
     "shove",
     "pushed",
-    "hit_launch"
+    "hit_launch",
+    "drink"
   ],
   "handItems": [
     "magnifier",

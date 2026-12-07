@@ -9,6 +9,14 @@
  */
 
 const textureCache = new Map();
+let globalSkipInkEdges = false;
+
+/**
+ * Enable or disable skipping `EdgesGeometry` line outlines when screen-space `InkPass` is active.
+ */
+export function setSkipToonInkEdges(skip = false) {
+  globalSkipInkEdges = Boolean(skip);
+}
 
 function makePrng(seed) {
   let s = (seed * 9301 + 49297) % 233280 || 1;
@@ -115,10 +123,13 @@ export function getWideGroundTexture(THREE, kind = "grass", baseHex = "#4f7a3e")
 
 /**
  * Add subtle cartoon ink outlines (`EdgesGeometry`) to major 3D meshes in `rootGroup`.
- * Skips `userData.noInk`, lines/points/sprites, transparent meshes, and tiny details.
+ * Skips `userData.noInk`, lines/points/sprites, transparent meshes, tiny details,
+ * and skips entirely when `opts.skipEdges` (or `setSkipToonInkEdges(true)`) is active.
  */
 export function applyToonInkOutlines(THREE, rootGroup, opts = {}) {
   if (!rootGroup) return;
+  const skipEdges = opts.skipEdges !== undefined ? Boolean(opts.skipEdges) : globalSkipInkEdges;
+  if (skipEdges) return;
   const thresholdAngle = opts.thresholdAngle ?? 32;
   const opacity = opts.opacity ?? 0.34;
   const color = opts.color ?? 0x1c1917;
