@@ -6,7 +6,7 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 # LightEngine Core
 
 ## Pipeline (`init` -> `validate` -> `make`)
-1. Run `<cli> init <proj> --style <2d-sketch|2d-atmos|3d-diorama>` to generate a valid starter `projects/<proj>/storyboard.json` + print allowed enums.
+1. Run `<cli> init <proj> --style <2d-sketch|2d-atmos|3d-diorama|2din3dland>` to generate a valid starter `projects/<proj>/storyboard.json` + print allowed enums.
 2. Edit `storyboard.json` using **one** style skill's exact enums.
 3. Run `<cli> make <storyboard.json|dir>` (runs `validate` -> `voice` -> `forma-build` if 3D -> `render` -> `luma-check` + `540x960` `sheet.jpg`).
 4. Or run steps individually: `validate` (`<50ms` + closest-match hints) -> `voice` (`edge-tts` + Thai LCS + `mix.wav` + `.srt`) -> `render` (`1080x1920` single-pass + QA) -> `frames` (`sheet.jpg`).
@@ -19,7 +19,7 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 | Step | Command & Verified Flags |
 | :--- | :--- |
 | Doctor | `<cli> doctor` |
-| Init Starter | `<cli> init <slug> [--style 2d-sketch\|2d-atmos\|3d-diorama] [--template comedy\|horror\|action\|explainer\|street_race] [--force]` *(beat blueprint — always replace plot/scenes/outfits/dialogue for each new story)* |
+| Init Starter | `<cli> init <slug> [--style 2d-sketch\|2d-atmos\|3d-diorama\|2din3dland] [--template comedy\|horror\|action\|explainer\|street_race] [--force]` *(beat blueprint — always replace plot/scenes/outfits/dialogue for each new story)* |
 | Validate | `<cli> validate <storyboard.json\|dir> [--fix]` *(`--fix` auto-snaps enum typos, fills missing `id`/`key`, and spreads overlapping `at` slots)* |
 | Lock Assets | `<cli> lock <storyboard.json\|dir> [--seed <int>]` |
 | Voice | `<cli> voice <storyboard.json\|dir> [--force] [--tempo <n>]` |
@@ -30,11 +30,11 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 | Luma / Contact QA | `node core/qa/luma-check.mjs --video <final.mp4> [--samples 8]` · `node core/qa/sheet.mjs --video <final.mp4> [--out <sheet.jpg>] [--cols 4] [--rows 4]` |
 
 ## `storyboard.json` Schema (`additionalProperties: false`)
-- **Root (req)**: `meta`, `style` (`"2d-sketch"|"2d-atmos"|"3d-diorama"`), `mood` (in style manifest), `voice`, `shots` (>=1). Optional: `music`, `seed` (int), `cast` (reusable character map, shared across 2D & 3D), `assetLock` (pinned catalog hashes via `cli lock`).
+- **Root (req)**: `meta`, `style` (`"2d-sketch"|"2d-atmos"|"3d-diorama"|"2din3dland"`), `mood` (in style manifest), `voice`, `shots` (>=1). Optional: `music`, `seed` (int), `cast` (reusable character map, shared across 2D & 3D), `assetLock` (pinned catalog hashes via `cli lock`).
 - **`meta`**: `{ title (str), fps (1..120), width (120..4096), height (120..4096) }`.
 - **`voice`**: `{ provider ("edge"|"piper"|"sapi"; "edge" active), id ("th-TH-PremwadeeNeural"|"th-TH-NiwatNeural"), rateCharsPerSec? (0..40, 14.4), pitch? ("+0Hz"), edgeRate? ("+0%") }`.
 - **`music`**: `{ mood? ("dread"|"hollow"|"calm"|"playful"|"none"), level? (0..1, 0.18), hushPauseSec? (0..30, 1.5) }`.
-- **`shots[]`**: `{ id (unique), key (unique), t (str), scene (manifest), mood?, say?, pause? (0..30), sfx?, camera? (manifest, "static"), pose? (manifest), lighting? (manifest), effects? (manifest), chips? ([str|{ text, small?, atWord?, atProgress? }]), counter? ({ from?, to, prefix?, suffix?, atWord?, atProgress?, dur?, y?, color? }), transition? ("dip-to-black"|"none"), actors? ([{ id?, cast, outfit?, hair? ({ style?, color?, glb?, scale?, offset? }), accessories?, pose?, expression?, faceStyle? ("3d"|"decal"), action?, hold?, holdGlb?, target?, object?, seatOn?, seatSlot?, from?, to?, waypoints?, actionStart?, actionEnd?, sequence?, indicator?, silhouette?, talking?, at?, layer?, facing?, x?, y?, z?, scale? }]), props? ([{ id?, type? (manifest), asset? (catalog id@ver), at?, layer?, facing?, scale?, x?, y?, z?, rotationY? }]), items? ([{ id, type, x?, y?, z?, onProp?, owner?, scale? }]), forma_parts? ([{ id, pipe }], 3d-diorama) }`.
+- **`shots[]`**: `{ id (unique), key (unique), t (str), scene (manifest), mood?, say?, pause? (0..30), sfx?, camera? (manifest, "static"), slowPush? (bool, default true), whipPan? ({ dir, at?, durFrames?, strength? }), reactionLeadFrames? (0..3, default 2), pose? (manifest), lighting? (manifest), effects? (manifest), chips? ([str|{ text, small?, atWord?, atProgress? }]), counter? ({ from?, to, prefix?, suffix?, atWord?, atProgress?, dur?, y?, color? }), transition? ("dip-to-black"|"none"), actors? ([{ id?, cast, outfit?, hair? ({ style?, color?, glb?, scale?, offset? }), accessories?, pose?, expression?, faceStyle? ("3d"|"decal"|"bean"), action?, hold?, holdGlb?, target?, object?, seatOn?, seatSlot?, from?, to?, waypoints?, actionStart?, actionEnd?, sequence?, indicator?, silhouette?, talking?, at?, layer?, facing?, x?, y?, z?, scale? }]), props? ([{ id?, type? (manifest), asset? (catalog id@ver), at?, layer?, facing?, scale?, x?, y?, z?, rotationY? }]), items? ([{ id, type, x?, y?, z?, onProp?, owner?, scale? }]), forma_parts? ([{ id, pipe }], 3d-diorama) }`.
 - **Automatic Audio-Driven & Scene-Alive Polish**: `voice`/`render` automatically extract `timing.speechEnvelope` for real voice lip-sync (both 2D & 3D, with sine-wave fallback), add scene-matched ambience/footsteps, apply dynamic camera impact punch during `sword_clash` & `cast_spell` (`0.40..0.72`), enable subtle auto look-at between co-starring actors (opt out with `lookAt: "camera"`), add 3D practical stage lights, and render Thai comic SFX impact pop-ups in 2D (`shots[].comicSfx: false` to disable).
 
 ## Medium-Model Quality Rules & Progressive References
