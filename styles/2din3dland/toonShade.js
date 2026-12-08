@@ -315,8 +315,8 @@ export const LIGHTING_TOON_OVERRIDES = Object.freeze({
   }),
   sunset: Object.freeze({
     lit: [1.42, 0.86, 0.54],
-    shade: [0.28, 0.3, 0.68],
-    lift: [0.035, 0.03, 0.07],
+    shade: [0.26, 0.28, 0.76],
+    lift: [0.04, 0.03, 0.09],
     sideK: 0.82,
     term: 0.14,
     bounce: [0.04, 0.02, 0],

@@ -42,6 +42,10 @@ Pre-tuned 9:16 Three.js stages with `PCFSoftShadowMap`, compound 3D props (furni
   "mood": "warm",
   "voice": { "provider": "edge", "id": "th-TH-NiwatNeural", "rateCharsPerSec": 14.4, "pitch": "+0Hz" },
   "music": { "mood": "calm", "level": 0.16, "hushPauseSec": 1.5 },
+  "cast": {
+    "mint": { "character": "char_mint@1.0.0", "outfit": "outfit_casual_hoodie@1.0.0" },
+    "ton": { "character": "char_ton@1.0.0", "outfit": "outfit_street_jacket@1.0.0" }
+  },
   "shots": [
     {
       "id": "s1",
@@ -49,15 +53,15 @@ Pre-tuned 9:16 Three.js stages with `PCFSoftShadowMap`, compound 3D props (furni
       "t": "หน้าบ้านหลังนี้มี [ความลับ] ซ่อนอยู่",
       "pause": 0.3,
       "scene": "street",
+      "staging": "confront",
       "camera": "slow-push",
       "lighting": "sunset",
-      "pose": "pointing",
-      "props": [
-        { "type": "house", "at": "center", "scale": 1.0 },
-        { "type": "character", "at": "left", "scale": 1.0 },
-        { "type": "streetlamp", "at": "right", "scale": 1.0 }
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ton", "cast": "ton" }
       ]
     }
   ]
 }
 ```
+> **Spatial Rule:** Never spawn `house`, `building`, `apartment`, `shopfront`, `tree`, or `streetlamp` inside `props[]` on prebuilt stages (`street`, `isaan_village`, `thai_market`, `living_room`, etc.)—those worlds already include buildings, roads, and trees. Use `shot.staging` (`dialogue`, `argue`, `chase`, `walk_together`, `confront`, `sit_talk`, `hand_over`, `spill`, `pass_by`) for multi-actor movement and interaction.

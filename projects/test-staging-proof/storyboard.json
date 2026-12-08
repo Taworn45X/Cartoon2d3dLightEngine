@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "title": "ทดสอบ 3/4 Dialogue + BodySide Chase + HandOver + Backlit Sunset",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "warm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ploy": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_school_uniform@1.0.0",
+      "faceStyle": "bean"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "วิ่งไล่กันกลาง [หมู่บ้าน] ก่อนหยุดคุยกัน",
+      "pause": 0.2,
+      "sfx": "whoosh",
+      "scene": "isaan_village",
+      "staging": "chase",
+      "camera": "wide-establish",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ton", "cast": "ton" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "มาถึง [ตลาดนัด] ก็หันคุยเถียงกันแบบเห็นหน้าชัด",
+      "pause": 0.2,
+      "sfx": "pop",
+      "scene": "thai_market",
+      "staging": "argue",
+      "lighting": "studio-key",
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": true,
+          "expressionBeats": [{ "atWord": "เถียง", "expression": "angry" }]
+        },
+        { "id": "ton", "cast": "ton" }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "เข้ามาคุยใน [ห้องนั่งเล่น] ทั้งสามคนครับ",
+      "pause": 0.2,
+      "scene": "living_room",
+      "staging": "dialogue",
+      "camera": "static",
+      "lighting": "warm_desk",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ploy", "cast": "ploy" },
+        { "id": "ton", "cast": "ton" }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "สุดท้ายก็ยื่น [แก้วกาแฟ] คืนให้กันหน้าปากซอย",
+      "pause": 0.25,
+      "sfx": "ding",
+      "scene": "street",
+      "staging": "hand_over",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "hold": "coffee_cup" },
+        { "id": "ton", "cast": "ton" }
+      ]
+    }
+  ]
+}

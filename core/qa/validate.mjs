@@ -14,6 +14,12 @@ import {
   normalizeActorSteps,
   resolveShotInputs,
 } from "../../styles/3d-diorama/interactions.js";
+import {
+  VALID_STAGING_PRESETS,
+  isArchitecturePropForbiddenOnStage,
+  areScenesWorldCompatible,
+  suggestCompatibleScene,
+} from "../spatial/staging.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
@@ -44,6 +50,22 @@ const VALID_ENTER_FROM = ["left", "right"];
 const VALID_SEAT_SLOTS = ["left", "center", "right"];
 const VALID_FACE_STYLES = ["3d", "decal", "bean"];
 const VALID_WHIP_PAN_DIRS = ["left", "right", "up", "down"];
+const VALID_SFX = ["tick", "pop", "blip", "ding", "chime", "whoosh", "knock", "thud", "footstep"];
+const SFX_ALIAS_MAP = {
+  boom: "thud",
+  bang: "thud",
+  slam: "thud",
+  crash: "thud",
+  hit: "thud",
+  swoosh: "whoosh",
+  bell: "chime",
+  dingdong: "ding",
+  step: "footstep",
+};
+const VALID_TRANSITIONS = ["dip-to-black", "flash", "crossfade", "none"];
+const VALID_FX_CARD_TYPES = ["burst", "stars", "splash", "notes", "dust"];
+const VALID_FOREGROUND_MODES = ["none", "bush", "leaves", "cart", "railing", "auto"];
+const VALID_CROWD_MODES = ["none", "sparse", "market", "street"];
 const SEATABLE_TYPES = new Set(["chair", "sofa", "bench", "bed", "hospital_bed"]);
 const VEHICLE_TYPES = new Set(["dek_waen_moto", "civic_car", "racing_pickup", "car"]);
 const DOOR_TYPES = new Set(["interactive_door", "doorframe"]);
@@ -388,6 +410,12 @@ export function validateStoryboard(input, options = {}) {
         }
       }
 
+      if (shot.staging !== undefined) {
+        if (!isStr(shot.staging) || !VALID_STAGING_PRESETS.includes(shot.staging)) {
+          errors.push(`${p}.staging: "${shot.staging}" is not valid.${closestMatch(shot.staging, VALID_STAGING_PRESETS)} Allowed: ${VALID_STAGING_PRESETS.join(", ")}`);
+        }
+      }
+
       if (shot.lighting !== undefined) {
         if (!isStr(shot.lighting)) {
           errors.push(`${p}.lighting: must be a non-empty string.`);
@@ -401,6 +429,37 @@ export function validateStoryboard(input, options = {}) {
           errors.push(`${p}.mood: must be a non-empty string.`);
         } else if (manifest && Array.isArray(manifest.moods) && !manifest.moods.includes(shot.mood)) {
           errors.push(`${p}.mood: "${shot.mood}" is not valid for style "${sb.style}".${closestMatch(shot.mood, manifest.moods)} Allowed: ${manifest.moods.join(", ")}`);
+        }
+      }
+
+      if (shot.sfx !== undefined) {
+        if (!isStr(shot.sfx)) {
+          errors.push(`${p}.sfx: must be a non-empty string.`);
+        } else {
+          const sfxBase = shot.sfx.split("@")[0].trim();
+          if (!VALID_SFX.includes(sfxBase)) {
+            const alias = SFX_ALIAS_MAP[sfxBase];
+            const hint = alias ? ` Did you mean "${alias}"?` : closestMatch(sfxBase, VALID_SFX);
+            errors.push(`${p}.sfx: "${shot.sfx}" is not a valid sfx.${hint} Allowed: ${VALID_SFX.join(", ")}`);
+          }
+        }
+      }
+
+      if (idx >= 1) {
+        const prevShot = sb.shots[idx - 1];
+        if (
+          isObj(prevShot) &&
+          isStr(prevShot.scene) &&
+          isStr(shot.scene) &&
+          prevShot.scene !== shot.scene &&
+          shot.transition !== "crossfade" &&
+          shot.transition !== "dip-to-black" &&
+          !areScenesWorldCompatible(prevShot.scene, shot.scene)
+        ) {
+          const suggested = suggestCompatibleScene(prevShot.scene, shot.scene);
+          warnings.push(
+            `${p}.scene: "${prevShot.scene}" -> "${shot.scene}" jumps across incompatible location worlds without transition "crossfade"/"dip-to-black". Suggested compatible scene: "${suggested}".`
+          );
         }
       }
 
@@ -436,8 +495,70 @@ export function validateStoryboard(input, options = {}) {
         }
       }
 
-      if (shot.transition !== undefined && shot.transition !== "dip-to-black" && shot.transition !== "none") {
-        errors.push(`${p}.transition: invalid "${shot.transition}". Allowed: dip-to-black, none`);
+      if (shot.transition !== undefined && !VALID_TRANSITIONS.includes(shot.transition)) {
+        errors.push(`${p}.transition: invalid "${shot.transition}".${closestMatch(shot.transition, VALID_TRANSITIONS)} Allowed: ${VALID_TRANSITIONS.join(", ")}`);
+      }
+
+      if (shot.foreground !== undefined && !VALID_FOREGROUND_MODES.includes(shot.foreground)) {
+        errors.push(`${p}.foreground: invalid "${shot.foreground}".${closestMatch(shot.foreground, VALID_FOREGROUND_MODES)} Allowed: ${VALID_FOREGROUND_MODES.join(", ")}`);
+      }
+
+      if (shot.crowd !== undefined && !VALID_CROWD_MODES.includes(shot.crowd)) {
+        errors.push(`${p}.crowd: invalid "${shot.crowd}".${closestMatch(shot.crowd, VALID_CROWD_MODES)} Allowed: ${VALID_CROWD_MODES.join(", ")}`);
+      }
+
+      if (shot.cameraBeats !== undefined) {
+        if (!Array.isArray(shot.cameraBeats)) {
+          errors.push(`${p}.cameraBeats: must be an array.`);
+        } else {
+          shot.cameraBeats.forEach((beat, bi) => {
+            const bp = `${p}.cameraBeats[${bi}]`;
+            if (!isObj(beat)) {
+              errors.push(`${bp}: must be an object.`);
+              return;
+            }
+            if (beat.at !== undefined && (!isNum(beat.at) || beat.at < 0 || beat.at > 1)) {
+              errors.push(`${bp}.at: must be a finite number in [0, 1].`);
+            }
+            if (beat.at === undefined && !isStr(beat.atWord)) {
+              errors.push(`${bp}: must provide either "at" in [0, 1] or non-empty "atWord".`);
+            }
+            if (!isStr(beat.camera)) {
+              errors.push(`${bp}.camera: must be a non-empty string.`);
+            } else if (manifest && Array.isArray(manifest.cameras) && !manifest.cameras.includes(beat.camera)) {
+              errors.push(`${bp}.camera: "${beat.camera}" is not valid for style "${sb.style}".${closestMatch(beat.camera, manifest.cameras)}`);
+            }
+            if (beat.dur !== undefined && (!isNum(beat.dur) || beat.dur < 0 || beat.dur > 1)) {
+              errors.push(`${bp}.dur: must be a finite number in [0, 1].`);
+            }
+            if (beat.cut !== undefined && typeof beat.cut !== "boolean") {
+              errors.push(`${bp}.cut: must be a boolean.`);
+            }
+          });
+        }
+      }
+
+      if (shot.fxCards !== undefined) {
+        if (!Array.isArray(shot.fxCards)) {
+          errors.push(`${p}.fxCards: must be an array.`);
+        } else {
+          shot.fxCards.forEach((fx, fi) => {
+            const fp = `${p}.fxCards[${fi}]`;
+            if (!isObj(fx)) {
+              errors.push(`${fp}: must be an object.`);
+              return;
+            }
+            if (!isStr(fx.type) || !VALID_FX_CARD_TYPES.includes(fx.type)) {
+              errors.push(`${fp}.type: "${fx.type}" is not valid.${closestMatch(fx.type, VALID_FX_CARD_TYPES)} Allowed: ${VALID_FX_CARD_TYPES.join(", ")}`);
+            }
+            if (fx.at !== undefined && (!isNum(fx.at) || fx.at < 0 || fx.at > 1)) {
+              errors.push(`${fp}.at: must be a finite number in [0, 1].`);
+            }
+            if (fx.dur !== undefined && (!isNum(fx.dur) || fx.dur <= 0 || fx.dur > 1)) {
+              errors.push(`${fp}.dur: must be a finite number in (0, 1].`);
+            }
+          });
+        }
       }
 
       if (shot.actors !== undefined) {
@@ -473,6 +594,35 @@ export function validateStoryboard(input, options = {}) {
             }
             if (actor.faceStyle !== undefined && !VALID_FACE_STYLES.includes(actor.faceStyle)) {
               errors.push(`${ap}.faceStyle: invalid "${actor.faceStyle}".${closestMatch(actor.faceStyle, VALID_FACE_STYLES)} Allowed: ${VALID_FACE_STYLES.join(", ")}`);
+            }
+            if (actor.limbStyle !== undefined && actor.limbStyle !== "tube" && actor.limbStyle !== "stick") {
+              errors.push(`${ap}.limbStyle: invalid "${actor.limbStyle}". Allowed: tube, stick`);
+            }
+            if (actor.submerge !== undefined && (!isNum(actor.submerge) || actor.submerge < 0 || actor.submerge > 0.75)) {
+              errors.push(`${ap}.submerge: must be a finite number in [0, 0.75].`);
+            }
+            if (actor.expressionBeats !== undefined) {
+              if (!Array.isArray(actor.expressionBeats)) {
+                errors.push(`${ap}.expressionBeats: must be an array.`);
+              } else {
+                const VALID_EXPRESSIONS = manifest?.expressions || ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"];
+                actor.expressionBeats.forEach((eb, ebi) => {
+                  const ebp = `${ap}.expressionBeats[${ebi}]`;
+                  if (!isObj(eb)) {
+                    errors.push(`${ebp}: must be an object.`);
+                    return;
+                  }
+                  if (!isStr(eb.expression) || !VALID_EXPRESSIONS.includes(eb.expression)) {
+                    errors.push(`${ebp}.expression: "${eb.expression}" is not valid.${closestMatch(eb.expression, VALID_EXPRESSIONS)}`);
+                  }
+                  if (eb.at !== undefined && (!isNum(eb.at) || eb.at < 0 || eb.at > 1)) {
+                    errors.push(`${ebp}.at: must be a finite number in [0, 1].`);
+                  }
+                  if (eb.at === undefined && !isStr(eb.atWord)) {
+                    errors.push(`${ebp}: must provide either "at" in [0, 1] or non-empty "atWord".`);
+                  }
+                });
+              }
             }
             if (actor.action !== undefined && manifest && Array.isArray(manifest.actions) && !manifest.actions.includes(actor.action)) {
               errors.push(`${ap}.action: "${actor.action}" is not valid.${closestMatch(actor.action, manifest.actions)} Allowed: ${manifest.actions.join(", ")}`);
@@ -1023,10 +1173,57 @@ export function sanitizeStoryboard(input, options = {}) {
 
       if (manifest) {
         snapField(shot, "scene", manifest.scenes, `${sp}.scene`, manifest.scenes[0]);
+        if (idx >= 1) {
+          const prevShot = sb.shots[idx - 1];
+          if (
+            isObj(prevShot) &&
+            isStr(prevShot.scene) &&
+            isStr(shot.scene) &&
+            prevShot.scene !== shot.scene &&
+            shot.transition !== "crossfade" &&
+            shot.transition !== "dip-to-black" &&
+            !areScenesWorldCompatible(prevShot.scene, shot.scene)
+          ) {
+            const nextScene = suggestCompatibleScene(prevShot.scene, shot.scene);
+            fixes.push(`${sp}.scene: "${shot.scene}" -> "${nextScene}" (world continuity with "${prevShot.scene}")`);
+            shot.scene = nextScene;
+          }
+        }
         snapField(shot, "camera", manifest.cameras, `${sp}.camera`, "static");
         snapField(shot, "lighting", manifest.lighting, `${sp}.lighting`);
         snapField(shot, "mood", manifest.moods, `${sp}.mood`);
         snapField(shot, "pose", manifest.poses, `${sp}.pose`);
+        if (shot.staging !== undefined) {
+          snapField(shot, "staging", VALID_STAGING_PRESETS, `${sp}.staging`);
+        }
+        if (shot.transition !== undefined) {
+          snapField(shot, "transition", VALID_TRANSITIONS, `${sp}.transition`, "none");
+        }
+        if (shot.foreground !== undefined) {
+          snapField(shot, "foreground", VALID_FOREGROUND_MODES, `${sp}.foreground`, "none");
+        }
+        if (shot.crowd !== undefined) {
+          snapField(shot, "crowd", VALID_CROWD_MODES, `${sp}.crowd`, "none");
+        }
+        if (shot.sfx !== undefined) {
+          const sfxStr = typeof shot.sfx === "string" ? shot.sfx : "";
+          const atIdx = sfxStr.indexOf("@");
+          const sfxBase = (atIdx >= 0 ? sfxStr.slice(0, atIdx) : sfxStr).trim();
+          const sfxSuffix = atIdx >= 0 ? sfxStr.slice(atIdx) : "";
+          if (!VALID_SFX.includes(sfxBase)) {
+            const alias = SFX_ALIAS_MAP[sfxBase.toLowerCase()];
+            const nextBase = alias || findClosestEnum(sfxBase, VALID_SFX) || "pop";
+            fixes.push(`${sp}.sfx: "${shot.sfx}" -> "${nextBase}${sfxSuffix}"`);
+            shot.sfx = `${nextBase}${sfxSuffix}`;
+          }
+        }
+        if (Array.isArray(shot.cameraBeats)) {
+          shot.cameraBeats.forEach((beat, bi) => {
+            if (isObj(beat) && beat.camera !== undefined) {
+              snapField(beat, "camera", manifest.cameras, `${sp}.cameraBeats[${bi}].camera`, "static");
+            }
+          });
+        }
 
         if (Array.isArray(shot.effects)) {
           const cleanFx = [];
@@ -1049,6 +1246,18 @@ export function sanitizeStoryboard(input, options = {}) {
       }
 
       if (Array.isArray(shot.props) && manifest) {
+        if (is3DLikeStyle(sb.style)) {
+          const keptProps = [];
+          for (let pi = 0; pi < shot.props.length; pi++) {
+            const pr = shot.props[pi];
+            if (isObj(pr) && pr.type && isArchitecturePropForbiddenOnStage(shot.scene, pr.type)) {
+              fixes.push(`${sp}.props[${pi}]: removed forbidden architecture prop "${pr.type}" on prebuilt stage "${shot.scene}"`);
+              continue;
+            }
+            keptProps.push(pr);
+          }
+          shot.props = keptProps;
+        }
         shot.props.forEach((pr, pi) => {
           if (!isObj(pr)) return;
           if (pr.type !== undefined) snapField(pr, "type", manifest.props, `${sp}.props[${pi}].type`);
@@ -1080,6 +1289,19 @@ export function sanitizeStoryboard(input, options = {}) {
             fixes.push(`${ap}.actionStart/End: [${actor.actionStart}, ${actor.actionEnd}] -> [0, 1]`);
             actor.actionStart = 0;
             actor.actionEnd = 1;
+          }
+          if (is3DLikeStyle(sb.style) && (actor.pose === "running" || actor.pose === "walking") &&
+              !actor.action && !Array.isArray(actor.sequence) && !Array.isArray(actor.from) && !Array.isArray(actor.to)) {
+            const baseX = actor.at === "left" ? -1.2 : actor.at === "right" ? 1.2 : 0;
+            const baseZ = 0.55 + (ai % 2) * 0.2;
+            const dir = actor.facing === "left" ? -1 : 1;
+            actor.action = actor.pose === "running" ? "run" : "walk";
+            actor.actionStart = 0;
+            actor.actionEnd = 1;
+            actor.from = [+(baseX - dir * 1.4).toFixed(2), baseZ];
+            actor.to = [+(baseX + dir * 1.4).toFixed(2), baseZ];
+            if (!actor.facing) actor.facing = dir > 0 ? "right" : "left";
+            fixes.push(`${ap}: upgraded static pose "${actor.pose}" to moving "${actor.action}" from [${actor.from.join(",")}] to [${actor.to.join(",")}]`);
           }
           if (Array.isArray(actor.sequence) && manifest) {
             actor.sequence.forEach((st, si) => {

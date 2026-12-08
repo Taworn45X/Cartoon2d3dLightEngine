@@ -2021,10 +2021,11 @@ function drawBeanTaperedBrow(ctx, x0, y0, cx, cy, x1, y1, color, baseW = 3.2) {
   ctx.restore();
 }
 
-function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed, isBean = false, ink = null }) {
-  const lidCover = !["shock", "pop", "surprised", "cool", "sleepy"].includes(expr)
+function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed, isBean = false, ink = null, forceBlinkCover = 0 }) {
+  const baseLidCover = !["shock", "pop", "surprised", "cool", "sleepy"].includes(expr)
     ? computeBlinkLidCover(t, seed)
     : 0;
+  const lidCover = Math.max(Number(forceBlinkCover) || 0, baseLidCover);
   const fullBlink = lidCover >= 1;
   const halfBlink = lidCover > 0 && lidCover < 1;
   const eyeColor = face.eyeColor || "#111827";
@@ -2127,7 +2128,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
               ? (lookShift < 0 ? -4.4 : 4.4)
               : expr === "whistle"
                 ? 2.2
-                : lookShift * 0.16);
+                : Math.max(-4.8, Math.min(4.8, lookShift * 0.42)));
       const gazeX = isSideView ? rawGazeX * eyeScaleX : rawGazeX;
       const gazeY = expr === "whistle" || expr === "side" ? -1.5 : 1;
       const irisR = expr === "pop"
@@ -2150,13 +2151,15 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.ellipse(ex + gazeX, eyeY + gazeY, irisRx * 0.54, irisR * 0.54, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(ex + gazeX - irisRx * 0.38, eyeY + gazeY - 1 - irisR * 0.42, Math.max(1.5, irisRx * 0.4), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(ex + gazeX + irisRx * 0.42, eyeY + gazeY - 1 + irisR * 0.42, Math.max(0.9, irisRx * 0.2), 0, Math.PI * 2);
-      ctx.fill();
+      if (!isBean) {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(ex + gazeX - irisRx * 0.38, eyeY + gazeY - 1 - irisR * 0.42, Math.max(1.5, irisRx * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ex + gazeX + irisRx * 0.42, eyeY + gazeY - 1 + irisR * 0.42, Math.max(0.9, irisRx * 0.2), 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       if (expr === "cry") {
         ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
@@ -2194,6 +2197,16 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
           ctx.quadraticCurveTo(ex, eyeY - 2.5, ex - rx - 2, eyeY - 4);
           ctx.closePath();
           ctx.fill();
+        } else if (expr === "neutral" || expr === "serious") {
+          // Lidded half-disc deadpan eye (claude-animated-shorts signature)
+          ctx.fillStyle = skin;
+          ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry + 1);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(2.0, detW * 0.85);
+          ctx.beginPath();
+          ctx.moveTo(ex - rx - 1, eyeY - 1);
+          ctx.lineTo(ex + rx + 1, eyeY - 1);
+          ctx.stroke();
         }
       } else if (expr === "angry") {
         ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
@@ -2391,20 +2404,8 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     }
   }
 
-  // Blush (warm pill cheek blush in bean mode)
-  if (isBean && face.blush !== false) {
-    ctx.fillStyle = "rgba(244, 114, 114, 0.28)";
-    if (isSideView) {
-      roundRect(ctx, 16 * sR - 9, headY + 11, 18, 7.5, 3.75);
-      ctx.fill();
-    } else {
-      for (const sx of [-1, 1]) {
-        const bx = sx * 36 + lookShift * 0.6;
-        roundRect(ctx, bx - 10, headY + 11, 20, 8, 4);
-        ctx.fill();
-      }
-    }
-  } else if (face.blush) {
+  // Blush suppressed in clean bean mode (per reference characters.md: 0 blush)
+  if (!isBean && face.blush) {
     ctx.fillStyle = "rgba(244, 114, 182, 0.35)";
     if (isSideView) {
       ctx.beginPath();
@@ -2420,29 +2421,8 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     }
   }
 
-  // Minimal nose: omitted in front/3-4 view, soft rounded button bump in sideView for bean
-  if (isSideView) {
-    if (isBean) {
-      const nx = headR * 0.88;
-      const ny = eyeY + 5;
-      const tipX = Math.max(nx + 7, headR + 4.5);
-      ctx.save();
-      ctx.fillStyle = skin;
-      ctx.beginPath();
-      ctx.moveTo(nx - 2, ny);
-      ctx.quadraticCurveTo(tipX + 2, ny + 4, nx - 1, ny + 8.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = Math.min(noseW, 3.0 * (ink?.inkW ?? 1));
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(nx, ny + 0.5);
-      ctx.quadraticCurveTo(tipX + 1.5, ny + 4, nx + 1, ny + 8);
-      ctx.stroke();
-      ctx.restore();
-    } else {
+  // Minimal nose: omitted in front/3-4 view and bean sideView (keeps clean round bean silhouette)
+  if (isSideView && !isBean) {
       const nx = headR * 0.80;
       const ny = eyeY + 5;
       const tipX = Math.max(nx + 12, headR + 7);
@@ -2465,7 +2445,6 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.quadraticCurveTo(tipX + 1.5, ny + 8, nx + 2, ny + 9.5);
       ctx.stroke();
       ctx.restore();
-    }
   }
 
   // Mouth (talking vs expressions)
@@ -4002,6 +3981,8 @@ function drawHeadAndBeanFace(ctx, {
   seed,
   isBean,
   ink,
+  lightAngle = 0.6,
+  forceBlinkCover = 0,
 }) {
   const outerW = ink.outerW;
   const secW = ink.secondaryW;
@@ -4034,15 +4015,26 @@ function drawHeadAndBeanFace(ctx, {
   if (ink.useInkRing) drawInkRingHalo(ctx, ink.inkRing, ringW);
   ctx.fill();
 
-  // Cheek cel-shading crescent on lower-right of face (skip in 3D so cardShade avoids muddy double-shading)
-  if (!isBackView && !in3D) {
+  // Soft crescent shading on face away from light (enabled in bean mode even in 3D; 0.88x soft ramp)
+  if (!isBackView && (isBean || !in3D)) {
     ctx.save();
     traceHeadOutlinePath(ctx, headY, headR - 2, isSideView, isBean);
     ctx.clip();
-    ctx.fillStyle = isBean ? "rgba(180, 83, 9, 0.10)" : "rgba(180, 83, 9, 0.14)";
-    ctx.beginPath();
-    ctx.arc(headR * 0.35 + lookShift * 0.3, headY + headR * 0.25, headR * 0.92, 0, Math.PI * 2);
-    ctx.fill();
+    if (isBean) {
+      const lx = Math.cos(lightAngle) * headR * 0.45;
+      const ly = Math.sin(lightAngle) * headR * 0.35;
+      const gr = ctx.createRadialGradient(lx, headY + ly, headR * 0.58, lx, headY + ly, headR * 1.25);
+      gr.addColorStop(0, "rgba(110, 75, 125, 0)");
+      gr.addColorStop(0.65, "rgba(110, 75, 125, 0)");
+      gr.addColorStop(1, "rgba(110, 75, 125, 0.14)");
+      ctx.fillStyle = gr;
+      ctx.fillRect(-headR * 1.5, headY - headR * 1.5, headR * 3, headR * 3);
+    } else {
+      ctx.fillStyle = "rgba(180, 83, 9, 0.14)";
+      ctx.beginPath();
+      ctx.arc(headR * 0.35 + lookShift * 0.3, headY + headR * 0.25, headR * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -4064,7 +4056,9 @@ function drawHeadAndBeanFace(ctx, {
   // Blink + Eyes + Blush + Nose + Mouth (omitted in faceless back-view / silhouette horror mode)
   const headScaleRatio = headR / 64;
   const eyeY = headY - (isBean ? 2 : 4);
-  const mouthX = isSideView ? 26 * headScaleRatio : lookShift * 0.7;
+  const beanShift = isBean && !isSideView && lookShift !== 0 ? Math.sign(lookShift) * headR * 0.08 : 0;
+  const effLookShift = lookShift + beanShift;
+  const mouthX = isSideView ? 26 * headScaleRatio : effLookShift * 0.72;
   const mouthY = headY + (isBean ? 22 : 24);
   if (!isBackView) {
     drawFaceExpression(ctx, {
@@ -4073,7 +4067,7 @@ function drawHeadAndBeanFace(ctx, {
       eyeY,
       mouthX,
       mouthY,
-      lookShift,
+      lookShift: effLookShift,
       isSideView,
       expr,
       face,
@@ -4087,6 +4081,7 @@ function drawHeadAndBeanFace(ctx, {
       seed,
       isBean,
       ink,
+      forceBlinkCover,
     });
   }
 
@@ -4210,6 +4205,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     seed = 1,
     styleMode = "2d-sketch",
     rimColor = null,
+    lightAngle = 0.6,
+    forceBlinkCover = 0,
+    submerge = 0,
   } = opts;
 
   const body = look?.body || { height: 1.0, build: "regular", skin: "#f5cfb0", headScale: 1.0 };
@@ -4341,7 +4339,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       !isActionActive &&
       !talking
   );
-  const breath = isIdleHoldIn3D ? 0 : Math.sin(t * 2.2 + ph) * 3.5;
+  const breath = isIdleHoldIn3D ? Math.sin(t * 2.0 + ph) * 1.8 : Math.sin(t * 2.2 + ph) * 3.5;
   const cheerBob = pose === "cheering" ? -Math.abs(Math.sin(t * 5.2 + ph)) * 22 : 0;
   const runningAction = !isSitting && isRunAction(action);
   const runMotion = runningAction ? getRunMotion(opts.actionProgress ?? p) : { effort: 1, stretch: 0 };
@@ -4540,6 +4538,19 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       headTilt = -0.09;
     } else if (isWalking) {
       torsoLean = 0.02 + 0.075 * Math.abs(Math.sin(walkAngle));
+    } else if (!isSitting && !isFallOrLaunch && !isRunning && !isApproach && !isZombieWalk && !isSneak) {
+      const lookBias = lookAt === "left" ? -1 : lookAt === "right" ? 1 : 0;
+      if (pose === "angry" || action === "angry" || opts.expression === "angry") {
+        torsoLean = 0.11 + Math.sin(t * 6.5 + ph) * 0.025;
+        headTilt = -0.06 + Math.sin(t * 8.0 + ph) * 0.02;
+      } else if (talking) {
+        const amp = Math.max(0.18, Number(speechAmp ?? 0.45));
+        torsoLean = 0.055 + Math.sin(t * 5.2 + ph) * 0.03 * amp;
+        headTilt = lookBias * 0.04 + Math.sin(t * 7.5 + ph) * 0.045 * amp;
+      } else {
+        torsoLean = (seed % 2 === 0 ? 1 : -1) * 0.028 + Math.sin(t * 1.6 + ph) * 0.012;
+        headTilt = lookBias * 0.055 + Math.sin(t * 1.8 + ph) * 0.02;
+      }
     }
   }
 
@@ -4618,6 +4629,11 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     // Clip below car door sill so driver torso, arms on steering wheel, and head sit cleanly inside the cabin window
     ctx.beginPath();
     ctx.rect(-240, -560, 480, 485);
+    ctx.clip();
+  } else if (submerge > 0) {
+    const subH = Math.max(0, Math.min(0.75, submerge)) * 260;
+    ctx.beginPath();
+    ctx.rect(-320, -600, 640, 600 - subH);
     ctx.clip();
   }
 
@@ -5033,13 +5049,13 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       }
       if (!isWalking && !isRunning && !(isSneak && isSideView)) {
         const hx = isSideView ? side * 2 : side * legSpread;
-        const fx = isSideView ? (side < 0 ? -8 : 6) : hx;
+        const fx = isSideView ? (side < 0 ? -8 : 6) : hx + side * 6;
         return {
           hipX: hx,
           footX: fx,
           ankleY: -14,
           footLift: 0,
-          tilt: 0,
+          tilt: isSideView ? 0 : side * 0.05,
           shoeScale: 1,
           knee: computeElbow2D(hx, hipY, fx, -14, -1, 73, 72),
           legZ: isSideView && side < 0 ? -0.9 : 0,
@@ -5530,20 +5546,25 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       lBend = 1;
       rBend = 1;
     } else if (action === "hand_over") {
-      const ext = Math.min(1, ap / 0.4);
+      const ret = ap > 0.82 ? Math.max(0, 1 - (ap - 0.82) / 0.18) : 1;
+      const ext = Math.min(1, ap / 0.38) * ret;
+      const restX = shR + 14;
+      const restY = shoulderY + 91;
       if (isSideView) {
-        lHand = [shL + 38 + ext * 32, shoulderY + 38 - ext * 16];
-        rHand = [shR + 42 + ext * 36, shoulderY + 42 - ext * 16];
+        lHand = [shL + 38 * ext, shoulderY + 38 - ext * 16];
+        rHand = [restX + (shR + 74 - restX) * ext, restY + (shoulderY + 24 - restY) * ext];
         lBend = 1;
       } else {
-        rHand = [shR + 44 + ext * 34, shoulderY + 36 - ext * 16];
+        rHand = [restX + (shR + 74 - restX) * ext, restY + (shoulderY + 24 - restY) * ext];
+        lHand = [shL - 10, shoulderY + 92];
+        lBend = 1;
       }
-      rBend = 1;
+      rBend = ext > 0.25 ? 1 : -1;
     } else if (action === "receive") {
       const ext = Math.min(1, ap / 0.35);
-      rHand = [shR + 34 + ext * 26, shoulderY + 48 - ext * 16];
+      rHand = [shR + 34 + ext * 22, shoulderY + 46 - ext * 10];
       rBend = 1;
-      lHand = [shL - 8, shoulderY + 86];
+      lHand = [shL - 10, shoulderY + 92];
       lBend = 1;
     } else if (action === "open_door") {
       const ext = Math.min(1, p / 0.5);
@@ -5558,9 +5579,11 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       holdAngle = -0.32 - 0.16 * drinkSip;
       deferRightArm = true;
     } else if (action === "hold" || (hold && !action && pose === "idle")) {
-      const holdBob = isIdleHoldIn3D ? 0 : Math.sin(t * 2.6 + ph) * 6;
-      rHand = [shR + 42, shoulderY + 38 + holdBob];
+      const holdBob = Math.sin(t * 2.2 + ph) * 3.5;
+      rHand = [shR + 34, shoulderY + 42 + holdBob];
       rBend = 1;
+      lHand = [shL - 10, shoulderY + 92 + Math.sin(t * 1.8 + ph) * 2];
+      lBend = 1;
     } else if (action === "pick_up") {
       const bend = Math.sin(Math.min(1, p * 1.35) * Math.PI);
       rHand = [shR + 30, shoulderY + 55 + bend * 38];
@@ -5660,6 +5683,25 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       lBend = 1;
       rBend = 1;
       deferRightArm = true;
+    } else if (expr === "angry" || pose === "angry") {
+      const jab = Math.sin(t * 9.5 + ph) * 10;
+      lHand = [shL - 16, shoulderY + 88];
+      lBend = 1;
+      rHand = [shR + 68, shoulderY + 24 + jab];
+      rBend = 1;
+    } else if (talking && !hold && isStandingPose) {
+      const amp = Math.max(0.25, Number(speechAmp ?? 0.5));
+      const gest = Math.sin(t * 6.8 + ph) * 14 * amp;
+      const gest2 = Math.cos(t * 4.4 + ph) * 4 * amp;
+      rHand = [shR + 54, shoulderY + 38 + gest];
+      rBend = 1;
+      lHand = [shL - 12, shoulderY + 92 + gest2];
+      lBend = 1;
+    } else if (isStandingPose && !hold && !isSideView) {
+      lHand = [shL - 10, shoulderY + 93 + Math.sin(t * 1.8 + ph) * 2.5];
+      lBend = 1;
+      rHand = [shR + 14, shoulderY + 91 + Math.cos(t * 1.6 + ph) * 2.5];
+      rBend = -1;
     }
 
     const showHeldItem = Boolean(hold) && !(isDropSpill && ap >= 0.18) && !(isThrowAt && ap >= 0.5);

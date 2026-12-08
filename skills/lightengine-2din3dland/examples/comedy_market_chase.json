@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "title": "แก้วชาเย็นต้องคำสาปกลางตลาดนัด",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "warm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ploy": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_school_uniform@1.0.0",
+      "faceStyle": "bean"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "ต้นเสียเงิน [สองร้อย] แค่เพราะไม่ยอมวางแก้วครับ",
+      "say": "ต้นเสียเงิน สองร้อย แค่เพราะไม่ยอมวางแก้วครับ",
+      "pause": 0.15,
+      "sfx": "pop",
+      "scene": "isaan_village",
+      "staging": "dialogue",
+      "camera": "wide-establish",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "indicator": "exclamation" },
+        { "id": "ton", "cast": "ton", "hold": "coffee_cup" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "แค่มิ้นต์ทักว่า [หกแน่] ต้นก็รีบวิ่งหนีทันที",
+      "pause": 0.2,
+      "sfx": "whoosh",
+      "scene": "isaan_village",
+      "staging": "chase",
+      "camera": "slow-push",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "ton", "cast": "ton", "hold": "coffee_cup", "expression": "smug" },
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "angry" }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "พอหลุดเข้ามาใน [ตลาดนัด] ก็เถียงกันไม่หยุดครับ",
+      "pause": 0.2,
+      "sfx": "blip",
+      "scene": "thai_market",
+      "staging": "argue",
+      "camera": "slow-push",
+      "whipPan": { "dir": "right", "durFrames": 7, "strength": 1 },
+      "lighting": "studio-key",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ton", "cast": "ton", "hold": "coffee_cup" }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "ไม่ทันขาดคำ แก้วชาเย็นก็ [หลุดมือ] ลงพื้นเต็มๆ",
+      "pause": 0.2,
+      "sfx": "thud",
+      "scene": "thai_market",
+      "staging": "spill",
+      "camera": "jolt",
+      "lighting": "studio-key",
+      "actors": [
+        { "id": "ton", "cast": "ton", "expression": "shock" },
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "surprised" }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "กลับมาถึง [ห้องนั่งเล่น] พลอยก็ส่ายหัวใส่เลยครับ",
+      "pause": 0.2,
+      "scene": "living_room",
+      "staging": "dialogue",
+      "camera": "static",
+      "lighting": "warm_desk",
+      "actors": [
+        { "id": "ploy", "cast": "ploy", "expression": "serious" },
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ton", "cast": "ton", "expression": "sad" }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "มิ้นต์เดินมา [ทวงสัญญา] หน้าปากซอยแบบไม่ถอย",
+      "pause": 0.2,
+      "sfx": "knock",
+      "scene": "street",
+      "staging": "confront",
+      "camera": "close-left",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "smug" },
+        { "id": "ton", "cast": "ton", "expression": "scared" }
+      ]
+    },
+    {
+      "id": "s7",
+      "key": "b7",
+      "t": "สุดท้ายเลยต้อง [ซื้อคืน] ให้ทั้งแก้วใหม่เลยครับ",
+      "pause": 0.25,
+      "sfx": "ding",
+      "scene": "street",
+      "staging": "hand_over",
+      "camera": "slow-push",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "ton", "cast": "ton", "hold": "coffee_cup", "expression": "tired" },
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "happy" }
+      ]
+    }
+  ]
+}

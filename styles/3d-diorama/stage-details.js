@@ -337,11 +337,7 @@ export function decorateStage3D(THREE, stageGroup, name) {
       const pil2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.14), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.8 }));
       pil2.position.set(0.85, 0.68, -1.85);
       pil2.rotation.z = -0.15;
-      // Low coffee table in front of sofa
-      const tblMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.6 });
-      const tbl = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 0.62), tblMat);
-      tbl.position.set(0, 0.42, -0.88);
-      stageGroup.add(pil1, pil2, tbl);
+      stageGroup.add(pil1, pil2);
     }
   } else if (name === "classroom") {
     const chalkTex = makeSignTexture(THREE, "classroom-chalkboard", 512, 256, (ctx, w, h) => {
@@ -356,12 +352,12 @@ export function decorateStage3D(THREE, stageGroup, name) {
       ctx.fillText("TODAY'S LESSON", 260, 210);
     });
     if (chalkTex) {
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 1.1), new THREE.MeshStandardMaterial({ map: chalkTex, roughness: 0.8 }));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 1.1), new THREE.MeshStandardMaterial({ map: chalkTex, roughness: 0.8 }));
       sign.position.set(0, 2.05, -3.17);
       stageGroup.add(sign);
     }
-    addWindowWithCurtains(THREE, stageGroup, 2.4, 2.05, -3.26, 1.2, 1.3, 0xe2e8f0);
-    addBookshelf(THREE, stageGroup, -2.25, 0, -3.05);
+    addWindowWithCurtains(THREE, stageGroup, 2.65, 2.05, -3.26, 1.15, 1.3, 0xe2e8f0);
+    addBookshelf(THREE, stageGroup, -2.55, 0, -3.05);
   } else if (name === "detective_office") {
     const evTex = makeSignTexture(THREE, "detective-evboard", 512, 256, (ctx, w, h) => {
       ctx.fillStyle = "#92400e";

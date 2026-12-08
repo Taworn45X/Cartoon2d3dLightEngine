@@ -1,0 +1,102 @@
+{
+  "meta": {
+    "title": "สั่งกาแฟหรู แต่ลืมกระเป๋าตังค์",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "playful",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "playful",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ploy": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_school_uniform@1.0.0",
+      "faceStyle": "bean"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "สั่งกาแฟเย็นแก้วพิเศษ [หอมมาก] แต่พอยื่นแก้วปุ๊บ",
+      "pause": 0.2,
+      "sfx": "pop",
+      "scene": "cafe_shop",
+      "staging": "hand_over",
+      "lighting": "warm_desk",
+      "actors": [
+        { "id": "ton", "cast": "ton", "hold": "coffee_cup", "talking": true },
+        { "id": "mint", "cast": "mint" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ล้วงกระเป๋าแล้ว [กระเป๋าตังค์] หายไปไหนไม่รู้",
+      "pause": 0.2,
+      "sfx": "thud",
+      "scene": "cafe_shop",
+      "staging": "argue",
+      "lighting": "studio-key",
+      "actors": [
+        { "id": "ton", "cast": "ton", "talking": true, "expression": "angry" },
+        {
+          "id": "mint",
+          "cast": "mint",
+          "expressionBeats": [{ "atWord": "กระเป๋าตังค์", "expression": "shock" }]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "วิ่งหนีกลาง [ตลาดนัด] แบบไม่คิดชีวิตเลยครับ",
+      "pause": 0.2,
+      "sfx": "whoosh",
+      "scene": "thai_market",
+      "staging": "chase",
+      "camera": "wide-establish",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ton", "cast": "ton" }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "สุดท้ายเพื่อนบอกว่ามันอยู่ใน [กระเป๋าเสื้อ] นี่เอง",
+      "pause": 0.2,
+      "scene": "street",
+      "staging": "dialogue",
+      "lighting": "sunset",
+      "transition": "flash",
+      "actors": [
+        { "id": "ploy", "cast": "ploy", "talking": true, "expression": "happy" },
+        { "id": "mint", "cast": "mint", "expression": "surprised" },
+        { "id": "ton", "cast": "ton", "expression": "smug" }
+      ]
+    }
+  ]
+}

@@ -295,12 +295,20 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
   shadowMesh.userData.noInk = true;
   shadowMesh.layers?.set?.(NOINK_LAYER);
 
+  const tailShadowMesh = new THREE.Mesh(sharedShadowGeo, sharedShadowMat);
+  tailShadowMesh.name = "tail-shadow";
+  tailShadowMesh.scale.set(0.72, 1, 1.35);
+  tailShadowMesh.position.set(0.15, 0.013, 0.35);
+  tailShadowMesh.renderOrder = 0.45;
+  tailShadowMesh.userData.noInk = true;
+  tailShadowMesh.layers?.set?.(NOINK_LAYER);
+
   const group = new THREE.Group();
   group.name = `actor-2din3d-${actorId}`;
   group.userData.isActorBillboard = true;
   group.userData.noInk = true;
   group.layers?.set?.(NOINK_LAYER);
-  group.add(shadowMesh, cardMesh);
+  group.add(tailShadowMesh, shadowMesh, cardMesh);
 
   let activeCanvas = null;
   let activeCtx = null;
@@ -309,6 +317,8 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
   let lastUploadedW = 0;
   let lastUploadedH = 0;
   let lastDrawSig = "";
+  let lastExpressionKey = null;
+  let swapBlinkCounter = 0;
 
   function releaseCanvas() {
     if (activeCanvas) {
@@ -358,6 +368,16 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
         ? drawOpts.inkScale
         : null;
     const hitReact = drawOpts.hitReact || null;
+    const lightAngle = Number.isFinite(Number(drawOpts.lightAngle)) ? Number(drawOpts.lightAngle) : 0.6;
+    const submerge = Number.isFinite(Number(drawOpts.submerge)) ? Math.max(0, Math.min(0.75, Number(drawOpts.submerge))) : 0;
+
+    const effExprKey = expression || look?.face?.expression || "neutral";
+    if (lastExpressionKey !== null && effExprKey !== lastExpressionKey && !NO_BLINK_EXPRESSIONS.has(effExprKey)) {
+      swapBlinkCounter = 4;
+    }
+    lastExpressionKey = effExprKey;
+    const forceBlinkCover = swapBlinkCounter > 0 ? (BLINK_ENVELOPE[4 - swapBlinkCounter] ?? 0) : 0;
+    if (swapBlinkCounter > 0) swapBlinkCounter--;
 
     const nextTier = resolveBillboardTier(drawOpts.camDist, activeTier, Boolean(drawOpts.isCloseCamera));
     if (!activeCanvas || nextTier !== activeTier) {
@@ -378,6 +398,8 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     }
 
     const qhr = Math.round(Number(hitReact?.amount || 0) * 20) / 20;
+    const qlAng = Math.round(lightAngle * 4) / 4;
+    const qSub = Math.round(submerge * 20) / 20;
     const isTrulyIdle =
       !talking &&
       !action &&
@@ -385,6 +407,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
       !isMoving &&
       !inVehicle &&
       !indicator &&
+      forceBlinkCover === 0 &&
       qhr === 0;
     let qt;
     if (isTrulyIdle) {
@@ -400,7 +423,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const qink = inkScale === null ? "null" : inkScale.toFixed(2);
     const qp = Math.round(progress * 120) / 120;
     const qap = Math.round(actionProgress * 120) / 120;
-    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}`;
+    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}`;
 
     if (sig !== lastDrawSig) {
       lastDrawSig = sig;
@@ -438,6 +461,9 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
         faceStyle,
         inkScale: inkScale ?? undefined,
         hitReact,
+        lightAngle,
+        forceBlinkCover,
+        submerge,
       });
       texture.image = activeCanvas;
       texture.needsUpdate = true;
@@ -449,6 +475,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const airborne = pose === "jump" || action === "jump" || action === "hit_launch";
     const s = airborne ? 0.62 : 1.0;
     shadowMesh.scale.set(0.92 * s, 1, 0.56 * s);
+    tailShadowMesh.visible = !cardMesh.castShadow && !inVehicle && !airborne;
   }
 
   let shadowOffsetWorldX = 0;
@@ -463,6 +490,8 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const lx = wx * cosY - wz * sinY;
     const lz = wx * sinY + wz * cosY;
     shadowMesh.position.set(lx, 0.015, lz);
+    tailShadowMesh.position.set(lx * 3.2, 0.013, lz * 3.2);
+    tailShadowMesh.rotation.y = Math.atan2(lx, lz);
   }
 
   function faceCamera(camWorldPos) {
@@ -508,6 +537,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     group,
     cardMesh,
     shadowMesh,
+    tailShadowMesh,
     texture,
     update,
     releaseCanvas,

@@ -349,15 +349,26 @@ function makeMat(THREE, cache, color, opts = {}) {
   const key = `${color}|${opts.roughness ?? 0.85}|${opts.metalness ?? 0.04}|${opts.emissive ?? ""}|${emissiveIntensity}|${opts.opacity ?? 1}|${opts.side ?? ""}|${opts.texKind ?? ""}|${opts.texText ?? ""}|${texTierKey}`;
   if (!cache?.has?.(key)) {
     const map = opts.texKind ? getArchTexture(THREE, cache, opts.texKind, color, opts.texText) : null;
-    const mat = new THREE.MeshStandardMaterial({
-      color: map && (opts.texKind === "shop_sign" || opts.texKind === "road_sign" || opts.texKind === "striped_awning" || opts.texKind === "brick" || opts.texKind === "asphalt_isaan" || opts.texKind === "laterite_shoulder" || opts.texKind === "thatch_roof" || opts.texKind === "woven_bamboo" || opts.texKind === "red_dirt_road") ? 0xffffff : color,
-      ...(map ? { map } : {}),
-      roughness: opts.roughness ?? 0.85,
-      metalness: opts.metalness ?? 0.04,
-      ...(opts.side !== undefined ? { side: opts.side } : {}),
-      ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}),
-      ...(opts.opacity !== undefined && opts.opacity < 1 ? { transparent: true, opacity: opts.opacity } : {}),
-    });
+    const isUnlitSign = map && (opts.texKind === "shop_sign" || opts.texKind === "road_sign");
+    const mat = isUnlitSign
+      ? new THREE.MeshBasicMaterial({
+          map,
+          color: 0xffffff,
+          ...(opts.side !== undefined ? { side: opts.side } : {}),
+        })
+      : new THREE.MeshStandardMaterial({
+          color: map && (opts.texKind === "striped_awning" || opts.texKind === "brick" || opts.texKind === "asphalt_isaan" || opts.texKind === "laterite_shoulder" || opts.texKind === "thatch_roof" || opts.texKind === "woven_bamboo" || opts.texKind === "red_dirt_road") ? 0xffffff : color,
+          ...(map ? { map } : {}),
+          roughness: opts.roughness ?? 0.85,
+          metalness: opts.metalness ?? 0.04,
+          ...(opts.side !== undefined ? { side: opts.side } : {}),
+          ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}),
+          ...(opts.opacity !== undefined && opts.opacity < 1 ? { transparent: true, opacity: opts.opacity } : {}),
+        });
+    if (isUnlitSign) {
+      mat.userData = mat.userData || {};
+      mat.userData.unlitSign = true;
+    }
     cache?.set?.(key, mat);
     return mat;
   }

@@ -67,7 +67,8 @@
     "close-left",
     "close-right",
     "over-shoulder-left",
-    "over-shoulder-right"
+    "over-shoulder-right",
+    "insert"
   ],
   "props": [
     "character",
@@ -262,5 +263,16 @@
     "speed-lines",
     "spotlight",
     "vignette-pulse"
+  ],
+  "stagingPresets": [
+    "dialogue",
+    "argue",
+    "chase",
+    "walk_together",
+    "confront",
+    "sit_talk",
+    "hand_over",
+    "spill",
+    "pass_by"
   ]
 }

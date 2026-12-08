@@ -57,7 +57,7 @@ export function formatAssAccentLine(rawText) {
 export function buildAssSubtitles(storyboard, timing) {
   const width = Number(storyboard?.meta?.width || 1080);
   const height = Number(storyboard?.meta?.height || 1920);
-  const fontSize = Math.round(width * 0.052); // ~56px on 1080w
+  const fontSize = Math.round(width * 0.066); // ~71px on 1080w
   const marginLeft = Math.round(width * SAFE_SUBTITLE_LANE.xMin / 1080);
   const marginRight = Math.round(width * (1 - SAFE_SUBTITLE_LANE.xMax / 1080));
   const marginV = Math.round(height * 0.235); // ~451px from bottom -> sits inside y: 1210..1520
@@ -73,7 +73,7 @@ export function buildAssSubtitles(storyboard, timing) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Default,Kanit,${fontSize},&H00FFFFFF,&H003FD2FF,&H00120E0A,&H70000000,-1,0,0,0,100,100,0,0,1,5,2,2,${marginLeft},${marginRight},${marginV},1`,
+    `Style: Default,Kanit,${fontSize},&H00FFFFFF,&H003FD2FF,&H00120E0A,&H70000000,-1,0,0,0,100,100,0,0,1,6,2,2,${marginLeft},${marginRight},${marginV},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

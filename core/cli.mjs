@@ -220,8 +220,9 @@ async function cmdRender(args) {
   const outPath = flags.out ? path.resolve(flags.out) : path.join(projectDir, "renders", `${slug}-final.mp4`);
   const style = flags.style || v.storyboard.style;
   const isDraft = Boolean(flags.draft);
-  const draftWidth = isDraft ? 540 : undefined;
-  const draftHeight = isDraft ? 960 : undefined;
+  const is2k = Boolean(flags["2k"]) && !isDraft;
+  const draftWidth = isDraft ? 540 : is2k ? 1440 : undefined;
+  const draftHeight = isDraft ? 960 : is2k ? 2560 : undefined;
   const effectiveFps = flags.fps ? Number(flags.fps) : (isDraft ? 15 : Number(v.storyboard.meta?.fps || 30));
   const voiceoverPath = path.join(projectDir, "assets", "voice", "voiceover.wav");
   const timing = fs.existsSync(timingPath) ? JSON.parse(fs.readFileSync(timingPath, "utf8")) : null;
@@ -357,8 +358,8 @@ Usage:
   node core/cli.mjs validate <storyboard.json> [--fix]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>]
-  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft]
-  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft]
+  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft] [--2k]
+  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k]
   node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
   node core/cli.mjs doctor`);
 }

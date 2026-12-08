@@ -458,8 +458,8 @@ const THAI_SURFACE_PAINTERS = {
   asphalt_cracked(ctx, s, rand) {
     const k = s / 256;
     noiseFill(ctx, s, [52, 54, 60], 26, rand);
-    blotches(ctx, s, rand, 14, "rgba(20,22,28,0.55)", 18, 60); // wet dark stains
-    blotches(ctx, s, rand, 8, "rgba(110,104,96,0.25)", 10, 34); // dusty worn patches
+    blotches(ctx, s, rand, 6, "rgba(20,22,28,0.14)", 18, 60); // subtle worn patches
+    blotches(ctx, s, rand, 5, "rgba(110,104,96,0.12)", 10, 34); // dusty worn patches
     // Rectangular patch repairs
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = rgb(40 + rand() * 12, 42 + rand() * 12, 46 + rand() * 12, 0.85);
@@ -478,7 +478,7 @@ const THAI_SURFACE_PAINTERS = {
   asphalt_road(ctx, s, rand) {
     const k = s / 256;
     noiseFill(ctx, s, [58, 60, 66], 22, rand);
-    blotches(ctx, s, rand, 10, "rgba(26,28,34,0.45)", 20, 70);
+    blotches(ctx, s, rand, 5, "rgba(26,28,34,0.12)", 20, 70);
     const speckCount = Math.round(1100 * k);
     const sz = Math.max(1.3, 1.0 * k);
     for (let i = 0; i < speckCount; i++) {
@@ -491,7 +491,7 @@ const THAI_SURFACE_PAINTERS = {
   concrete_road(ctx, s, rand) {
     const k = s / 256;
     noiseFill(ctx, s, [128, 126, 120], 18, rand);
-    blotches(ctx, s, rand, 12, "rgba(70,68,62,0.35)", 14, 54);
+    blotches(ctx, s, rand, 6, "rgba(70,68,62,0.10)", 14, 54);
     // Crisp concrete slab expansion joints + chamfer highlights
     const bevel = Math.max(1, 0.85 * k);
     ctx.save();
@@ -517,8 +517,8 @@ const THAI_SURFACE_PAINTERS = {
   laterite(ctx, s, rand) {
     const k = s / 256;
     noiseFill(ctx, s, [150, 74, 38], 34, rand);
-    blotches(ctx, s, rand, 16, "rgba(110,48,22,0.45)", 10, 40);
-    blotches(ctx, s, rand, 10, "rgba(196,120,70,0.35)", 8, 30);
+    blotches(ctx, s, rand, 7, "rgba(110,48,22,0.14)", 10, 40);
+    blotches(ctx, s, rand, 6, "rgba(196,120,70,0.14)", 8, 30);
     const pebbleCount = Math.round(420 * k);
     for (let i = 0; i < pebbleCount; i++) {
       ctx.fillStyle = rgb(90 + rand() * 90, 50 + rand() * 40, 30 + rand() * 30, 0.85);

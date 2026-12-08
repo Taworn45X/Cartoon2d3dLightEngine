@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { loadAssetCatalog, DEFAULT_ENGINE_ROOT } from "../assets/catalog-node.mjs";
 import { resolveCharacterLook, resolvePlacement } from "../assets/catalog-resolver.mjs";
 import { getStageNavMap, evaluateLaneAlignment } from "../spatial/navmap.mjs";
+import { isArchitecturePropForbiddenOnStage, isPropOnRoad } from "../spatial/staging.mjs";
 import { evaluateShotInteractions, buildShotEndSnapshot, resolveShotInputs } from "../../styles/3d-diorama/interactions.js";
 
 const SAMPLE_PROGRESS = [0.0, 0.25, 0.5, 0.75, 1.0];
@@ -59,7 +60,7 @@ export function checkComposition(storyboard, options = {}) {
   let prevResolved = null;
   for (const shot of shots) {
     const sceneName = shot.scene || "pedestal";
-    const resolved = resolveShotInputs(shot, prevResolved);
+    const resolved = resolveShotInputs(shot, prevResolved, { style: storyboard.style, stageName: sceneName });
     const carryOver = resolved.carryOver;
     const effectiveProps = resolved.props;
     const effectiveActors = resolved.actors;
@@ -83,14 +84,57 @@ export function checkComposition(storyboard, options = {}) {
         rendererType: pl.rendererType,
       });
       const b = pl.propMeta?.bounds || { w: 1.0, h: 1.2, d: 1.0 };
+      const pw = b.w * pl.scale;
+      const pd = b.d * pl.scale;
       propMetaMap.set(pid, {
         id: pid,
         rendererType: pl.rendererType,
-        w: b.w * pl.scale,
+        w: pw,
         h: b.h * pl.scale,
-        d: b.d * pl.scale,
+        d: pd,
       });
+
+      if (isArchitecturePropForbiddenOnStage(sceneName, pl.rendererType)) {
+        pushUnique(violations, {
+          shotId: shot.id,
+          progress: 0,
+          type: "architecture-on-prebuilt-stage",
+          message: `Shot "${shot.id}": Prop "${pid}" (type="${pl.rendererType}") cannot be placed on prebuilt stage "${sceneName}" which already has built-in world/road geometry.`,
+        });
+      }
+
+      const roadCheck = isPropOnRoad(sceneName, pl.rendererType, pl.x, pl.z, pw * 0.5, pd * 0.5);
+      if (roadCheck.onRoad) {
+        pushUnique(violations, {
+          shotId: shot.id,
+          progress: 0,
+          type: "prop-on-road",
+          message: `Shot "${shot.id}": ${roadCheck.reason}`,
+        });
+      }
     });
+
+    // 0b. Prop-to-prop overlap check
+    const propEntries = [...propPlacements.entries()];
+    for (let i = 0; i < propEntries.length; i++) {
+      const [idA, pA] = propEntries[i];
+      const mA = propMetaMap.get(idA);
+      for (let j = i + 1; j < propEntries.length; j++) {
+        const [idB, pB] = propEntries[j];
+        const mB = propMetaMap.get(idB);
+        if (!mA || !mB) continue;
+        const overlapX = Math.abs(pA.x - pB.x) < (mA.w + mB.w) * 0.38;
+        const overlapZ = Math.abs(pA.z - pB.z) < (mA.d + mB.d) * 0.38;
+        if (overlapX && overlapZ) {
+          pushUnique(violations, {
+            shotId: shot.id,
+            progress: 0,
+            type: "prop-overlap",
+            message: `Shot "${shot.id}": Props "${idA}" and "${idB}" overlap at (${pA.x.toFixed(2)}, ${pA.z.toFixed(2)}) vs (${pB.x.toFixed(2)}, ${pB.z.toFixed(2)}).`,
+          });
+        }
+      }
+    }
 
     effectiveActors.forEach((a, i) => {
       const lookRes = resolveCharacterLook(catalog, a, castMap);
@@ -153,6 +197,7 @@ export function checkComposition(storyboard, options = {}) {
           const A = actorBoxes[i];
           const B = actorBoxes[j];
           if (CONTACT_ACTIONS.has(A.activeAction) || CONTACT_ACTIONS.has(B.activeAction)) continue;
+          if (A.seatedOn && B.seatedOn && A.seatedOn === B.seatedOn && A.seatSlot !== B.seatSlot) continue;
           const dz = Math.abs(A.z - B.z);
           const dx = Math.abs(A.x - B.x);
           const minSep = (A.w + B.w) * overlapFactor;
@@ -175,10 +220,26 @@ export function checkComposition(storyboard, options = {}) {
           if ((A.activeAction === "drive_car" || A.activeAction === "ride_moto") && A.activeTarget === pid) {
             continue;
           }
+          if (A.seatedOn === pid || A.ridingVehicle === pid || (A.activeAction === "sit_talk" && A.activeTarget === pid)) {
+            continue;
+          }
+          const isCounterBehind = (pm.rendererType === "counter" || pm.rendererType === "market_stall") && A.z < pl.z - 0.15;
+          if (isCounterBehind) {
+            continue;
+          }
           const inFront = pl.z > A.z - 0.12;
           const dx = Math.abs(pl.x - A.x);
+          const dz = Math.abs(pl.z - A.z);
           const overlapX = dx < (pm.w + A.w) * 0.4;
           const tallEnough = pm.h > A.h * 0.52;
+          if (dz < (pm.d + A.d) * 0.42 && dx < (pm.w + A.w) * 0.38 && pm.h > A.h * 0.45) {
+            pushUnique(violations, {
+              shotId: shot.id,
+              progress: p,
+              type: "prop-intersects-actor",
+              message: `At progress=${p}: Prop "${pid}" (${pl.x.toFixed(2)}, ${pl.z.toFixed(2)}) directly intersects actor "${A.id}" (${A.x.toFixed(2)}, ${A.z.toFixed(2)}).`,
+            });
+          }
           if (inFront && overlapX && tallEnough) {
             pushUnique(violations, {
               shotId: shot.id,

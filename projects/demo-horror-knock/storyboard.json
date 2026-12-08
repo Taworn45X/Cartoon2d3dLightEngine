@@ -1,0 +1,106 @@
+{
+  "meta": {
+    "title": "เสียงเคาะประตูตอนตีสาม",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "horror",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.16,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ploy": {
+      "character": "char_ploy@1.0.0",
+      "outfit": "outfit_school_uniform@1.0.0",
+      "faceStyle": "bean"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "คืนนั้นตอนตีสาม [ทางเดินหอพัก] เงียบผิดปกติ",
+      "pause": 0.2,
+      "sfx": "whoosh",
+      "scene": "haunted_corridor",
+      "staging": "walk_together",
+      "lighting": "cold_corridor",
+      "effects": ["fog-heavy"],
+      "actors": [
+        { "id": "mint", "cast": "mint", "hold": "flashlight", "talking": true },
+        { "id": "ploy", "cast": "ploy" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "อยู่ดีๆ ก็มีเสียง [เคาะประตู] ดังขึ้นสามครั้ง",
+      "pause": 0.2,
+      "sfx": "knock",
+      "scene": "bedroom",
+      "staging": "dialogue",
+      "lighting": "moonlight",
+      "effects": ["ghost-orbs"],
+      "actors": [
+        {
+          "id": "mint",
+          "cast": "mint",
+          "talking": true,
+          "expressionBeats": [{ "atWord": "เคาะประตู", "expression": "scared" }]
+        },
+        { "id": "ploy", "cast": "ploy", "expression": "scared" }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "พอเปิดออกไปดู [เงาดำ] ก็ยืนจ้องหน้าอยู่ตรงนั้น",
+      "pause": 0.2,
+      "sfx": "thud",
+      "scene": "haunted_corridor",
+      "staging": "confront",
+      "lighting": "flicker",
+      "effects": ["lightning"],
+      "transition": "flash",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "scared" },
+        { "id": "ton", "cast": "ton", "expression": "serious", "silhouette": true }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "วิ่งหนีแทบไม่ทัน [คืนนั้น] ไม่กล้าอยู่คนเดียวอีกเลย",
+      "pause": 0.2,
+      "sfx": "whoosh",
+      "scene": "corridor",
+      "staging": "chase",
+      "camera": "wide-establish",
+      "lighting": "dim-backlit",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "scared" },
+        { "id": "ploy", "cast": "ploy", "expression": "scared" }
+      ]
+    }
+  ]
+}

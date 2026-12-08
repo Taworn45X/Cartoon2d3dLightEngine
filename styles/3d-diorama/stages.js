@@ -1024,17 +1024,50 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
       dash.position.set(x, 0.01, 2.85);
       stageGroup.add(dash);
     }
-    // Distant skyline silhouettes for depth
+    // Distant skyline silhouettes with lit windows and rooftop details
     const farMat = new THREE.MeshStandardMaterial({ color: 0x1e2538, roughness: 0.95 });
+    const winWarmMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+    const winAmberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const roofAcMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
     const farHeights = [3.6, 5.2, 4.1, 5.8, 3.8, 4.7];
     farHeights.forEach((fh, idx) => {
+      const bx = (idx - 2.5) * 2.7;
+      const bz = -11.2;
       const b = new THREE.Mesh(new THREE.BoxGeometry(2.2, fh, 1.5), farMat);
-      b.position.set((idx - 2.5) * 2.7, fh / 2 - 0.1, -11.2);
+      b.position.set(bx, fh / 2 - 0.1, bz);
       stageGroup.add(b);
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.32, 0.55), roofAcMat);
+      ac.position.set(bx + (idx % 2 === 0 ? -0.35 : 0.35), fh + 0.06, bz);
+      stageGroup.add(ac);
+      const rows = Math.max(2, Math.floor(fh / 0.95));
+      for (let r = 0; r < rows; r++) {
+        for (let c = -1; c <= 1; c++) {
+          if ((r + c + idx) % 4 === 0) continue;
+          const pane = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.28, 0.34),
+            (r + idx) % 2 === 0 ? winWarmMat : winAmberMat
+          );
+          pane.position.set(bx + c * 0.55, 0.75 + r * 0.85, bz + 0.77);
+          stageGroup.add(pane);
+        }
+      }
     });
+    // Stylized sidewalk streetlamps + shop awning backdrop
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
+    const lanternMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    for (const lx of [-3.4, 3.4]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 3.2, 10), poleMat);
+      pole.position.set(lx, 1.6, 1.3);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.06), poleMat);
+      arm.position.set(lx > 0 ? lx - 0.18 : lx + 0.18, 3.16, 1.3);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.24), lanternMat);
+      head.position.set(lx > 0 ? lx - 0.34 : lx + 0.34, 3.06, 1.3);
+      stageGroup.add(pole, arm, head);
+    }
     stageGroup.add(road, sidewalk, curb, yard);
   } else if (name === "living_room") {
     const woodFloorMat = new THREE.MeshStandardMaterial({ color: 0x7a5438, roughness: 0.68 });
+    woodFloorMat.userData.surfaceKind = "wood";
     const rugMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.92 });
     const rugBorderMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 });
     const warmWallMat = new THREE.MeshStandardMaterial({ color: 0xdfd3c3, roughness: 0.86 });
@@ -1049,7 +1082,9 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     backWall.position.set(0, 3.8, -3.5);
     const baseboard = new THREE.Mesh(new THREE.BoxGeometry(12, 0.22, 0.12), trimMat);
     baseboard.position.set(0, 0.11, -3.28);
-    // Built-in lived-in living room landmarks: sofa, framed wall art, floor lamp, shelf
+    const chairRail = new THREE.Mesh(new THREE.BoxGeometry(12, 0.1, 0.08), trimMat);
+    chairRail.position.set(0, 1.15, -3.28);
+    // Built-in lived-in living room landmarks: sofa, centered framed wall art, floor lamp, low foreground coffee table
     const sofaMat = new THREE.MeshStandardMaterial({ color: 0x3b6ea5, roughness: 0.78 });
     const woodMatLiv = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.65 });
     const lampGlow = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 2.6 });
@@ -1057,10 +1092,17 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     sofaSeat.position.set(0, 0.32, -1.75);
     const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.62, 0.22), sofaMat);
     sofaBack.position.set(0, 0.78, -2.08);
-    const artFrame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.05, 0.08), woodMatLiv);
-    artFrame.position.set(0, 2.25, -3.26);
-    const artCanvas = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.85, 0.1), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 }));
-    artCanvas.position.set(0, 2.25, -3.24);
+    const artFrame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.95, 0.08), woodMatLiv);
+    artFrame.position.set(0.25, 2.25, -3.26);
+    const artCanvas = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.76, 0.1), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 }));
+    artCanvas.position.set(0.25, 2.25, -3.24);
+    // Low foreground coffee table (below actors' knees)
+    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.65), woodMatLiv);
+    tableTop.position.set(0, 0.32, 2.05);
+    const tableLegL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.55), woodMatLiv);
+    tableLegL.position.set(-0.68, 0.14, 2.05);
+    const tableLegR = tableLegL.clone();
+    tableLegR.position.x = 0.68;
     const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.85, 10), woodMatLiv);
     lampPole.position.set(-1.65, 0.92, -1.8);
     const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.34, 14), lampGlow);
@@ -1069,7 +1111,12 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     leftWall.position.set(-4.8, 3.8, 0);
     const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 12), warmWallMat);
     rightWall.position.set(4.8, 3.8, 0);
-    stageGroup.add(floor, rugBorder, rug, backWall, baseboard, sofaSeat, sofaBack, artFrame, artCanvas, lampPole, lampShade, leftWall, rightWall);
+    stageGroup.add(
+      floor, rugBorder, rug, backWall, baseboard, chairRail,
+      sofaSeat, sofaBack, artFrame, artCanvas,
+      tableTop, tableLegL, tableLegR,
+      lampPole, lampShade, leftWall, rightWall
+    );
   } else if (name === "classroom") {
     const floorMatCls = new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.72 });
     const wallMatCls = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.86 });
@@ -1083,9 +1130,9 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     const dado = new THREE.Mesh(new THREE.BoxGeometry(12, 1.25, 0.1), dadoMat);
     dado.position.set(0, 0.625, -3.28);
     // Built-in green chalkboard + chalk tray + wall clock + teacher desk
-    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.35, 0.1), frameWood);
+    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(2.9, 1.35, 0.1), frameWood);
     boardFrame.position.set(0, 2.05, -3.26);
-    const board = new THREE.Mesh(new THREE.BoxGeometry(3.38, 1.15, 0.12), boardMat);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.72, 1.15, 0.12), boardMat);
     board.position.set(0, 2.05, -3.24);
     const clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 18), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
     clockFace.rotation.x = Math.PI / 2;

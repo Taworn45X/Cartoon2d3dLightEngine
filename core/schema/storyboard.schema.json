@@ -121,6 +121,11 @@
             ]
           },
           "scene": { "type": "string", "minLength": 1 },
+          "staging": {
+            "type": "string",
+            "enum": ["dialogue", "argue", "chase", "walk_together", "confront", "sit_talk", "hand_over", "spill", "pass_by"],
+            "description": "High-level choreography preset that auto-places, faces, moves, and coordinates actors"
+          },
           "continuity": { "type": "string", "enum": ["reset", "continue"], "default": "reset", "description": "If 'continue', inherits actor transforms, sit state, item ownership, and door angles from previous shot" },
           "mood": { "type": "string", "minLength": 1, "description": "Optional per-shot mood override (3d-diorama)" },
           "camera": { "type": "string", "default": "static" },
@@ -181,7 +186,23 @@
                 },
                 "pose": { "type": "string" },
                 "expression": { "type": "string", "enum": ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"] },
+                "expressionBeats": {
+                  "type": "array",
+                  "description": "Mid-shot expression changes timed by progress [0..1] or `atWord`",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["expression"],
+                    "properties": {
+                      "at": { "type": "number", "minimum": 0, "maximum": 1 },
+                      "atWord": { "type": "string", "minLength": 1 },
+                      "expression": { "type": "string", "enum": ["neutral", "happy", "sad", "angry", "surprised", "scared", "curious", "serious", "smug", "tired", "shock", "pop", "whistle", "side", "cry", "cool", "sleepy"] }
+                    }
+                  }
+                },
                 "faceStyle": { "type": "string", "enum": ["3d", "decal", "bean"] },
+                "limbStyle": { "type": "string", "enum": ["tube", "stick"] },
+                "submerge": { "type": "number", "minimum": 0, "maximum": 0.75 },
                 "action": { "type": "string" },
                 "hold": { "type": "string" },
                 "holdGlb": { "type": "string", "minLength": 1 },
@@ -213,6 +234,7 @@
                     "required": ["action", "start", "end"],
                     "properties": {
                       "action": { "type": "string", "minLength": 1 },
+                      "atWord": { "type": "string", "minLength": 1 },
                       "start": { "type": "number", "minimum": 0, "maximum": 1 },
                       "end": { "type": "number", "minimum": 0, "maximum": 1 },
                       "transferAt": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -305,6 +327,61 @@
                 "pipe": { "type": "string", "minLength": 1 }
               }
             }
+          },
+          "transition": {
+            "type": "string",
+            "enum": ["dip-to-black", "flash", "crossfade", "none"],
+            "default": "none"
+          },
+          "cameraBeats": {
+            "type": "array",
+            "description": "Multi-beat camera cuts/glides within a single shot (at in [0..1] or atWord)",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["camera"],
+              "properties": {
+                "at": { "type": "number", "minimum": 0, "maximum": 1 },
+                "atWord": { "type": "string", "minLength": 1 },
+                "camera": { "type": "string", "minLength": 1 },
+                "dur": { "type": "number", "minimum": 0, "maximum": 1 },
+                "cut": { "type": "boolean" }
+              }
+            }
+          },
+          "focusTarget": {
+            "type": "string",
+            "description": "Optional propId, actorId, 'feet', or 'face' target for insert camera & DOF focus"
+          },
+          "fxCards": {
+            "type": "array",
+            "description": "2D cartoon FX cards placed in 3D world space on NOINK_LAYER",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "type": { "type": "string", "enum": ["burst", "stars", "splash", "notes", "dust"] },
+                "at": { "type": "number", "minimum": 0, "maximum": 1 },
+                "atWord": { "type": "string", "minLength": 1 },
+                "dur": { "type": "number", "minimum": 0.05, "maximum": 1 },
+                "target": { "type": "string" },
+                "x": { "type": "number" },
+                "y": { "type": "number" },
+                "z": { "type": "number" },
+                "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 }
+              }
+            }
+          },
+          "foreground": {
+            "type": "string",
+            "enum": ["none", "bush", "leaves", "cart", "railing", "auto"],
+            "default": "none"
+          },
+          "crowd": {
+            "type": "string",
+            "enum": ["none", "sparse", "market", "street"],
+            "default": "none"
           }
         }
       }

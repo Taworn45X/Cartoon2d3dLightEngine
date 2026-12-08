@@ -70,7 +70,7 @@ test("composition checker passes well-spaced 3-character shot with distinct pose
           { cast: "nong", x: 0.0, action: "hand_over", hold: "gift_box" },
           { cast: "ton", x: 0.78, pose: "cheering" },
         ],
-        props: [{ asset: "prop_shopfront@1.0.0", at: "center" }],
+        props: [{ type: "bench", x: 5.5, z: -2.4 }],
       },
     ],
   };

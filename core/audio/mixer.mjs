@@ -7,10 +7,10 @@ import { ambienceTrack, resolveAmbienceSpans } from "./ambience.mjs";
 import { buildSounds, resolveSfxCues } from "./sfx.mjs";
 
 const MUSIC_MOOD_EXPR = {
-  dread:   "0.25*sin(2*PI*55*t)+0.18*sin(2*PI*82.4*t)+0.08*(random(0)*2-1)",
-  hollow:  "0.22*sin(2*PI*110*t)+0.15*sin(2*PI*164.8*t)",
-  calm:    "0.20*sin(2*PI*220*t)+0.12*sin(2*PI*277.18*t)+0.08*sin(2*PI*329.63*t)",
-  playful: "0.18*sin(2*PI*261.63*t)+0.12*sin(2*PI*329.63*t)+0.08*sin(2*PI*392*t)",
+  dread:   "(0.22*sin(2*PI*55*t)+0.16*sin(2*PI*82.41*t)+0.06*sin(2*PI*116.54*t))*(0.7+0.3*sin(2*PI*0.5*t))+0.05*(random(0)*2-1)",
+  hollow:  "(0.20*sin(2*PI*110*t)+0.14*sin(2*PI*164.81*t)+0.10*sin(2*PI*220*t))*(0.75+0.25*sin(2*PI*0.75*t))",
+  calm:    "(0.16*sin(2*PI*(220*(1+0.125*eq(mod(floor(t/2),4),1)+0.25*eq(mod(floor(t/2),4),2)))*t)+0.11*sin(2*PI*277.18*t)+0.08*sin(2*PI*329.63*t))*(0.65+0.35*abs(sin(PI*t)))",
+  playful: "(0.15*sin(2*PI*(261.63*(1+0.122*eq(mod(floor(t*2),4),1)+0.25*eq(mod(floor(t*2),4),2)))*t)+0.11*sin(2*PI*329.63*t)+0.08*sin(2*PI*392*t))*(0.55+0.45*abs(sin(2*PI*t)))",
 };
 
 /**
@@ -21,7 +21,7 @@ const MUSIC_MOOD_EXPR = {
  * @param {string} voiceoverPath
  * @returns {{ mixPath: string, cues: Array }}
  */
-export function mixAudio(storyboard, timing, projectDir, voiceoverPath) {
+export function mixAudio(storyboard, timing, projectDir, voiceoverPath, options = {}) {
   const ffmpeg = resolveFfmpeg();
   const sfxDir = path.join(projectDir, "assets", "sfx");
   const windows = buildShotWindows(storyboard, timing);
@@ -116,8 +116,9 @@ export function mixAudio(storyboard, timing, projectDir, voiceoverPath) {
     mixLabels.push("[scene_ducked]");
   }
 
+  const loudnormFilter = options.loudnorm === false ? "" : "loudnorm=I=-14:TP=-1.5:LRA=7,";
   filterParts.push(
-    `${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=first:normalize=0,alimiter=limit=0.95[out]`
+    `${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=first:normalize=0,${loudnormFilter}alimiter=limit=0.95[out]`
   );
 
   // A filter script keeps long runs of timed cues within the Windows process argument limit.

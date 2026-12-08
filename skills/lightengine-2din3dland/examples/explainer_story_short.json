@@ -1,0 +1,127 @@
+{
+  "meta": {
+    "title": "ทำไมเข้าตลาดตอนหิวถึงหมดตัวเร็วกว่าเดิมสองเท่า",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "calm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-PremwadeeNeural",
+    "rateCharsPerSec": 14.4,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "calm",
+    "level": 0.14,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "mint": {
+      "character": "char_mint@1.0.0",
+      "outfit": "outfit_casual_hoodie@1.0.0",
+      "faceStyle": "bean"
+    },
+    "ton": {
+      "character": "char_ton@1.0.0",
+      "outfit": "outfit_street_jacket@1.0.0",
+      "faceStyle": "bean"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "แค่เดินเข้า [ตลาดตอนหิว] เงินในกระเป๋าก็หายครึ่งนึงค่ะ",
+      "pause": 0.15,
+      "sfx": "pop",
+      "scene": "thai_market",
+      "staging": "walk_together",
+      "camera": "wide-establish",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "curious" },
+        { "id": "ton", "cast": "ton", "expression": "happy" }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "ตอนแรกตั้งใจจะซื้อแค่ [น้ำเปล่า] ขวดเดียวเท่านั้นค่ะ",
+      "pause": 0.2,
+      "scene": "thai_market",
+      "staging": "pass_by",
+      "camera": "slow-push",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true },
+        { "id": "ton", "cast": "ton" }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "แต่พอเดินผ่านร้านสะดวกซื้อ [กลิ่นขนม] ก็เรียกทันทีค่ะ",
+      "pause": 0.2,
+      "sfx": "whoosh",
+      "scene": "convenience_store",
+      "staging": "confront",
+      "camera": "slow-push",
+      "whipPan": { "dir": "left", "durFrames": 7, "strength": 1 },
+      "lighting": "studio-key",
+      "actors": [
+        { "id": "ton", "cast": "ton", "expression": "surprised" },
+        { "id": "mint", "cast": "mint", "talking": true, "indicator": "question" }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "ที่จริงสมองไม่ได้อยากกิน แต่ [ความหิว] สั่งให้หยิบค่ะ",
+      "pause": 0.2,
+      "sfx": "blip",
+      "scene": "cafe_shop",
+      "staging": "dialogue",
+      "camera": "close-left",
+      "lighting": "warm_desk",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "serious" },
+        { "id": "ton", "cast": "ton", "expression": "curious" }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "เหมือนส่งคนหิวไป [ตักบุฟเฟ่ต์] ตักเท่าไหร่ก็ไม่พอค่ะ",
+      "pause": 0.2,
+      "scene": "living_room",
+      "staging": "sit_talk",
+      "camera": "slow-push",
+      "lighting": "warm_desk",
+      "props": [
+        { "id": "sofa_1", "type": "sofa", "x": 0, "z": 0.4 }
+      ],
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "expression": "happy" },
+        { "id": "ton", "cast": "ton", "expression": "tired" }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "สุดท้ายได้ขนม [เต็มสองมือ] แต่ลืมซื้อน้ำเปล่าค่ะ",
+      "pause": 0.25,
+      "sfx": "chime",
+      "scene": "thai_market",
+      "staging": "hand_over",
+      "camera": "pull-back",
+      "lighting": "sunset",
+      "actors": [
+        { "id": "mint", "cast": "mint", "talking": true, "hold": "gift_box", "expression": "surprised" },
+        { "id": "ton", "cast": "ton", "expression": "smug" }
+      ]
+    }
+  ]
+}

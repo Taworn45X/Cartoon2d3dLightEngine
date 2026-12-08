@@ -16,7 +16,7 @@ export const SAFE_SUBTITLE_LANE = Object.freeze({
 
 const MAX_CUE_WORDS = 3;
 const MAX_CUE_CHARS = 26;
-const FONT_SIZE = 56;
+const FONT_SIZE = 72;
 
 export const DEFAULT_SUB_GLUE = Object.freeze([
   "อย่างไรก็ตาม",
@@ -132,7 +132,7 @@ function ensureSubtitleStyles(doc) {
       font-weight: 800;
       letter-spacing: 0.2px;
       color: #ffffff;
-      -webkit-text-stroke: 10px #0d0f14;
+      -webkit-text-stroke: 13px #0d0f14;
       paint-order: stroke fill;
       text-shadow: 0 6px 18px rgba(0, 0, 0, 0.78);
       white-space: nowrap;

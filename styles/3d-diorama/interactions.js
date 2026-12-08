@@ -19,6 +19,7 @@ import {
   clampToWalkable,
   snapPolylineToLaneSpline,
 } from "../../core/spatial/navmap.mjs";
+import { expandShotStaging } from "../../core/spatial/staging.mjs";
 
 export const FURNITURE_SEAT_ANCHORS = Object.freeze({
   chair: { y: 0.5, z: 0.04, slots: { left: 0, center: 0, right: 0 } },
@@ -350,7 +351,7 @@ function resolveActorInit(actorId, base, carryOver) {
  * Shared identically by `engine.js`, `validate.mjs`, and `composition.mjs` so multi-cut continuity
  * never drops props, doors, actors, or items when intermediate shots omit `props`/`actors`.
  */
-export function resolveShotInputs(shot, prevResolved = null) {
+export function resolveShotInputs(shot, prevResolved = null, opts = {}) {
   const useCarry = Boolean(
     shot?.continuity === "continue" &&
     prevResolved &&
@@ -361,7 +362,7 @@ export function resolveShotInputs(shot, prevResolved = null) {
     : useCarry && Array.isArray(prevResolved.props)
       ? prevResolved.props
       : [];
-  const actors = Array.isArray(shot?.actors)
+  const rawActors = Array.isArray(shot?.actors)
     ? shot.actors
     : useCarry && Array.isArray(prevResolved.actors)
       ? prevResolved.actors.map((a) => ({
@@ -374,7 +375,22 @@ export function resolveShotInputs(shot, prevResolved = null) {
         }))
       : [];
   const carryOver = useCarry ? prevResolved.snapshot : null;
-  return { useCarry, props, actors, carryOver };
+  if (useCarry && !Array.isArray(shot?.actors)) {
+    return { useCarry, props, actors: rawActors, items: Array.isArray(shot?.items) ? shot.items : [], camera: shot?.camera, carryOver };
+  }
+  const staged = expandShotStaging(
+    { ...shot, props, actors: rawActors },
+    { style: opts.style, stageName: opts.stageName || shot?.scene, autoFace: opts.autoFace }
+  );
+  return {
+    useCarry,
+    props: staged.props,
+    actors: staged.actors,
+    items: staged.items,
+    camera: staged.camera || shot?.camera,
+    cameraBeats: staged.cameraBeats,
+    carryOver,
+  };
 }
 
 /**

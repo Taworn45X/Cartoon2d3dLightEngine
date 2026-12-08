@@ -116,3 +116,72 @@ export function resolveShotAtTime(t, storyboard, timing, windows = null) {
     nextShot: w.index + 1 < list.length ? list[w.index + 1].shot : null,
   };
 }
+
+/**
+ * Resolve a Thai/EN `atWord` query inside a shot's `chunk.words[]` into normalized
+ * window progress `[0..1]`. Falls back to `fallback` if word timings are missing.
+ */
+export function resolveAtWordProgress(wordQuery, windowInfo, fallback = 0.5) {
+  const words = windowInfo?.chunk?.words;
+  if (!wordQuery || !Array.isArray(words) || words.length === 0) return fallback;
+  const clean = String(wordQuery).replace(/[\[\]]/g, "").trim().toLowerCase();
+  if (!clean) return fallback;
+  const hit =
+    words.find((w) => String(w.word || "").replace(/[\[\]]/g, "").trim().toLowerCase() === clean) ||
+    words.find((w) => String(w.word || "").replace(/[\[\]]/g, "").trim().toLowerCase().includes(clean));
+  if (!hit || !Number.isFinite(Number(hit.start))) return fallback;
+  const ws = Number(windowInfo.windowStart ?? windowInfo.chunk?.start ?? 0);
+  const we = Number(windowInfo.windowEnd ?? windowInfo.chunk?.end ?? ws + 1);
+  return clamp01((Number(hit.start) - ws) / Math.max(0.001, we - ws));
+}
+
+/**
+ * Non-mutatingly resolve `atWord` fields in `cameraBeats[]`, `fxCards[]`,
+ * `actors[].expressionBeats[]`, and `actors[].sequence[]` into numeric `[0..1]` timings.
+ */
+export function resolveShotWordTimestamps(shot, windowInfo) {
+  if (!shot || typeof shot !== "object" || !windowInfo?.chunk?.words?.length) return shot;
+  const out = { ...shot };
+  if (Array.isArray(shot.cameraBeats)) {
+    out.cameraBeats = shot.cameraBeats.map((b) =>
+      b && b.atWord && b.at === undefined
+        ? { ...b, at: resolveAtWordProgress(b.atWord, windowInfo, 0.5) }
+        : b
+    );
+  }
+  if (Array.isArray(shot.fxCards)) {
+    out.fxCards = shot.fxCards.map((f) =>
+      f && f.atWord && f.at === undefined
+        ? { ...f, at: resolveAtWordProgress(f.atWord, windowInfo, 0.45) }
+        : f
+    );
+  }
+  if (Array.isArray(shot.actors)) {
+    out.actors = shot.actors.map((a) => {
+      if (!a || typeof a !== "object") return a;
+      let nextA = a;
+      if (Array.isArray(a.expressionBeats)) {
+        nextA = {
+          ...nextA,
+          expressionBeats: a.expressionBeats.map((eb) =>
+            eb && eb.atWord && eb.at === undefined
+              ? { ...eb, at: resolveAtWordProgress(eb.atWord, windowInfo, 0.5) }
+              : eb
+          ),
+        };
+      }
+      if (Array.isArray(a.sequence)) {
+        nextA = {
+          ...nextA,
+          sequence: a.sequence.map((st) =>
+            st && st.atWord && st.start === undefined
+              ? { ...st, start: resolveAtWordProgress(st.atWord, windowInfo, 0.35) }
+              : st
+          ),
+        };
+      }
+      return nextA;
+    });
+  }
+  return out;
+}

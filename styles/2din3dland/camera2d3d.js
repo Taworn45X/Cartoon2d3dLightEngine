@@ -246,11 +246,11 @@ export function computeMinSafeDistance(bounds, opts = {}) {
     cameraType === "helicopter-flyover" ||
     cameraType === "city-pan-in";
 
-  // Vertical fill: leave headroom + bottom subtitle safe zone (~25% bottom)
-  const maxVFill = isClose ? 0.68 : isAerial ? 0.44 : 0.52;
+  // Vertical fill: leave headroom + bottom subtitle safe zone
+  const maxVFill = isClose ? 0.74 : isAerial ? 0.48 : 0.62;
   // Horizontal fill: keep actors comfortably inside 9:16 portrait edges
   const maxHFill = isClose ? 0.86 : 0.78;
-  const padX = isClose ? 0.35 : 0.9;
+  const padX = isClose ? 0.25 : 0.55;
 
   const effectiveH = Math.max(BILLBOARD_CARD_HEIGHT_M, Number(bounds?.spanY ?? BILLBOARD_CARD_HEIGHT_M));
   const effectiveW = Math.max(BILLBOARD_CARD_WIDTH_M * 0.75, Number(bounds?.spanX ?? 1.8)) + padX;
@@ -258,7 +258,7 @@ export function computeMinSafeDistance(bounds, opts = {}) {
 
   const distV = (effectiveH * 0.5) / (tanHalfV * maxVFill);
   const distH = (effectiveW * 0.5) / (tanHalfH * maxHFill);
-  const floorMin = isClose ? 4.4 : isAerial ? 7.8 : 6.4;
+  const floorMin = isClose ? 3.5 : isAerial ? 6.8 : 4.8;
 
   return Math.max(distV, distH, floorMin) + halfDepth * 0.5;
 }
@@ -284,8 +284,8 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
     cameraType === "over-shoulder-left" ||
     cameraType === "over-shoulder-right";
 
-  // Aim slightly below vertical center so subjects sit in the upper-middle 9:16 safe lane
-  const safeTargetY = isClose ? Math.max(1.05, cy + 0.12) : Math.max(0.65, cy - 0.14);
+  // Aim slightly above hip-center so subjects fill upper-mid 9:16 without 40% empty floor
+  const safeTargetY = isClose ? Math.max(1.12, cy + 0.16) : Math.max(0.84, cy - 0.02);
   const trackBlend = isClose ? 0.65 : 0.88;
   const trackBlendX = opts.preserveTargetX ? 0.15 : trackBlend;
 
@@ -480,6 +480,7 @@ const CONTINUOUS_PUSH_CAMERAS = new Set([
   "over-shoulder-left",
   "over-shoulder-right",
   "slow-push",
+  "insert",
 ]);
 const WHIP_PAN_DIRS = new Set(["left", "right", "up", "down"]);
 
@@ -633,7 +634,8 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
     !opts.noSlowPush &&
     shotSlowPush !== false;
   const localFrame = Math.max(0, p * shotDuration * 30);
-  const pushFactor = enableSlowPush ? 1 + Math.min(0.14, localFrame * 0.0015) : 1;
+  const pushRate = opts.punchPush ? 0.0045 : 0.0015;
+  const pushFactor = enableSlowPush ? 1 + Math.min(0.18, localFrame * pushRate) : 1;
   const minFovClamp = Math.min(42, baseFov);
   const effectiveFov = enableSlowPush
     ? Math.max(minFovClamp, Math.min(baseFov, baseFov / (1 + (pushFactor - 1) * 0.55)))
@@ -641,15 +643,43 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
 
   const minDist = computeMinSafeDistance(bounds, { fovDeg: effectiveFov, aspect, cameraType });
   const [cx, cy, cz] = bounds.centroid;
-  const aimY = Math.max(0.68, cy - 0.12);
+  const aimY = Math.max(0.84, cy - 0.02);
   const kick = evaluateImpactKick(cameraType, p, t, opts);
   const whipCfg = resolveWhipPanConfig(cameraType, opts);
+  const isIndoor = Boolean(opts.indoor);
+  const basePos = railCfg?.basePos || [0, 1.6, 7.2];
+  const maxIndoorZ = basePos[2] + 1.15;
+  const stagingName = opts.shot?.staging;
+  const emphasisRoll =
+    stagingName === "argue" ? 0.045 * Math.sin(p * Math.PI)
+    : stagingName === "confront" ? -0.045 * Math.sin(p * Math.PI)
+    : 0;
 
   const finalize = (clamped) => {
     const whipped = applyWhipPan(clamped, whipCfg, p, shotDuration);
     const kicked = applyImpactKick(whipped, kick);
+    if (emphasisRoll !== 0 && !kick?.active) {
+      kicked.roll = (kicked.roll ?? 0) + emphasisRoll;
+    }
+    if (isIndoor) {
+      kicked.position = [
+        kicked.position[0],
+        Math.min(kicked.position[1], 2.85),
+        Math.min(kicked.position[2], cz + maxIndoorZ),
+      ];
+    }
     return { ...kicked, fov: effectiveFov };
   };
+
+  if (cameraType === "insert" && Array.isArray(opts.insertPoint)) {
+    const [ix, iy, iz] = opts.insertPoint;
+    const insertDist = Math.max(2.75, Math.min(3.35, 3.25 - ease * 0.40));
+    const raw = {
+      position: [ix + 0.35 * (1 - ease), Math.max(0.55, iy + 0.45), iz + insertDist],
+      target: [ix, Math.max(0.25, iy), iz],
+    };
+    return finalize(raw);
+  }
 
   if (cameraType === "aerial-swoop") {
     const angle = -0.42 + ease * 0.84;
@@ -664,7 +694,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       ],
       target: [cx, aimY, cz],
     };
-    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
+    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType, indoor: isIndoor, maxZDist: isIndoor ? maxIndoorZ : undefined }));
   }
 
   if (cameraType === "helicopter-flyover") {
@@ -675,20 +705,25 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       position: [cx + sweepX, height, cz + zDist],
       target: [cx, aimY, cz],
     };
-    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
+    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType, indoor: isIndoor, maxZDist: isIndoor ? maxIndoorZ : undefined }));
   }
 
   if (cameraType === "wide-establish") {
-    const isIndoor = Boolean(opts.indoor);
     const hasWalkIn = Boolean(opts.hasWalkIn ?? bounds?.hasWalkIn);
     const hasLeftEntrance = Boolean(opts.hasLeftEntrance ?? bounds?.hasLeftEntrance);
-    const basePos = railCfg?.basePos || [0, 1.6, 7.2];
-    const maxIndoorZ = basePos[2] + 1.6;
     let zDist = isIndoor
       ? Math.min(Math.max(minDist * 1.02, basePos[2]), maxIndoorZ)
-      : Math.max(minDist * 1.08, 9.6 - ease * 0.45);
+      : Math.max(minDist * 1.02, 7.2 - ease * 0.55);
     let targetX = cx;
-    let camX = cx + (ease - 0.5) * 0.65;
+    const obliqueRaw =
+      stagingName === "argue" ? -0.95
+      : stagingName === "dialogue" ? 0.85
+      : stagingName === "hand_over" ? -0.75
+      : stagingName === "confront" ? 0.90
+      : stagingName === "sit_talk" ? 0.70
+      : 0;
+    const obliqueX = isIndoor ? Math.max(-0.9, Math.min(0.9, obliqueRaw)) : obliqueRaw;
+    let camX = cx + obliqueX + (ease - 0.5) * 0.65;
     if (isIndoor && hasWalkIn && hasLeftEntrance) {
       const wu = Math.max(0, Math.min(1, Number(bounds?.walkInProgress ?? p)));
       const wSmooth = 1 - smootherstep(wu);
@@ -731,7 +766,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       ],
       target: baseStatic.target,
     };
-    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
+    return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType, indoor: isIndoor, maxZDist: isIndoor ? maxIndoorZ : undefined }));
   }
 
   const evalType = cameraType === "whip-pan" ? "static" : cameraType;
@@ -740,5 +775,67 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
     : { position: railCfg?.basePos || [cx, cy + 1.4, cz + minDist], target: [cx, aimY, cz] };
   const raw = applyContinuousSlowPush(baseRaw, bounds, pushFactor, minDist, enableSlowPush);
 
-  return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType }));
+  return finalize(clampCameraToSubjectBounds(raw, bounds, { fovDeg: effectiveFov, aspect, cameraType, indoor: isIndoor, maxZDist: isIndoor ? maxIndoorZ : undefined }));
+}
+
+function lerpCamState(a, b, k) {
+  return {
+    position: [
+      a.position[0] + (b.position[0] - a.position[0]) * k,
+      a.position[1] + (b.position[1] - a.position[1]) * k,
+      a.position[2] + (b.position[2] - a.position[2]) * k,
+    ],
+    target: [
+      a.target[0] + (b.target[0] - a.target[0]) * k,
+      a.target[1] + (b.target[1] - a.target[1]) * k,
+      a.target[2] + (b.target[2] - a.target[2]) * k,
+    ],
+    fov: (a.fov ?? 54) + ((b.fov ?? 54) - (a.fov ?? 54)) * k,
+    roll: (a.roll ?? 0) + ((b.roll ?? 0) - (a.roll ?? 0)) * k,
+  };
+}
+
+/**
+ * Evaluate multi-beat camera cuts/glides (`shot.cameraBeats[]`) within a single shot,
+ * falling back to `evaluate2d3dCamera` when `cameraBeats` is empty/absent.
+ */
+export function evaluateCameraBeats(shot, railCfg, progress, t, bounds, baseEvaluator, opts = {}) {
+  const beatsRaw = Array.isArray(shot?.cameraBeats) ? shot.cameraBeats : [];
+  if (beatsRaw.length === 0) {
+    return evaluate2d3dCamera(shot?.camera || "wide-establish", railCfg, progress, t, bounds, baseEvaluator, opts);
+  }
+  const beats = [...beatsRaw].sort((a, b) => Number(a.at ?? 0) - Number(b.at ?? 0));
+  const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
+  let idx = 0;
+  for (let i = 0; i < beats.length; i++) {
+    if (p >= Number(beats[i].at ?? 0)) idx = i;
+  }
+
+  const curBeat = beats[idx];
+  const curState = evaluate2d3dCamera(curBeat.camera || shot?.camera || "wide-establish", railCfg, p, t, bounds, baseEvaluator, opts);
+  let out = curState;
+
+  if (idx > 0 && !curBeat.cut) {
+    const dur = Math.max(1e-4, Number(curBeat.dur ?? 0.16));
+    const u = (p - Number(curBeat.at ?? 0)) / dur;
+    if (u >= 0 && u < 1) {
+      const prevBeat = beats[idx - 1];
+      const prevState = evaluate2d3dCamera(prevBeat.camera || shot?.camera || "wide-establish", railCfg, p, t, bounds, baseEvaluator, opts);
+      out = lerpCamState(prevState, curState, smootherstep(u));
+    }
+  }
+
+  if (opts.indoor) {
+    const basePos = railCfg?.basePos || [0, 1.6, 7.2];
+    const maxIndoorZ = basePos[2] + 1.15;
+    out = {
+      ...out,
+      position: [
+        out.position[0],
+        Math.min(out.position[1], 2.85),
+        Math.min(out.position[2], bounds.centroid[2] + maxIndoorZ),
+      ],
+    };
+  }
+  return out;
 }
