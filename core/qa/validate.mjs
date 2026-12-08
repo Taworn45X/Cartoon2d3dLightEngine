@@ -25,7 +25,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
 const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
 const is3DLikeStyle = (style) => style === "3d-diorama" || style === "2din3dland";
-const VALID_PROVIDERS = ["edge", "piper", "sapi"];
+const VALID_PROVIDERS = ["edge", "elevenlabs", "piper", "sapi"];
 const VALID_MUSIC_MOODS = ["dread", "hollow", "calm", "playful", "none"];
 const VALID_PROP_AT = ["center", "left", "right", "top", "bottom"];
 const VALID_LAYERS = ["background", "midground", "foreground"];

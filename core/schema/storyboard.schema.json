@@ -85,11 +85,15 @@
       "additionalProperties": false,
       "required": ["provider", "id"],
       "properties": {
-        "provider": { "type": "string", "enum": ["edge", "piper", "sapi"] },
+        "provider": { "type": "string", "enum": ["edge", "elevenlabs", "piper", "sapi"] },
         "id": { "type": "string", "minLength": 1 },
         "rateCharsPerSec": { "type": "number", "minimum": 0, "maximum": 40, "default": 14.4 },
         "pitch": { "type": "string", "default": "+0Hz" },
-        "edgeRate": { "type": "string", "default": "+0%" }
+        "edgeRate": { "type": "string", "default": "+0%" },
+        "modelId": { "type": "string", "minLength": 1 },
+        "stability": { "type": "number", "minimum": 0, "maximum": 1 },
+        "similarityBoost": { "type": "number", "minimum": 0, "maximum": 1 },
+        "style": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
     "music": {

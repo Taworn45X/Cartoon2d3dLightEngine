@@ -8,5 +8,8 @@ services:
     init: true
     volumes:
       - ./projects:/workspace/projects
+    env_file:
+      - path: .env
+        required: false
     environment:
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

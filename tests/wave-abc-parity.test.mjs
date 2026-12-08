@@ -238,3 +238,42 @@ test("Stage & LLM Guardrails: scene world continuity warns on teleport and --fix
   const fixed = sanitizeStoryboard(jumpSb);
   assert.equal(fixed.storyboard.shots[1].scene, "haunted_corridor");
 });
+
+test("TTS ElevenLabs: schema validation, alignment conversion, and toggle-off fallback", async () => {
+  const { elevenLabsAlignmentToEvents, resolveEffectiveVoiceConfig } = await import("../core/tts/synth.mjs");
+  const sb = {
+    meta: { title: "ElevenLabs Test", fps: 30, width: 1080, height: 1920 },
+    style: "2din3dland",
+    mood: "warm",
+    voice: { provider: "elevenlabs", id: "pNInz6obpgDQGcFmaJgB", modelId: "eleven_multilingual_v2", stability: 0.45 },
+    cast: { mint: { character: "char_mint@1.0.0", faceStyle: "bean" } },
+    shots: [{ id: "s1", key: "b1", t: "สวัสดีครับ", scene: "living_room", actors: [{ id: "mint", cast: "mint" }] }],
+  };
+  const val = validateStoryboard(sb);
+  assert.equal(val.ok, true, JSON.stringify(val.errors));
+
+  const events = elevenLabsAlignmentToEvents({
+    characters: ["ส", "ว", " ", "ด", "ี"],
+    character_start_times_seconds: [0.0, 0.05, 0.1, 0.12, 0.18],
+    character_end_times_seconds: [0.05, 0.1, 0.12, 0.18, 0.25],
+  });
+  assert.equal(events.length, 4);
+  assert.equal(events[0].text, "ส");
+  assert.equal(events[3].t, 0.18);
+
+  const prevEnabled = process.env.ELEVENLABS_ENABLED;
+  const prevOverride = process.env.ELEVENLABS_OVERRIDE_ALL;
+  try {
+    process.env.ELEVENLABS_ENABLED = "false";
+    process.env.ELEVENLABS_OVERRIDE_ALL = "false";
+    const effOff = resolveEffectiveVoiceConfig(sb);
+    assert.equal(effOff.provider, "edge");
+    assert.equal(effOff.fallbackUsed, true);
+    assert.equal(effOff.voiceId, "th-TH-NiwatNeural");
+  } finally {
+    if (prevEnabled === undefined) delete process.env.ELEVENLABS_ENABLED;
+    else process.env.ELEVENLABS_ENABLED = prevEnabled;
+    if (prevOverride === undefined) delete process.env.ELEVENLABS_OVERRIDE_ALL;
+    else process.env.ELEVENLABS_OVERRIDE_ALL = prevOverride;
+  }
+});
