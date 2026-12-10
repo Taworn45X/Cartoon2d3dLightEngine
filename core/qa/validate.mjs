@@ -27,7 +27,45 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
 const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
 const is3DLikeStyle = (style) => style === "3d-diorama" || style === "2din3dland";
-const VALID_PROVIDERS = ["edge", "elevenlabs", "piper", "sapi"];
+const VALID_PROVIDERS = ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "piper", "sapi"];
+const SCENES_WITH_BUILTIN_DOOR = new Set([
+  "room",
+  "bedroom",
+  "living_room",
+  "kitchen",
+  "corridor",
+  "haunted_corridor",
+  "office",
+  "detective_office",
+  "hospital_room",
+  "elevator_lobby",
+  "elevator_interior",
+  "hotel_lobby",
+  "security_room",
+  "food_factory",
+  "science_lab",
+  "supermarket_aisle",
+]);
+const BUILTIN_DOOR_FORBIDDEN_PROPS = new Set(["door", "doorframe", "window_frame"]);
+
+function collectOpenDoorTargets(shot) {
+  const targets = new Set();
+  if (!Array.isArray(shot?.actors)) return targets;
+  for (const a of shot.actors) {
+    if (!a || typeof a !== "object") continue;
+    if (a.action === "open_door" && typeof a.target === "string" && a.target.trim()) {
+      targets.add(a.target.trim());
+    }
+    if (Array.isArray(a.sequence)) {
+      for (const st of a.sequence) {
+        if (st && st.action === "open_door" && typeof st.target === "string" && st.target.trim()) {
+          targets.add(st.target.trim());
+        }
+      }
+    }
+  }
+  return targets;
+}
 const VALID_MUSIC_MOODS = ["dread", "hollow", "calm", "playful", "none"];
 const VALID_PROP_AT = ["center", "left", "right", "top", "bottom"];
 const VALID_LAYERS = ["background", "midground", "foreground"];
@@ -723,6 +761,15 @@ export function validateStoryboard(input, options = {}) {
                 warnings.push(`${pp}: ${roadCheck.reason}`);
               }
             }
+            if (isStr(prop.type) && SCENES_WITH_BUILTIN_DOOR.has(shot.scene)) {
+              const doorTargets = collectOpenDoorTargets(shot);
+              const targeted = isStr(prop.id) && doorTargets.has(prop.id);
+              if (BUILTIN_DOOR_FORBIDDEN_PROPS.has(prop.type) && !targeted) {
+                errors.push(`${pp}.type: floating "${prop.type}" is forbidden on "${shot.scene}" because the scene already has built-in architecture/doors.`);
+              } else if (prop.type === "interactive_door" && !targeted) {
+                warnings.push(`${pp}.type: "interactive_door" on "${shot.scene}" is unused by any open_door action; built-in door already exists.`);
+              }
+            }
           });
         }
       }
@@ -1264,6 +1311,20 @@ export function sanitizeStoryboard(input, options = {}) {
       }
 
       if (Array.isArray(shot.props) && manifest) {
+        if (SCENES_WITH_BUILTIN_DOOR.has(shot.scene)) {
+          const doorTargets = collectOpenDoorTargets(shot);
+          const filtered = [];
+          for (let pi = 0; pi < shot.props.length; pi++) {
+            const pr = shot.props[pi];
+            const targeted = isObj(pr) && isStr(pr.id) && doorTargets.has(pr.id);
+            if (isObj(pr) && isStr(pr.type) && !targeted && (BUILTIN_DOOR_FORBIDDEN_PROPS.has(pr.type) || pr.type === "interactive_door")) {
+              fixes.push(`${sp}.props[${pi}]: removed duplicate "${pr.type}" on built-in door scene "${shot.scene}"`);
+              continue;
+            }
+            filtered.push(pr);
+          }
+          shot.props = filtered;
+        }
         if (is3DLikeStyle(sb.style)) {
           const keptProps = [];
           for (let pi = 0; pi < shot.props.length; pi++) {

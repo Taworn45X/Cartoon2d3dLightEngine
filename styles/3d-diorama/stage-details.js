@@ -9,6 +9,7 @@
 import { decorateHomeStages3D } from "./stage-details-home.js";
 import { decoratePublicStages3D } from "./stage-details-public.js";
 import { decorateOutdoorStages3D } from "./stage-details-outdoor.js";
+import { decorateStorypackStages3D } from "./stage-details-storypacks.js";
 
 const signTexCache = new Map();
 
@@ -421,6 +422,7 @@ export function decorateStage3D(THREE, stageGroup, name) {
     const helpers = { makeSignTexture, addPottedPlant, addWindowWithCurtains, addBookshelf };
     if (decorateHomeStages3D(THREE, stageGroup, name, helpers)) return;
     if (decoratePublicStages3D(THREE, stageGroup, name, helpers)) return;
+    if (decorateStorypackStages3D(THREE, stageGroup, name, helpers)) return;
     decorateOutdoorStages3D(THREE, stageGroup, name, helpers);
   }
 }

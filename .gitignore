@@ -1,5 +1,6 @@
 # Dependencies & build artifacts
 node_modules/
+.venv-tts/
 engine-2d/target/
 *.log
 .DS_Store

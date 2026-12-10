@@ -57,7 +57,16 @@
     "pedestal",
     "studio_stage",
     "space",
-    "void"
+    "void",
+    "checkpoint_gate",
+    "hotel_lobby",
+    "night_bus_stop",
+    "security_room",
+    "food_factory",
+    "science_lab",
+    "supermarket_aisle",
+    "street_food_cart",
+    "microscope_view"
   ],
   "cameras": [
     "static",

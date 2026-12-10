@@ -277,3 +277,98 @@ test("TTS ElevenLabs: schema validation, alignment conversion, and toggle-off fa
     else process.env.ELEVENLABS_OVERRIDE_ALL = prevOverride;
   }
 });
+
+test("TTS MakHam: schema validation and MAKHAM_OVERRIDE_ALL resolution", async () => {
+  const { resolveEffectiveVoiceConfig } = await import("../core/tts/synth.mjs");
+  const sb = {
+    meta: { title: "MakHam Test", fps: 30, width: 1080, height: 1920 },
+    style: "2din3dland",
+    mood: "warm",
+    voice: { provider: "makham", id: "paradee" },
+    cast: { mint: { character: "char_mint@1.0.0", faceStyle: "bean" } },
+    shots: [{ id: "s1", key: "b1", t: "สวัสดีค่ะ", scene: "living_room", actors: [{ id: "mint", cast: "mint" }] }],
+  };
+  const val = validateStoryboard(sb);
+  assert.equal(val.ok, true, JSON.stringify(val.errors));
+
+  const edgeSb = { ...sb, voice: { provider: "edge", id: "th-TH-PremwadeeNeural" } };
+  const prevMakham = process.env.MAKHAM_OVERRIDE_ALL;
+  const prevMakhamVoice = process.env.MAKHAM_VOICE_ID;
+  try {
+    delete process.env.MAKHAM_VOICE_ID;
+    process.env.MAKHAM_OVERRIDE_ALL = "true";
+    const eff = resolveEffectiveVoiceConfig(edgeSb);
+    assert.equal(eff.provider, "makham");
+    assert.equal(eff.voiceId, "th-TH-PremwadeeNeural");
+
+    process.env.MAKHAM_VOICE_ID = "kokoro_male";
+    const effEnvVoice = resolveEffectiveVoiceConfig(edgeSb);
+    assert.equal(effEnvVoice.provider, "makham");
+    assert.equal(effEnvVoice.voiceId, "kokoro_male");
+  } finally {
+    if (prevMakham === undefined) delete process.env.MAKHAM_OVERRIDE_ALL;
+    else process.env.MAKHAM_OVERRIDE_ALL = prevMakham;
+    if (prevMakhamVoice === undefined) delete process.env.MAKHAM_VOICE_ID;
+    else process.env.MAKHAM_VOICE_ID = prevMakhamVoice;
+  }
+});
+
+test("TTS Thonburian: schema validation and THONBURIAN_OVERRIDE_ALL resolution", async () => {
+  const { resolveEffectiveVoiceConfig } = await import("../core/tts/synth.mjs");
+  const sb = {
+    meta: { title: "Thonburian Test", fps: 30, width: 1080, height: 1920 },
+    style: "2din3dland",
+    mood: "warm",
+    voice: { provider: "thonburian", id: "default_female" },
+    cast: { mint: { character: "char_mint@1.0.0", faceStyle: "bean" } },
+    shots: [{ id: "s1", key: "b1", t: "สวัสดีค่ะ", scene: "living_room", actors: [{ id: "mint", cast: "mint" }] }],
+  };
+  const val = validateStoryboard(sb);
+  assert.equal(val.ok, true, JSON.stringify(val.errors));
+
+  const edgeSb = { ...sb, voice: { provider: "edge", id: "th-TH-PremwadeeNeural" } };
+  const prevOverride = process.env.THONBURIAN_OVERRIDE_ALL;
+  const prevVoice = process.env.THONBURIAN_VOICE_ID;
+  try {
+    process.env.THONBURIAN_OVERRIDE_ALL = "true";
+    process.env.THONBURIAN_VOICE_ID = "narrator_female";
+    const eff = resolveEffectiveVoiceConfig(edgeSb);
+    assert.equal(eff.provider, "thonburian");
+    assert.equal(eff.voiceId, "narrator_female");
+  } finally {
+    if (prevOverride === undefined) delete process.env.THONBURIAN_OVERRIDE_ALL;
+    else process.env.THONBURIAN_OVERRIDE_ALL = prevOverride;
+    if (prevVoice === undefined) delete process.env.THONBURIAN_VOICE_ID;
+    else process.env.THONBURIAN_VOICE_ID = prevVoice;
+  }
+});
+
+test("TTS Kokoro Wayu: schema validation and KOKORO_OVERRIDE_ALL resolution", async () => {
+  const { resolveEffectiveVoiceConfig } = await import("../core/tts/synth.mjs");
+  const sb = {
+    meta: { title: "Kokoro Wayu Test", fps: 30, width: 1080, height: 1920 },
+    style: "2din3dland",
+    mood: "warm",
+    voice: { provider: "kokoro", id: "f_young_clear" },
+    cast: { mint: { character: "char_mint@1.0.0", faceStyle: "bean" } },
+    shots: [{ id: "s1", key: "b1", t: "สวัสดีค่ะ", scene: "living_room", actors: [{ id: "mint", cast: "mint" }] }],
+  };
+  const val = validateStoryboard(sb);
+  assert.equal(val.ok, true, JSON.stringify(val.errors));
+
+  const edgeSb = { ...sb, voice: { provider: "edge", id: "th-TH-PremwadeeNeural" } };
+  const prevOverride = process.env.KOKORO_OVERRIDE_ALL;
+  const prevVoice = process.env.KOKORO_VOICE_ID;
+  try {
+    process.env.KOKORO_OVERRIDE_ALL = "true";
+    process.env.KOKORO_VOICE_ID = "m_young_clear";
+    const eff = resolveEffectiveVoiceConfig(edgeSb);
+    assert.equal(eff.provider, "kokoro");
+    assert.equal(eff.voiceId, "m_young_clear");
+  } finally {
+    if (prevOverride === undefined) delete process.env.KOKORO_OVERRIDE_ALL;
+    else process.env.KOKORO_OVERRIDE_ALL = prevOverride;
+    if (prevVoice === undefined) delete process.env.KOKORO_VOICE_ID;
+    else process.env.KOKORO_VOICE_ID = prevVoice;
+  }
+});

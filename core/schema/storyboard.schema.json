@@ -85,8 +85,10 @@
       "additionalProperties": false,
       "required": ["provider", "id"],
       "properties": {
-        "provider": { "type": "string", "enum": ["edge", "elevenlabs", "piper", "sapi"] },
+        "provider": { "type": "string", "enum": ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "piper", "sapi"] },
         "id": { "type": "string", "minLength": 1 },
+        "refAudio": { "type": "string", "minLength": 1, "description": "Optional reference WAV/MP3 path for zero-shot voice cloning (thonburian)" },
+        "refText": { "type": "string", "minLength": 1, "description": "Transcript matching refAudio (thonburian)" },
         "rateCharsPerSec": { "type": "number", "minimum": 0, "maximum": 40, "default": 14.4 },
         "pitch": { "type": "string", "default": "+0Hz" },
         "edgeRate": { "type": "string", "default": "+0%" },

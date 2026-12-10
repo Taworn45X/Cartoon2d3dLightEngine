@@ -11,6 +11,7 @@
 
 import { EXTRA_STAGE_CONFIGS, buildExtraStageGeometry } from "./stages-extra.js";
 import { THEMED_STAGE_CONFIGS, buildThemedStageGeometry } from "./stages-themed.js";
+import { STORYPACK_STAGE_CONFIGS, buildStorypackStageGeometry } from "./stages-storypacks.js";
 import { decorateStage3D } from "./stage-details.js";
 import { handheldShake, evaluateCameraImpactPunch } from "../camera-effects.js";
 
@@ -343,6 +344,7 @@ export const STAGE_CONFIGS = Object.freeze({
   },
   ...EXTRA_STAGE_CONFIGS,
   ...THEMED_STAGE_CONFIGS,
+  ...STORYPACK_STAGE_CONFIGS,
 });
 
 export const LIGHTING_PRESETS = Object.freeze({
@@ -1354,6 +1356,8 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     // Geometry populated by stages-extra.js
   } else if (buildThemedStageGeometry(THREE, stageGroup, name)) {
     // Geometry populated by stages-themed.js
+  } else if (buildStorypackStageGeometry(THREE, stageGroup, name)) {
+    // Geometry + practical lights populated by stages-storypacks.js
   } else {
     // pedestal: clean showcase stage with glowing rim ring
     const floor = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.4, 48), floorMat);

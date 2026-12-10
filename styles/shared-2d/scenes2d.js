@@ -6,6 +6,7 @@
  */
 
 import { drawExtraScene2D } from "./scenes2d-extra.js";
+import { drawStoryPackScene2D } from "./scenes2d-storypacks.js";
 import { getForegroundEdge } from "../camera-effects.js";
 
 export const CANVAS_W = 1080;
@@ -23,6 +24,11 @@ export const SCENES_WITH_BUILTIN_DOOR = new Set([
   "office",
   "detective_office",
   "hospital_room",
+  "hotel_lobby",
+  "security_room",
+  "food_factory",
+  "science_lab",
+  "supermarket_aisle",
 ]);
 
 function seededRand(seed) {
@@ -336,6 +342,7 @@ function drawWelcomeSign(ctx, title, subtitle, stroke, dark) {
  * Draw full 1080x1920 2D scene background for any of the 37+ supported scenes.
  */
 export function drawScene2D(ctx, sceneName = "room", opts = {}) {
+  if (drawStoryPackScene2D(ctx, sceneName, opts)) return;
   if (drawExtraScene2D(ctx, sceneName, opts)) return;
   const { styleMode = "2d-sketch", mood = "calm", t = 0, seed = 1, doorOpen = 0 } = opts;
   const pal = getPalette(mood, styleMode);

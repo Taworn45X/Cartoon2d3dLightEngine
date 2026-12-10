@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
 const EDGE_SYNTH_PY = path.join(__dirname, "edge_synth.py");
+const MAKHAM_SYNTH_PY = path.join(__dirname, "makham_synth.py");
+const KOKORO_WAYU_SYNTH_PY = path.join(__dirname, "kokoro_wayu_synth.py");
+const THONBURIAN_SYNTH_PY = path.join(__dirname, "thonburian_synth.py");
+const VENV_TTS_PYTHON = process.platform === "win32"
+  ? path.join(ENGINE_ROOT, ".venv-tts", "Scripts", "python.exe")
+  : path.join(ENGINE_ROOT, ".venv-tts", "bin", "python");
 
 let cachedFfmpeg = null;
 
@@ -80,11 +86,45 @@ export function resolveEffectiveVoiceConfig(storyboard) {
     String(process.env.ELEVENLABS_OVERRIDE_ALL ?? "false").trim().toLowerCase()
   );
 
+  const overrideMakham = ["true", "1", "on", "yes"].includes(
+    String(process.env.MAKHAM_OVERRIDE_ALL ?? "false").trim().toLowerCase()
+  );
+  const overrideThonburian = ["true", "1", "on", "yes"].includes(
+    String(process.env.THONBURIAN_OVERRIDE_ALL ?? "false").trim().toLowerCase()
+  );
+  const overrideKokoro = ["true", "1", "on", "yes"].includes(
+    String(process.env.KOKORO_OVERRIDE_ALL ?? "false").trim().toLowerCase()
+  );
+
   let provider = rawProvider;
   let voiceId = rawId;
   let fallbackUsed = false;
 
-  if (overrideAll && enabled) {
+  if (overrideKokoro) {
+    provider = "kokoro";
+    const envVoice = String(process.env.KOKORO_VOICE_ID ?? "").trim();
+    if (envVoice) {
+      voiceId = envVoice;
+    } else if (!voiceId) {
+      voiceId = "f_young_clear";
+    }
+  } else if (overrideThonburian) {
+    provider = "thonburian";
+    const envVoice = String(process.env.THONBURIAN_VOICE_ID ?? "").trim();
+    if (envVoice) {
+      voiceId = envVoice;
+    } else if (!voiceId) {
+      voiceId = "default_female";
+    }
+  } else if (overrideMakham) {
+    provider = "makham";
+    const envVoice = String(process.env.MAKHAM_VOICE_ID ?? "").trim();
+    if (envVoice) {
+      voiceId = envVoice;
+    } else if (!voiceId) {
+      voiceId = "paradee";
+    }
+  } else if (overrideAll && enabled) {
     provider = "elevenlabs";
     if (!voiceId || voiceId.endsWith("Neural")) {
       voiceId = process.env.ELEVENLABS_VOICE_ID || "pNInz6obpgDQGcFmaJgB";
@@ -200,19 +240,39 @@ export function resolveFfmpeg() {
 }
 
 /**
- * Resolve Python interpreter with edge_tts installed.
+ * Resolve Python interpreter with required module(s) installed.
+ * @param {string} [moduleCheck]
  * @returns {{ cmd: string, pre: string[] }}
  */
-export function resolvePython() {
+export function resolvePython(moduleCheck = "edge_tts") {
   const candidates = process.platform === "win32"
     ? [["python", []], ["py", ["-3"]], ["python3", []]]
     : [["python3", []], ["python", []]];
+  if (moduleCheck === "thonburian" && fs.existsSync(VENV_TTS_PYTHON)) {
+    candidates.unshift([VENV_TTS_PYTHON, []]);
+  }
   if (process.env.PYTHON_BIN) {
     candidates.unshift([process.env.PYTHON_BIN, []]);
   }
+  const importStmt = moduleCheck === "makham"
+    ? "import onnxruntime, huggingface_hub, fastthaig2p"
+    : moduleCheck === "kokoro"
+      ? "import onnxruntime, huggingface_hub, tltk"
+      : moduleCheck === "thonburian"
+        ? "import torch, torchaudio, soundfile, f5_tts"
+        : `import ${moduleCheck}`;
   for (const [cmd, pre] of candidates) {
-    const r = spawnSync(cmd, [...pre, "-c", "import edge_tts"], { encoding: "utf8" });
+    const r = spawnSync(cmd, [...pre, "-c", importStmt], { encoding: "utf8" });
     if (r.status === 0) return { cmd, pre };
+  }
+  if (moduleCheck === "makham") {
+    throw new Error("Python with MakHamTTS deps (onnxruntime, huggingface_hub, fastthaig2p) not found.");
+  }
+  if (moduleCheck === "kokoro") {
+    throw new Error("Python with Wayu Kokoro deps (onnxruntime, huggingface_hub, tltk) not found.");
+  }
+  if (moduleCheck === "thonburian") {
+    throw new Error("Python with ThonburianTTS deps (torch, f5_tts, soundfile) not found. Check .venv-tts.");
   }
   throw new Error("Python with edge-tts not found. Install with: pip install edge-tts");
 }
@@ -303,6 +363,70 @@ export async function synthesizeShots(storyboard, projectDir, options = {}) {
       }
     } else if (provider === "elevenlabs") {
       await synthesizeWithElevenLabs(todo, eff);
+    } else if (provider === "makham") {
+      const py = resolvePython("makham");
+      const res = spawnSync(py.cmd, [...py.pre, MAKHAM_SYNTH_PY], {
+        input: JSON.stringify({
+          ffmpeg: resolveFfmpeg(),
+          jobs: todo.map((l) => ({
+            voice: l.voice,
+            text: l.spokenText,
+            rate: l.rate,
+            mp3: l.mp3,
+            json: l.json,
+          })),
+        }),
+        encoding: "utf8",
+        maxBuffer: 1 << 26,
+      });
+      if (res.status !== 0) {
+        const msg = (res.stderr || "").trim().split("\n").slice(-3).join(" | ");
+        throw new Error(`makham-tts failed (exit ${res.status ?? "?"}): ${msg}`);
+      }
+    } else if (provider === "kokoro") {
+      const py = resolvePython("kokoro");
+      const res = spawnSync(py.cmd, [...py.pre, KOKORO_WAYU_SYNTH_PY], {
+        input: JSON.stringify({
+          ffmpeg: resolveFfmpeg(),
+          jobs: todo.map((l) => ({
+            voice: l.voice,
+            text: l.spokenText,
+            rate: l.rate,
+            mp3: l.mp3,
+            json: l.json,
+          })),
+        }),
+        encoding: "utf8",
+        maxBuffer: 1 << 26,
+      });
+      if (res.status !== 0) {
+        const msg = (res.stderr || "").trim().split("\n").slice(-3).join(" | ");
+        throw new Error(`kokoro-wayu-tts failed (exit ${res.status ?? "?"}): ${msg}`);
+      }
+    } else if (provider === "thonburian") {
+      const py = resolvePython("thonburian");
+      const refAudio = storyboard.voice?.refAudio || "";
+      const refText = storyboard.voice?.refText || "";
+      const res = spawnSync(py.cmd, [...py.pre, THONBURIAN_SYNTH_PY], {
+        input: JSON.stringify({
+          ffmpeg: resolveFfmpeg(),
+          jobs: todo.map((l) => ({
+            voice: l.voice,
+            text: l.spokenText,
+            rate: l.rate,
+            refAudio,
+            refText,
+            mp3: l.mp3,
+            json: l.json,
+          })),
+        }),
+        encoding: "utf8",
+        maxBuffer: 1 << 26,
+      });
+      if (res.status !== 0) {
+        const msg = (res.stderr || "").trim().split("\n").slice(-3).join(" | ");
+        throw new Error(`thonburian-tts failed (exit ${res.status ?? "?"}): ${msg}`);
+      }
     } else if (provider === "piper" || provider === "sapi") {
       throw new Error(`TTS provider "${provider}" fallback hook is reserved; configure an external adapter or use "edge".`);
     } else {

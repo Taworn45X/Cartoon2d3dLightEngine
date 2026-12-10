@@ -540,6 +540,8 @@ export const SCENE_WORLD_FAMILIES = Object.freeze({
     "detective_office", "hospital_room", "police_station", "rooftop", "street", "alley",
     "city_skyline", "city_welcome_sign", "convenience_store", "cafe_shop",
     "bedroom", "bathroom", "living_room", "kitchen", "room",
+    "checkpoint_gate", "hotel_lobby", "night_bus_stop", "security_room",
+    "supermarket_aisle", "street_food_cart",
   ]),
   home_indoor: new Set([
     "living_room", "bedroom", "bathroom", "kitchen", "room", "attic", "basement",
@@ -557,9 +559,19 @@ export const SCENE_WORLD_FAMILIES = Object.freeze({
   town_market: new Set([
     "cafe_shop", "thai_market", "convenience_store", "street", "alley",
     "town_square", "provincial_town", "park", "living_room",
+    "street_food_cart", "supermarket_aisle", "night_bus_stop",
   ]),
   nature_outdoor: new Set([
     "forest", "forest_camp", "park", "beach", "isaan_rice_field", "isaan_road",
+  ]),
+  food_explainer: new Set([
+    "food_factory", "science_lab", "supermarket_aisle", "street_food_cart",
+    "microscope_view", "kitchen", "convenience_store", "thai_market", "cafe_shop",
+  ]),
+  rules_thriller: new Set([
+    "checkpoint_gate", "hotel_lobby", "night_bus_stop", "security_room",
+    "street", "alley", "corridor", "haunted_corridor", "police_station",
+    "city_welcome_sign", "town_square",
   ]),
 });
 
