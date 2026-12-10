@@ -127,7 +127,7 @@
           "scene": { "type": "string", "minLength": 1 },
           "staging": {
             "type": "string",
-            "enum": ["dialogue", "argue", "chase", "walk_together", "confront", "sit_talk", "hand_over", "spill", "pass_by"],
+            "enum": ["dialogue", "argue", "chase", "walk_together", "confront", "sit_talk", "inspect", "hand_over", "spill", "pass_by"],
             "description": "High-level choreography preset that auto-places, faces, moves, and coordinates actors"
           },
           "continuity": { "type": "string", "enum": ["reset", "continue"], "default": "reset", "description": "If 'continue', inherits actor transforms, sit state, item ownership, and door angles from previous shot" },

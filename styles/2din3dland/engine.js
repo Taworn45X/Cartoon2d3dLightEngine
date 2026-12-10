@@ -1246,6 +1246,19 @@ export function seek(t, shot, ctx = {}) {
     for (const mat of twoToneWorldMaterials) {
       updateTwoToneUniforms(mat, { lighting: lightingName, mood: moodName });
     }
+    const winTheme = skyInfo?.theme || "day";
+    const winColor = winTheme === "night" ? 0x0f172a : winTheme === "sunset" ? 0xfdba74 : winTheme === "overcast" ? 0x94a3b8 : 0x7dd3fc;
+    const winEmissive = winTheme === "night" ? 0x1e293b : winTheme === "sunset" ? 0xf97316 : winTheme === "overcast" ? 0x64748b : 0x38bdf8;
+    const winEmissiveInt = winTheme === "night" ? 0.22 : winTheme === "sunset" ? 0.4 : winTheme === "overcast" ? 0.3 : 0.45;
+    for (const st of stageMap.values()) {
+      st.stageGroup?.traverse((obj) => {
+        if (obj.userData?.isWindowGlass && obj.material) {
+          obj.material.color?.setHex(winColor);
+          obj.material.emissive?.setHex(winEmissive);
+          obj.material.emissiveIntensity = winEmissiveInt;
+        }
+      });
+    }
     lastTwoToneKey = twoToneKey;
   }
 
@@ -1909,7 +1922,7 @@ export function seek(t, shot, ctx = {}) {
         }
       }
 
-      const animAction = st.activeAction;
+      let animAction = st.activeAction;
       const isFallOrLaunch =
         st.pose === "knockback" ||
         st.pose === "fall_down" ||
@@ -1917,7 +1930,15 @@ export function seek(t, shot, ctx = {}) {
         animAction === "knockback" ||
         animAction === "fall_down" ||
         animAction === "hit_launch";
-      const pose = dotForward > 0.55 && !inVehicle && !st.ridingVehicle && !isFallOrLaunch ? "back-view" : st.pose;
+      let pose = dotForward > 0.55 && !inVehicle && !st.ridingVehicle && !isFallOrLaunch ? "back-view" : st.pose;
+      if (!st.isWalking) {
+        if (pose === "walking" || pose === "running") {
+          pose = "idle";
+        }
+        if (["walk", "walking", "run", "running", "sneak"].includes(animAction)) {
+          animAction = null;
+        }
+      }
       const isBackView = pose === "back-view" || Boolean(actorBase?.silhouette);
       const sideDotThresh = (animAction === "hand_over" || animAction === "receive") ? 0.88 : 0.72;
       const sideView = Boolean(

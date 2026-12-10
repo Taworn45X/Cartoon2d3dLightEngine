@@ -17,6 +17,8 @@ import {
 import {
   VALID_STAGING_PRESETS,
   isArchitecturePropForbiddenOnStage,
+  isPropOnRoad,
+  nudgePropOffRoad,
   areScenesWorldCompatible,
   suggestCompatibleScene,
 } from "../spatial/staging.mjs";
@@ -574,10 +576,18 @@ export function validateStoryboard(input, options = {}) {
             if (actor.pose !== undefined && manifest && Array.isArray(manifest.poses) && !manifest.poses.includes(actor.pose)) {
               errors.push(`${ap}.pose: "${actor.pose}" is not valid.${closestMatch(actor.pose, manifest.poses)} Allowed: ${manifest.poses.join(", ")}`);
             }
-            if ((actor.pose === "running" || actor.pose === "walking") &&
-                !["walk", "run", "walk_in", "approach_walk", "approach_run", "zombie_walk", "sneak", "drag_actor", "dragged", "hold_hands"].includes(actor.action) &&
-                !["pan-left", "pan-right"].includes(shot.camera)) {
-              warnings.push(`${ap}.pose: "${actor.pose}" without locomotion action (walk/run/walk_in/approach_*) or pan camera animates in place.`);
+            const hasMotionPath =
+              Array.isArray(actor.from) ||
+              Array.isArray(actor.to) ||
+              Array.isArray(actor.moveTo) ||
+              Boolean(actor.enterFrom) ||
+              Boolean(actor.exitTo) ||
+              (Array.isArray(actor.sequence) && actor.sequence.length > 0) ||
+              ["chase", "walk_together", "pass_by"].includes(shot.staging);
+            const isLocomotionPose = actor.pose === "running" || actor.pose === "walking";
+            const isLocomotionAction = ["walk", "walking", "run", "running", "sneak"].includes(actor.action);
+            if ((isLocomotionPose || isLocomotionAction) && !hasMotionPath && !["pan-left", "pan-right"].includes(shot.camera)) {
+              warnings.push(`${ap}: static locomotion (${actor.action || actor.pose}) without from/to/moveTo/staging will animate in place (treadmill).`);
             }
             if (actor.pose === "sitting" && actor.action !== "sit_talk" && !actor.seatOn) {
               const hasSeatProp = Array.isArray(shot.props) && shot.props.some((pr) =>
@@ -704,6 +714,14 @@ export function validateStoryboard(input, options = {}) {
             }
             if (prop.scale !== undefined && (!isNum(prop.scale) || prop.scale <= 0 || prop.scale > 10)) {
               errors.push(`${pp}.scale: must be a number > 0 and <= 10.`);
+            }
+            if (is3DLikeStyle(sb.style) && isStr(prop.type)) {
+              const px = isNum(prop.x) ? prop.x : prop.at === "left" ? -1.5 : prop.at === "right" ? 1.5 : 0;
+              const pz = isNum(prop.z) ? prop.z : 0;
+              const roadCheck = isPropOnRoad(shot.scene, prop.type, px, pz);
+              if (roadCheck.onRoad) {
+                warnings.push(`${pp}: ${roadCheck.reason}`);
+              }
             }
           });
         }
@@ -1254,6 +1272,17 @@ export function sanitizeStoryboard(input, options = {}) {
               fixes.push(`${sp}.props[${pi}]: removed forbidden architecture prop "${pr.type}" on prebuilt stage "${shot.scene}"`);
               continue;
             }
+            if (isObj(pr) && pr.type) {
+              const px = isNum(pr.x) ? pr.x : pr.at === "left" ? -1.5 : pr.at === "right" ? 1.5 : 0;
+              const pz = isNum(pr.z) ? pr.z : 0;
+              const nudged = nudgePropOffRoad(shot.scene, pr.type, px, pz);
+              if (nudged.nudged) {
+                pr.x = nudged.x;
+                pr.z = nudged.z;
+                if (pr.at === "center") delete pr.at;
+                fixes.push(`${sp}.props[${pi}]: nudged "${pr.type}" off road to (${pr.x}, ${pr.z})`);
+              }
+            }
             keptProps.push(pr);
           }
           shot.props = keptProps;
@@ -1290,18 +1319,41 @@ export function sanitizeStoryboard(input, options = {}) {
             actor.actionStart = 0;
             actor.actionEnd = 1;
           }
-          if (is3DLikeStyle(sb.style) && (actor.pose === "running" || actor.pose === "walking") &&
-              !actor.action && !Array.isArray(actor.sequence) && !Array.isArray(actor.from) && !Array.isArray(actor.to)) {
-            const baseX = actor.at === "left" ? -1.2 : actor.at === "right" ? 1.2 : 0;
-            const baseZ = 0.55 + (ai % 2) * 0.2;
-            const dir = actor.facing === "left" ? -1 : 1;
-            actor.action = actor.pose === "running" ? "run" : "walk";
-            actor.actionStart = 0;
-            actor.actionEnd = 1;
-            actor.from = [+(baseX - dir * 1.4).toFixed(2), baseZ];
-            actor.to = [+(baseX + dir * 1.4).toFixed(2), baseZ];
-            if (!actor.facing) actor.facing = dir > 0 ? "right" : "left";
-            fixes.push(`${ap}: upgraded static pose "${actor.pose}" to moving "${actor.action}" from [${actor.from.join(",")}] to [${actor.to.join(",")}]`);
+          const hasMotionPath =
+            Array.isArray(actor.from) ||
+            Array.isArray(actor.to) ||
+            Array.isArray(actor.moveTo) ||
+            Boolean(actor.enterFrom) ||
+            Boolean(actor.exitTo) ||
+            (Array.isArray(actor.sequence) && actor.sequence.length > 0) ||
+            ["chase", "walk_together", "pass_by"].includes(shot.staging);
+          const isStaticLocoPose = actor.pose === "running" || actor.pose === "walking";
+          const isStaticLocoAction = ["walk", "walking", "run", "running", "sneak"].includes(actor.action);
+          if (is3DLikeStyle(sb.style) && (isStaticLocoPose || isStaticLocoAction) && !hasMotionPath) {
+            if (actor.talking) {
+              const prevDesc = actor.action || actor.pose;
+              actor.pose = "idle";
+              if (isStaticLocoAction) delete actor.action;
+              fixes.push(`${ap}: downgraded static talking locomotion "${prevDesc}" to "idle"`);
+            } else {
+              const prevPose = actor.pose;
+              const baseX = actor.at === "left" ? -1.2 : actor.at === "right" ? 1.2 : 0;
+              const baseZ = 0.55 + (ai % 2) * 0.2;
+              const dir = actor.facing === "left" ? -1 : 1;
+              actor.action = (actor.pose === "running" || actor.action === "run" || actor.action === "running") ? "run" : (actor.action === "sneak" ? "sneak" : "walk");
+              actor.actionStart = 0;
+              actor.actionEnd = 1;
+              actor.from = [+(baseX - dir * 1.4).toFixed(2), baseZ];
+              actor.to = [+(baseX + dir * 1.4).toFixed(2), baseZ];
+              if (!actor.facing) actor.facing = dir > 0 ? "right" : "left";
+              fixes.push(`${ap}: upgraded static pose "${prevPose || actor.action}" to moving "${actor.action}" from [${actor.from.join(",")}] to [${actor.to.join(",")}]`);
+            }
+          }
+          if (shot.scene === "living_room" && !shot.staging && shot.actors.length >= 2 && !Array.isArray(actor.moveTo) && !Array.isArray(actor.events)) {
+            if (isNum(actor.z) && actor.z > 1.2) {
+              fixes.push(`${ap}.z: ${actor.z} -> 0.6 (kept clear of living_room coffee table)`);
+              actor.z = 0.6;
+            }
           }
           if (Array.isArray(actor.sequence) && manifest) {
             actor.sequence.forEach((st, si) => {

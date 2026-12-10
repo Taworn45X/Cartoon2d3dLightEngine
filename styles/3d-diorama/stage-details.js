@@ -64,6 +64,7 @@ function addWindowWithCurtains(THREE, parent, x, y, z, w = 1.7, h = 1.4, curtain
   g.add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.08), frameMat));
   const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.09), skyMat);
   glass.position.z = 0.01;
+  glass.userData.isWindowGlass = true;
   g.add(glass);
   // Mullions
   const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, 0.11), frameMat);

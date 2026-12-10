@@ -41,6 +41,7 @@ export const VALID_STAGING_PRESETS = Object.freeze([
   "walk_together",
   "confront",
   "sit_talk",
+  "inspect",
   "hand_over",
   "spill",
   "pass_by",
@@ -113,6 +114,35 @@ export function isPropOnRoad(stageName, propType, x, z, halfW = 0.6, halfD = 0.6
     }
   }
   return { onRoad: false };
+}
+
+/**
+ * Nudge a prop off any active road lane onto the roadside/yard.
+ */
+export function nudgePropOffRoad(stageName, propType, x, z, halfW = 0.6, halfD = 0.6) {
+  const check = isPropOnRoad(stageName, propType, x, z, halfW, halfD);
+  if (!check.onRoad) return { nudged: false, x, z };
+  const navMap = getStageNavMap(stageName);
+  const lanes = navMap?.roadLanes || [];
+  let nx = Number(x ?? 0);
+  let nz = Number(z ?? 0);
+  for (const lane of lanes) {
+    const axis = lane.axis === "x" ? "x" : "z";
+    const laneCenter = Number(lane.center ?? (axis === "z" ? lane.x : lane.z) ?? 0);
+    const laneHalfW = Number(lane.width ?? 3.6) * 0.5;
+    if (axis === "z") {
+      if (Math.abs(nx - laneCenter) < laneHalfW + halfW) {
+        const sign = nx >= laneCenter ? 1 : -1;
+        nx = +(laneCenter + sign * (laneHalfW + halfW + 0.35)).toFixed(2);
+      }
+    } else {
+      if (Math.abs(nz - laneCenter) < laneHalfW + halfD) {
+        const sign = nz >= laneCenter ? 1 : -1;
+        nz = +(laneCenter + sign * (laneHalfW + halfD + 0.35)).toFixed(2);
+      }
+    }
+  }
+  return { nudged: nx !== x || nz !== z, x: nx, z: nz, reason: check.reason };
 }
 
 function actorSlotBaseX(actor, idx, total) {
@@ -354,6 +384,28 @@ export function expandShotStaging(shot, opts = {}) {
           if (!a.facing) a.facing = i === 0 ? "three-quarter-right" : "three-quarter-left";
         }
       });
+    } else if (staging === "inspect") {
+      const toPt = (stageName === "living_room" || stageName === "room") ? [-1.35, -1.65] : [-1.1, -0.8];
+      actors.forEach((a, i) => {
+        if (hasExplicitMotion(a)) return;
+        if (i === 0) {
+          a.action = "walk";
+          a.actionStart = 0;
+          a.actionEnd = 0.48;
+          a.from = [-0.45, 0.7];
+          a.to = toPt;
+          a.faceEnd = 0.45;
+          if (!a.facing) a.facing = "back";
+          if (!a.pose) a.pose = "pointing";
+        } else {
+          if (a.x === undefined) a.x = 0.65 + (i - 1) * 0.85;
+          if (a.z === undefined) a.z = 0.25 - (i - 1) * 0.14;
+          if (!a.facing) a.facing = "three-quarter-left";
+          if (!a.lookAt) a.lookAt = "left";
+          if (!a.expression) a.expression = "curious";
+        }
+      });
+      if (!camera || camera === "static") camera = "slow-push";
     } else if (staging === "hand_over") {
       const receiver = actors[1];
       const receiverId = receiver ? (receiver.id || receiver.cast || "actor-1") : null;

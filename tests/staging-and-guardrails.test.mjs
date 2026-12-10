@@ -162,3 +162,86 @@ test("all 2din3dland golden examples pass validateStoryboard and checkCompositio
     assert.equal(comp.ok, true, `${f} checkComposition failed: ${JSON.stringify(comp.violations)}`);
   }
 });
+
+test("sanitizeStoryboard nudges on-road crate off isaan_village road, fixes static talking walk, and clears living_room coffee table", () => {
+  const raw = {
+    meta: { title: "DeepSeek Regression", fps: 30, width: 1080, height: 1920 },
+    style: "2din3dland",
+    mood: "horror",
+    voice: { provider: "edge", id: "th-TH-NiwatNeural" },
+    shots: [
+      {
+        id: "s1",
+        key: "b1",
+        t: "ลังไม้กลางถนน",
+        scene: "isaan_village",
+        props: [{ type: "crate", at: "center", x: 0, z: 0 }],
+        actors: [{ cast: "mint", pose: "walking", action: "walk", talking: true }],
+      },
+      {
+        id: "s2",
+        key: "b2",
+        t: "คุยในห้องนั่งเล่น",
+        scene: "living_room",
+        transition: "crossfade",
+        actors: [
+          { cast: "mint", x: -0.6, z: 2.0 },
+          { cast: "ton", x: 0.6, z: 2.0 },
+        ],
+      },
+    ],
+  };
+  const { storyboard: fixed, fixes } = sanitizeStoryboard(raw);
+  const crate = fixed.shots[0].props[0];
+  assert.equal(isPropOnRoad("isaan_village", "crate", crate.x, crate.z).onRoad, false);
+  assert.ok(fixes.some((f) => f.includes('nudged "crate" off road')));
+
+  const a0 = fixed.shots[0].actors[0];
+  assert.equal(a0.pose, "idle");
+  assert.equal(a0.action, undefined);
+  assert.ok(fixes.some((f) => f.includes('downgraded static talking locomotion')));
+
+  for (const act of fixed.shots[1].actors) {
+    assert.ok(act.z <= 1.2, `living_room actor z=${act.z} should be <= 1.2`);
+  }
+  assert.ok(fixes.some((f) => f.includes("living_room coffee table")));
+});
+
+test("expandShotStaging supports inspect preset toward living_room window and passes validateStoryboard", () => {
+  const exp = expandShotStaging(
+    {
+      id: "s_insp",
+      scene: "living_room",
+      staging: "inspect",
+      actors: [
+        { id: "a1", cast: "char_mint@1.0.0" },
+        { id: "a2", cast: "char_ton@1.0.0" },
+      ],
+    },
+    { style: "2din3dland" }
+  );
+  assert.equal(exp.actors[0].action, "walk");
+  assert.ok(exp.actors[0].to[1] < -1.0, `expected actor 0 to walk toward window, got z=${exp.actors[0].to[1]}`);
+  assert.equal(exp.actors[0].facing, "back");
+  assert.equal(exp.actors[0].pose, "pointing");
+  assert.equal(exp.actors[1].facing, "three-quarter-left");
+
+  const val = validateStoryboard({
+    meta: { title: "Inspect Test", fps: 30, width: 1080, height: 1920 },
+    style: "2din3dland",
+    mood: "horror",
+    voice: { provider: "edge", id: "th-TH-NiwatNeural" },
+    cast: { mint: { character: "char_mint@1.0.0" }, ton: { character: "char_ton@1.0.0" } },
+    shots: [
+      {
+        id: "s1",
+        key: "b1",
+        t: "ดูนอกหน้าต่างสิ",
+        scene: "living_room",
+        staging: "inspect",
+        actors: [{ cast: "mint" }, { cast: "ton" }],
+      },
+    ],
+  });
+  assert.equal(val.ok, true, JSON.stringify(val.errors));
+});

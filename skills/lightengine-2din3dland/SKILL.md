@@ -42,7 +42,13 @@ Pick **1 Location Pack** per short (stick to 1–2 connected scenes per 15 s sho
   - 3-zone outdoor worlds (`1024²–2048²` HD textures, `anisotropy: 16`, sub-ink seams, depression-angle water shader, `FootprintGuard`), indoor skirt exclusion, `convenience_store` left glass entrance (`z ∈ [-0.6, 1.8]`) + NavMap portal, and `assets/glb/props/<type>.glb` auto-loader.
 
 ## Allowed Enums (`styles/2din3dland/manifest.json`)
-- **staging (`shots[].staging`)**: `dialogue`, `argue`, `chase`, `walk_together`, `confront`, `sit_talk`, `hand_over`, `spill`, `pass_by` *(auto-places, faces inward into `bodySide`, moves actors, and wires interactions without manual 3D coordinates)*
+- **staging (`shots[].staging`)**: `dialogue`, `argue`, `chase`, `walk_together`, `confront`, `sit_talk`, `inspect`, `hand_over`, `spill`, `pass_by` *(auto-places, faces inward into `bodySide`, moves actors, and wires interactions without manual 3D coordinates)*
+
+## Script-to-Action Binding (Anti-Static Rule — Do NOT Leave Actors Frozen)
+Every physical verb in the spoken line MUST map to real staging/locomotion, not a front-facing idle pose:
+- **Looking / pointing at a window, door, or clue** ("ดูนอกหน้าต่าง", "มองดูสิ") → use `staging: "inspect"` (walks toward focal point, turns `back`, points) or explicit `from`/`to` + `pose: "pointing"` + `facing: "back"`.
+- **Sitting & storytelling** ("ลุงเล่าว่า", "นั่งคุย") → use `staging: "sit_talk"` (seats actors on sofa/chairs; never stand overlapping a coffee table).
+- **Placing / handing objects** ("วางข้าวสวย", "ส่งให้") → use `action: "put_down"` or `staging: "hand_over"` with `items[]`; NEVER place static props (`crate`, `table`) on road lanes.
 - **moods**: `dread`, `hollow`, `calm`, `playful`, `warm`, `clinical`, `tense`, `horror`, `urgent`
 - **scenes (40 stages)**: All 39 core stages plus **`thai_market`** (pedestrian market lane with tents, stalls, umbrellas, string lights).
 - **cameras**: `wide-establish`, `aerial-swoop`, `helicopter-flyover`, `city-pan-in`, `whip-pan` *(plus optional `shot.whipPan: { dir, at, durFrames, strength }`)*, `static`, `slow-push`, `pull-back`, `jolt`, `orbit`, `close-up`, `close-left`, `close-right`, `over-shoulder-left`, `over-shoulder-right`. *(Use `shot.slowPush: false` to disable continuous push.)*
