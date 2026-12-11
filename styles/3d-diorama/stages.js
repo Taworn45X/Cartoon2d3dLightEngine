@@ -1638,6 +1638,74 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   rainLines.name = "atmosphere-rain-streaks";
   rigGroup.add(rainLines);
 
+  // Story-metaphor 3D mesh pools (coins_rain, bills_drain, coins_rise)
+  let metaphorGroup = null;
+  let metaphorEffects = null;
+  if (
+    typeof THREE.Mesh === "function" &&
+    typeof THREE.CylinderGeometry === "function" &&
+    typeof THREE.BoxGeometry === "function" &&
+    typeof THREE.MeshStandardMaterial === "function"
+  ) {
+    metaphorGroup = new THREE.Group();
+    metaphorGroup.name = "atmosphere-metaphor-fx";
+    metaphorGroup.userData.noInk = true;
+    metaphorGroup.layers?.set?.(NOINK_LAYER);
+
+    const coinGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.022, 14);
+    const billGeo = new THREE.BoxGeometry(0.24, 0.012, 0.12);
+    const coinMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.45,
+      metalness: 0.62,
+      roughness: 0.25,
+    });
+    const greenBillMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x15803d,
+      emissiveIntensity: 0.28,
+      roughness: 0.55,
+    });
+    const redBillMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xb91c1c,
+      emissiveIntensity: 0.30,
+      roughness: 0.55,
+    });
+    for (const mat of [coinMat, greenBillMat, redBillMat]) {
+      mat.userData = { ...(mat.userData || {}), noInk: true };
+    }
+
+    const makePoolGroup = (groupName, count, buildMesh) => {
+      const grp = new THREE.Group();
+      grp.name = groupName;
+      grp.visible = false;
+      grp.userData.noInk = true;
+      grp.layers?.set?.(NOINK_LAYER);
+      const items = [];
+      for (let i = 0; i < count; i++) {
+        const mesh = buildMesh(i);
+        mesh.userData.noInk = true;
+        mesh.layers?.set?.(NOINK_LAYER);
+        grp.add(mesh);
+        items.push(mesh);
+      }
+      metaphorGroup.add(grp);
+      return { group: grp, items };
+    };
+
+    const coinsRain = makePoolGroup("metaphor-coins-rain", 28, () => new THREE.Mesh(coinGeo, coinMat));
+    const billsDrain = makePoolGroup("metaphor-bills-drain", 28, (i) => {
+      if (i % 3 === 2) return new THREE.Mesh(coinGeo, coinMat);
+      return new THREE.Mesh(billGeo, i % 2 === 0 ? redBillMat : greenBillMat);
+    });
+    const coinsRise = makePoolGroup("metaphor-coins-rise", 26, () => new THREE.Mesh(coinGeo, coinMat));
+
+    rigGroup.add(metaphorGroup);
+    metaphorEffects = { coinsRain, billsDrain, coinsRise };
+  }
+
   rigGroup.add(ambient, hemi, keyLight, rimLight, accentLight);
   scene.add(rigGroup);
 
@@ -1659,6 +1727,8 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
     particlePools,
     rainLines,
     rainPositions,
+    metaphorGroup,
+    metaphorEffects,
     lights: { ambient, hemi, keyLight, rimLight, accentLight },
     defaultMood: moodName,
     defaultLighting: lightingName,
@@ -1668,7 +1738,7 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   return rig;
 }
 
-const PARTICLE_EFFECT_TYPES = new Set([
+export const PARTICLE_EFFECT_TYPES = new Set([
   "warm-dust",
   "sparkles",
   "snow",
@@ -1677,7 +1747,80 @@ const PARTICLE_EFFECT_TYPES = new Set([
   "smoke-exhaust",
   "confetti",
   "embers",
+  "coins_rain",
+  "bills_drain",
+  "coins_rise",
 ]);
+
+const METAPHOR_EFFECT_NAMES = new Set(["coins_rain", "bills_drain", "coins_rise"]);
+
+function updateMetaphorEffects(rig, effects, t, seed) {
+  const mf = rig?.metaphorEffects;
+  if (!mf) return;
+
+  const hasCoinsRain = effects.includes("coins_rain");
+  mf.coinsRain.group.visible = hasCoinsRain;
+  if (hasCoinsRain) {
+    const items = mf.coinsRain.items;
+    for (let i = 0; i < items.length; i++) {
+      const m = items[i];
+      const h1 = ((i * 73 + seed * 17) % 100) / 100;
+      const h2 = ((i * 37 + seed * 29) % 100) / 100;
+      const h3 = ((i * 53 + seed * 13) % 100) / 100;
+      const speed = 1.45 + h3 * 0.85;
+      const age = ((h2 + t * speed * 0.28) % 1 + 1) % 1;
+      const y = 4.6 - age * 4.55;
+      const x = (h1 - 0.5) * 5.2 + Math.sin(t * 2.1 + i) * 0.14;
+      const z = (h3 - 0.5) * 3.8;
+      const s = age < 0.08 ? age / 0.08 : age > 0.88 ? (1 - age) / 0.12 : 1;
+      m.position.set(x, y, z);
+      m.rotation.set(t * 4.2 + i * 0.9, t * 2.6 + i * 1.3, Math.sin(t * 3.0 + i) * 0.5);
+      m.scale.setScalar(Math.max(0.001, s));
+    }
+  }
+
+  const hasBillsDrain = effects.includes("bills_drain");
+  mf.billsDrain.group.visible = hasBillsDrain;
+  if (hasBillsDrain) {
+    const items = mf.billsDrain.items;
+    for (let i = 0; i < items.length; i++) {
+      const m = items[i];
+      const h1 = ((i * 67 + seed * 19) % 100) / 100;
+      const h2 = ((i * 43 + seed * 31) % 100) / 100;
+      const h3 = ((i * 29 + seed * 11) % 100) / 100;
+      const age = ((h2 + t * (0.34 + h3 * 0.18)) % 1 + 1) % 1;
+      const angle = h1 * Math.PI * 2;
+      const radial = 0.25 + Math.pow(age, 0.85) * 2.85;
+      const x = Math.cos(angle) * radial + Math.sin(t * 3.4 + i) * 0.15;
+      const y = 0.42 + age * 4.15;
+      const z = Math.sin(angle) * radial * 0.65;
+      const s = age < 0.10 ? age / 0.10 : age > 0.82 ? (1 - age) / 0.18 : 1;
+      m.position.set(x, y, z);
+      m.rotation.set(t * 3.2 + i * 0.7, t * 4.4 + i * 1.1, Math.cos(t * 3.8 + i) * 0.7);
+      m.scale.setScalar(Math.max(0.001, s));
+    }
+  }
+
+  const hasCoinsRise = effects.includes("coins_rise");
+  mf.coinsRise.group.visible = hasCoinsRise;
+  if (hasCoinsRise) {
+    const items = mf.coinsRise.items;
+    for (let i = 0; i < items.length; i++) {
+      const m = items[i];
+      const h1 = ((i * 59 + seed * 23) % 100) / 100;
+      const h2 = ((i * 41 + seed * 17) % 100) / 100;
+      const h3 = ((i * 31 + seed * 13) % 100) / 100;
+      const age = ((h2 + t * (0.30 + h3 * 0.16)) % 1 + 1) % 1;
+      const x = (h1 - 0.5) * 4.4 + Math.sin(t * 2.4 + i * 1.2) * 0.18;
+      const y = 0.20 + age * 4.10;
+      const z = (h3 - 0.5) * 3.2 + Math.cos(t * 1.9 + i) * 0.12;
+      const s = age < 0.10 ? age / 0.10 : age > 0.86 ? (1 - age) / 0.14 : 1;
+      m.position.set(x, y, z);
+      m.rotation.set(Math.PI * 0.5 + Math.sin(t * 2.5 + i) * 0.35, t * 4.8 + i, t * 1.6 + i * 0.5);
+      m.scale.setScalar(Math.max(0.001, s));
+    }
+  }
+}
 
 function updateParticlePool(pool, effectName, t, seed) {
   const { points, positions } = pool;
@@ -1769,6 +1912,46 @@ function updateParticlePool(pool, effectName, t, seed) {
       positions[i * 3] = (h1 - 0.5) * 5.2 + Math.sin(t * 2.4 + i * 1.3) * 0.32;
       positions[i * 3 + 1] = 0.15 + ((h2 * 4.2 + t * (0.9 + h3 * 0.7)) % 4.2);
       positions[i * 3 + 2] = (h3 - 0.5) * 4.4 + Math.cos(t * 1.9 + i) * 0.18;
+    }
+  } else if (effectName === "coins_rain") {
+    points.material.color.setHex(0xfacc15);
+    points.material.size = 0.16;
+    points.material.opacity = 0.95;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 73 + seed * 17) % 100) / 100;
+      const h2 = ((i * 37 + seed * 29) % 100) / 100;
+      const h3 = ((i * 53 + seed * 13) % 100) / 100;
+      positions[i * 3] = (h1 - 0.5) * 5.2 + Math.sin(t * 2.1 + i) * 0.14;
+      positions[i * 3 + 1] = ((h2 * 4.6 - t * (1.45 + h3 * 0.85)) % 4.6 + 4.6) % 4.6;
+      positions[i * 3 + 2] = (h3 - 0.5) * 3.8;
+    }
+  } else if (effectName === "bills_drain") {
+    points.material.color.setHex(Math.floor(t * 3) % 2 === 0 ? 0xef4444 : 0x22c55e);
+    points.material.size = 0.16;
+    points.material.opacity = 0.92;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 67 + seed * 19) % 100) / 100;
+      const h2 = ((i * 43 + seed * 31) % 100) / 100;
+      const h3 = ((i * 29 + seed * 11) % 100) / 100;
+      const age = (h2 + t * (0.34 + h3 * 0.18)) % 1.0;
+      const angle = h1 * Math.PI * 2;
+      const radial = 0.25 + Math.pow(age, 0.85) * 2.85;
+      positions[i * 3] = Math.cos(angle) * radial + Math.sin(t * 3.4 + i) * 0.15;
+      positions[i * 3 + 1] = 0.42 + age * 4.15;
+      positions[i * 3 + 2] = Math.sin(angle) * radial * 0.65;
+    }
+  } else if (effectName === "coins_rise") {
+    points.material.color.setHex(0xfacc15);
+    points.material.size = 0.16;
+    points.material.opacity = 0.95;
+    for (let i = 0; i < count; i++) {
+      const h1 = ((i * 59 + seed * 23) % 100) / 100;
+      const h2 = ((i * 41 + seed * 17) % 100) / 100;
+      const h3 = ((i * 31 + seed * 13) % 100) / 100;
+      const age = (h2 + t * (0.30 + h3 * 0.16)) % 1.0;
+      positions[i * 3] = (h1 - 0.5) * 4.4 + Math.sin(t * 2.4 + i * 1.2) * 0.18;
+      positions[i * 3 + 1] = 0.20 + age * 4.10;
+      positions[i * 3 + 2] = (h3 - 0.5) * 3.2 + Math.cos(t * 1.9 + i) * 0.12;
     }
   } else {
     points.material.color.setHex(effectName === "sparkles" ? 0xfef08a : 0xfdba74);
@@ -1978,9 +2161,12 @@ export function updateAtmosphere(rig, opts = {}) {
     }
   }
 
+  updateMetaphorEffects(rig, effects, t, seed);
+
   // Deterministic simultaneous particle layers (up to 3 pools) decoupled from stage geometry
   const activeParticleEffects = [];
   for (const eff of effects) {
+    if (rig.metaphorEffects && METAPHOR_EFFECT_NAMES.has(eff)) continue;
     if (PARTICLE_EFFECT_TYPES.has(eff) && !activeParticleEffects.includes(eff)) {
       activeParticleEffects.push(eff);
       if (activeParticleEffects.length >= pools.length) break;

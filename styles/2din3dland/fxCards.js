@@ -79,7 +79,7 @@ export function collectActiveFxCards(shot, solved, progress, actorBasePlacements
         });
       }
 
-      if (act === "mor_lam_dance" || act === "fon_dance" || st.pose === "cheering") {
+      if (act === "mor_lam_dance" || act === "fon_dance") {
         events.push({
           id: `auto:notes:${aid}`,
           type: "notes",

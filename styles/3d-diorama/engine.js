@@ -1448,6 +1448,9 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       obj.userData.actorPose = prop.pose || null;
       obj.userData.talkingOverride = prop.talking;
       obj.userData.silhouette = Boolean(prop.silhouette);
+      obj.userData.baseScale = placement.scale;
+      obj.userData.showAt = prop.showAt;
+      obj.userData.hideAt = prop.hideAt;
     } else {
       const propOpts = {
         ...prop,
@@ -1499,6 +1502,8 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
         rotationY: placement.rotationY,
         scale: placement.scale,
         rendererType: placement.rendererType,
+        showAt: prop.showAt,
+        hideAt: prop.hideAt,
       });
       propObjects.set(propId, obj);
     }
@@ -1972,18 +1977,22 @@ export function seek(t, shot, ctx = {}) {
       }
 
       // Apply evaluated actor transforms & poses
+      const activeShotObj = item.shot || shot;
       for (const [actorId, actorObj] of item.actorObjects.entries()) {
         const st = solved.actorStates.get(actorId);
         if (!st) continue;
         actorObj.position.set(st.x, st.y, st.z);
         actorObj.rotation.y = st.rotationY;
-        const talking =
-          actorObj.userData.talkingOverride !== undefined
-            ? Boolean(actorObj.userData.talkingOverride) && isSpeech
-            : isSpeech;
         const animPose = st.pose;
         const animAction = st.activeAction === "approach_walk" ? "walk" : st.activeAction;
         const actorBase = item.actorBasePlacements.get(actorId);
+        const talking = resolveActorTalking3D({
+          shot: activeShotObj,
+          actorId,
+          actor: actorBase?.actor,
+          talkingOverride: actorObj.userData.talkingOverride,
+          isSpeech,
+        });
         const sh = actorObj.getObjectByName("contact-shadow");
         if (sh && actorBase) {
           const lift = Math.max(0, st.y - (actorBase.y || 0));
@@ -2082,9 +2091,20 @@ export function seek(t, shot, ctx = {}) {
       // Legacy prop-based characters (backward compatibility for smoke-3d etc.)
       for (const child of item.group.children) {
         if (child.userData?.isCharacter && !child.userData.actorId) {
+          const propVis = evaluatePropWindowScale(child.userData.showAt, child.userData.hideAt, progress);
+          if (propVis.hasWindow) {
+            child.visible = propVis.visible;
+            if (!propVis.visible) continue;
+            child.scale.setScalar((Number(child.userData.baseScale) || 1) * Math.max(0.0001, propVis.scaleFactor));
+          }
           const pose = child.userData.actorPose || shot?.pose || child.userData.basePose || "idle";
-          const talking =
-            child.userData.talkingOverride !== undefined ? Boolean(child.userData.talkingOverride) && isSpeech : isSpeech;
+          const talking = resolveActorTalking3D({
+            shot: activeShotObj,
+            actorId: child.name || child.userData?.id || "",
+            actor: null,
+            talkingOverride: child.userData.talkingOverride,
+            isSpeech,
+          });
           animateCharacterPose(child, pose, t, { talking, speechAmp, progress });
         }
       }
@@ -2101,6 +2121,12 @@ export function seek(t, shot, ctx = {}) {
       for (const [propId, propObj] of item.propObjects.entries()) {
         const dyn = solved.propStates?.get(propId);
         const basePl = item.propPlacements.get(propId);
+        const propVis = evaluatePropWindowScale(basePl?.showAt, basePl?.hideAt, progress);
+        if (propVis.hasWindow) {
+          propObj.visible = propVis.visible;
+          const baseScale = Number(basePl?.scale ?? 1);
+          propObj.scale.setScalar(baseScale * Math.max(0.0001, propVis.scaleFactor));
+        }
         if (dyn) {
           propObj.position.set(dyn.x, dyn.y, dyn.z);
           propObj.rotation.y = dyn.rotationY;
@@ -2556,6 +2582,58 @@ export function dispose() {
   scene = null;
   camera = null;
   atmosphereRig = null;
+}
+
+export function resolveActorTalking3D({ shot, actorId, actor, talkingOverride, isSpeech }) {
+  if (!isSpeech) return false;
+  const rawSpeaker = typeof shot?.speaker === "string" ? shot.speaker.trim() : "";
+  const explicitTalking = actor?.talking !== undefined ? actor.talking : talkingOverride;
+  if (rawSpeaker) {
+    if (rawSpeaker === "narrator") {
+      return explicitTalking === true;
+    }
+    const matchesActor = actorId === rawSpeaker || actor?.id === rawSpeaker;
+    return matchesActor || explicitTalking === true;
+  }
+  return explicitTalking !== undefined ? Boolean(explicitTalking) : true;
+}
+
+export function evaluatePropWindowScale(showAt, hideAt, progress) {
+  const hasShow = showAt !== undefined && showAt !== null && Number.isFinite(Number(showAt));
+  const hasHide = hideAt !== undefined && hideAt !== null && Number.isFinite(Number(hideAt));
+  if (!hasShow && !hasHide) {
+    return { hasWindow: false, visible: true, scaleFactor: 1 };
+  }
+  const s = hasShow ? Math.max(0, Math.min(1, Number(showAt))) : 0;
+  const h = hasHide ? Math.max(0, Math.min(1, Number(hideAt))) : 1;
+  const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
+
+  if (h < s || p < s) {
+    return { hasWindow: true, visible: false, scaleFactor: 0 };
+  }
+  if (hasHide && (h < 1 ? p >= h : p >= 1)) {
+    return { hasWindow: true, visible: false, scaleFactor: 0 };
+  }
+
+  const span = Math.max(0, h - s);
+  const fadeInLen = hasShow ? (hasHide ? Math.min(0.08, span * 0.5) : 0.08) : 0;
+  const fadeOutLen = hasHide ? (hasShow ? Math.min(0.08, span * 0.5) : 0.08) : 0;
+
+  let factor = 1;
+  if (hasShow && fadeInLen > 0 && p < s + fadeInLen) {
+    const u = Math.max(0, Math.min(1, (p - s) / fadeInLen));
+    factor *= u * u * (3 - 2 * u);
+  }
+  if (hasHide && fadeOutLen > 0 && p > h - fadeOutLen) {
+    const u = Math.max(0, Math.min(1, (h - p) / fadeOutLen));
+    factor *= u * u * (3 - 2 * u);
+  }
+
+  return {
+    hasWindow: true,
+    visible: factor > 0.0001,
+    scaleFactor: factor,
+  };
 }
 
 export default { init, seek, getSubjectBounds, getActiveState, projectWorldPoint, dispose };

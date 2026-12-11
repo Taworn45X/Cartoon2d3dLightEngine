@@ -102,17 +102,42 @@
       "additionalProperties": false,
       "required": ["provider", "id"],
       "properties": {
-        "provider": { "type": "string", "enum": ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "piper", "sapi"] },
+        "provider": { "type": "string", "enum": ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "omnivoice", "piper", "sapi"] },
         "id": { "type": "string", "minLength": 1 },
-        "refAudio": { "type": "string", "minLength": 1, "description": "Optional reference WAV/MP3 path for zero-shot voice cloning (thonburian)" },
-        "refText": { "type": "string", "minLength": 1, "description": "Transcript matching refAudio (thonburian)" },
+        "refAudio": { "type": "string", "minLength": 1, "description": "Optional reference WAV/MP3 path for zero-shot voice cloning (thonburian/omnivoice)" },
+        "refText": { "type": "string", "minLength": 1, "description": "Transcript matching refAudio (thonburian/omnivoice)" },
+        "instruct": { "type": "string", "minLength": 1, "description": "Optional Voice Design style instruction (omnivoice)" },
         "rateCharsPerSec": { "type": "number", "minimum": 0, "maximum": 40, "default": 14.4 },
         "pitch": { "type": "string", "default": "+0Hz" },
         "edgeRate": { "type": "string", "default": "+0%" },
         "modelId": { "type": "string", "minLength": 1 },
         "stability": { "type": "number", "minimum": 0, "maximum": 1 },
         "similarityBoost": { "type": "number", "minimum": 0, "maximum": 1 },
-        "style": { "type": "number", "minimum": 0, "maximum": 1 }
+        "style": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cast": {
+          "type": "object",
+          "description": "Optional speaker ID -> voice ID string or voice override config mapping for multi-voice narration/dialogue",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "provider": { "type": "string", "enum": ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "omnivoice", "piper", "sapi"] },
+                  "pitch": { "type": "string" },
+                  "edgeRate": { "type": "string" },
+                  "refAudio": { "type": "string", "minLength": 1 },
+                  "refText": { "type": "string", "minLength": 1 },
+                  "instruct": { "type": "string", "minLength": 1 },
+                  "modelId": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          }
+        }
       }
     },
     "music": {
@@ -136,6 +161,29 @@
           "key": { "type": "string", "minLength": 1 },
           "t": { "type": "string", "minLength": 1 },
           "say": { "type": "string" },
+          "speaker": { "type": "string", "minLength": 1, "description": "Optional speaker ID for multi-voice TTS lookup in voice.cast" },
+          "speakerLabel": { "type": "string", "minLength": 1, "description": "Optional display label pill shown above captions for this speaker" },
+          "voice": {
+            "description": "Optional per-shot voice ID string or override config",
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "provider": { "type": "string", "enum": ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "omnivoice", "piper", "sapi"] },
+                  "pitch": { "type": "string" },
+                  "edgeRate": { "type": "string" },
+                  "refAudio": { "type": "string", "minLength": 1 },
+                  "refText": { "type": "string", "minLength": 1 },
+                  "instruct": { "type": "string", "minLength": 1 },
+                  "modelId": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          },
           "pause": { "type": "number", "minimum": 0, "maximum": 30, "default": 0 },
           "sfx": {
             "oneOf": [
@@ -333,7 +381,9 @@
                 "z": { "type": "number" },
                 "rotationY": { "type": "number" },
                 "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 10, "default": 1.0 },
-                "seed": { "type": "integer" }
+                "seed": { "type": "integer" },
+                "showAt": { "type": "number", "minimum": 0, "maximum": 1 },
+                "hideAt": { "type": "number", "minimum": 0, "maximum": 1 }
               }
             }
           },
@@ -549,9 +599,111 @@
               "color": { "type": "string", "minLength": 1 }
             }
           },
+          "contextHud": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Top-left persistent Day-in-the-Life story context HUD anchor",
+            "properties": {
+              "badge": { "type": "string", "minLength": 1 },
+              "badgeColor": { "type": "string", "minLength": 1 },
+              "time": { "type": "string", "minLength": 1 },
+              "location": { "type": "string", "minLength": 1 }
+            }
+          },
+          "factToast": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tag", "headline"],
+            "description": "Dark translucent reality-contrast toast card with tag pill, headline, and optional source",
+            "properties": {
+              "tag": { "type": "string", "minLength": 1 },
+              "tagColor": { "type": "string", "minLength": 1 },
+              "headline": { "type": "string", "minLength": 1 },
+              "source": { "type": "string" },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+            }
+          },
+          "statCard": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title"],
+            "description": "Hero data card with deterministic animated count-up or static valueText",
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "valueFrom": { "type": "number" },
+              "valueTo": { "type": "number" },
+              "prefix": { "type": "string" },
+              "suffix": { "type": "string" },
+              "valueText": { "type": "string" },
+              "subtitle": { "type": "string" },
+              "source": { "type": "string" },
+              "accentColor": { "type": "string", "minLength": 1 },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+            }
+          },
+          "rankCard": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "rows"],
+            "description": "Document comparison table with staggered rows and optional highlighted winner",
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "subtitle": { "type": "string" },
+              "rows": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label", "value"],
+                  "properties": {
+                    "label": { "type": "string", "minLength": 1 },
+                    "value": { "type": "string", "minLength": 1 },
+                    "highlight": { "type": "boolean" },
+                    "badge": { "type": "string" }
+                  }
+                }
+              },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+            }
+          },
+          "stampGrid": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "stamps"],
+            "description": "Checklist/passport grid where colored stamps slam in sequentially",
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "stamps": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label"],
+                  "properties": {
+                    "label": { "type": "string", "minLength": 1 },
+                    "sublabel": { "type": "string" },
+                    "color": { "type": "string", "minLength": 1 }
+                  }
+                }
+              },
+              "columns": { "type": "integer", "minimum": 1, "maximum": 4, "default": 2 },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+            }
+          },
+          "povFrame": {
+            "type": "string",
+            "enum": ["window_home", "window_train", "window_plane"],
+            "description": "Optional POV window framing overlay rendered behind HUD and captions"
+          },
           "mechanisms": {
             "type": "array",
-            "description": "Optional procedural 3D explainer mechanisms (legacy 6 + universal 6 primitives)",
+            "description": "Optional procedural 3D explainer mechanisms (legacy 6 + universal 6 + story 4 primitives)",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -563,7 +715,8 @@
                   "enum": [
                     "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
                     "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator",
-                    "glb_hero"
+                    "glb_hero",
+                    "sign_board", "counter_board", "bar_compare_3d", "debt_stack_3d"
                   ]
                 },
                 "pos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
@@ -593,8 +746,18 @@
                 "pulseCount": { "type": "integer", "minimum": 0, "maximum": 64 },
                 "mode": { "type": "string", "enum": ["flow", "high_voltage", "overheat", "off"] },
                 "medium": { "type": "string", "enum": ["electricity", "water", "blood", "air", "data", "heat"] },
-                "from": { "type": "string", "minLength": 1 },
-                "to": { "type": "string", "minLength": 1 },
+                "from": {
+                  "oneOf": [
+                    { "type": "string", "minLength": 1 },
+                    { "type": "number" }
+                  ]
+                },
+                "to": {
+                  "oneOf": [
+                    { "type": "string", "minLength": 1 },
+                    { "type": "number" }
+                  ]
+                },
                 "cutGap": { "type": "number", "minimum": 0 },
                 "rpm": { "type": "number" },
                 "rpmTo": { "type": "number" },
@@ -628,7 +791,29 @@
                 "glb": { "type": "string", "minLength": 1 },
                 "motion": { "type": "string", "enum": ["none", "chop", "spin", "bob", "press", "open_lid", "tilt_pour"] },
                 "clip": { "type": "string", "minLength": 1 },
-                "targetHeight": { "type": "number", "exclusiveMinimum": 0 }
+                "targetHeight": { "type": "number", "exclusiveMinimum": 0 },
+                "title": { "type": "string", "minLength": 1 },
+                "subtitle": { "type": "string" },
+                "theme": { "type": "string", "enum": ["dark", "light", "green", "red", "gold"] },
+                "prefix": { "type": "string" },
+                "suffix": { "type": "string" },
+                "at": { "type": "number", "minimum": 0, "maximum": 1 },
+                "maxValue": { "type": "number", "exclusiveMinimum": 0 },
+                "bars": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["label", "value"],
+                    "properties": {
+                      "label": { "type": "string", "minLength": 1 },
+                      "value": { "type": "number", "minimum": 0 },
+                      "color": { "type": ["string", "integer"] },
+                      "highlight": { "type": "boolean" }
+                    }
+                  }
+                }
               }
             }
           }

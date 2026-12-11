@@ -34,7 +34,10 @@ const VALID_MECHANISM_TYPES = [
   "microwave_oven", "cut_potato", "glb_hero",
   "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
   "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator",
+  "sign_board", "counter_board", "bar_compare_3d", "debt_stack_3d",
 ];
+const VALID_MECHANISM_THEMES = ["dark", "light", "green", "red", "gold"];
+const NUMERIC_FROM_TO_MECHANISMS = new Set(["counter_board", "debt_stack_3d"]);
 const VALID_WIRE_MODES = ["flow", "high_voltage", "overheat", "off"];
 const VALID_CONDUIT_MEDIUMS = ["electricity", "water", "blood", "air", "data", "heat"];
 const VALID_EMITTER_KINDS = ["bulb", "flame", "signal", "sound"];
@@ -47,7 +50,7 @@ const VALID_ERA_ICONS = ["flame", "clock", "wave", "home", "flask", "leaf", "hea
 const VALID_FAILURE_KINDS = ["cross", "check"];
 const VALID_MAGNIFIER_KINDS = ["molecules", "waves_filter", "cells", "gears", "layers", "particles"];
 const is3DLikeStyle = (style) => style === "3d-diorama" || style === "2din3dland";
-const VALID_PROVIDERS = ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "piper", "sapi"];
+const VALID_PROVIDERS = ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "omnivoice", "piper", "sapi"];
 const SCENES_WITH_BUILTIN_DOOR = new Set([
   "room",
   "bedroom",
@@ -110,7 +113,8 @@ const VALID_ENTER_FROM = ["left", "right"];
 const VALID_SEAT_SLOTS = ["left", "center", "right"];
 const VALID_FACE_STYLES = ["3d", "decal", "bean"];
 const VALID_WHIP_PAN_DIRS = ["left", "right", "up", "down"];
-const VALID_SFX = ["tick", "pop", "blip", "ding", "chime", "whoosh", "knock", "thud", "footstep"];
+const VALID_POV_FRAMES = ["window_home", "window_train", "window_plane"];
+const VALID_SFX = ["tick", "pop", "blip", "ding", "chime", "whoosh", "knock", "thud", "footstep", "coin", "sparkle", "stamp", "reveal"];
 const SFX_ALIAS_MAP = {
   boom: "thud",
   bang: "thud",
@@ -137,6 +141,44 @@ const isStr = (v) => typeof v === "string" && v.trim().length > 0;
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const isVec2 = (v) => Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]);
 const isVec3 = (v) => Array.isArray(v) && v.length === 3 && isNum(v[0]) && isNum(v[1]) && isNum(v[2]);
+const stripAccentMarkers = (s) => String(s ?? "").replace(/\[!|!\]|[\[\]]/gu, "");
+
+function validateVoiceSpec(val, pathLabel, errors) {
+  if (typeof val === "string") {
+    if (!isStr(val)) {
+      errors.push(`${pathLabel}: must be a non-empty voice id string or voice config object.`);
+    }
+    return;
+  }
+  if (!isObj(val)) {
+    errors.push(`${pathLabel}: must be a non-empty voice id string or voice config object.`);
+    return;
+  }
+  if (!isStr(val.id)) {
+    errors.push(`${pathLabel}.id: must be a non-empty string.`);
+  }
+  if (val.provider !== undefined && (!isStr(val.provider) || !VALID_PROVIDERS.includes(val.provider))) {
+    errors.push(`${pathLabel}.provider: invalid "${val.provider}". Allowed: ${VALID_PROVIDERS.join(", ")}`);
+  }
+  if (val.pitch !== undefined && typeof val.pitch !== "string") {
+    errors.push(`${pathLabel}.pitch: must be a string (e.g. "+0Hz").`);
+  }
+  if (val.edgeRate !== undefined && typeof val.edgeRate !== "string") {
+    errors.push(`${pathLabel}.edgeRate: must be a string (e.g. "+0%").`);
+  }
+  if (val.refAudio !== undefined && !isStr(val.refAudio)) {
+    errors.push(`${pathLabel}.refAudio: must be a non-empty string.`);
+  }
+  if (val.refText !== undefined && !isStr(val.refText)) {
+    errors.push(`${pathLabel}.refText: must be a non-empty string.`);
+  }
+  if (val.instruct !== undefined && !isStr(val.instruct)) {
+    errors.push(`${pathLabel}.instruct: must be a non-empty string.`);
+  }
+  if (val.modelId !== undefined && !isStr(val.modelId)) {
+    errors.push(`${pathLabel}.modelId: must be a non-empty string.`);
+  }
+}
 
 function editDistance(a, b) {
   const m = a.length;
@@ -312,6 +354,39 @@ export function validateStoryboard(input, options = {}) {
     if (sb.voice.pitch !== undefined && typeof sb.voice.pitch !== "string") {
       errors.push("voice.pitch: must be a string (e.g. \"+0Hz\").");
     }
+    if (sb.voice.edgeRate !== undefined && typeof sb.voice.edgeRate !== "string") {
+      errors.push("voice.edgeRate: must be a string (e.g. \"+0%\").");
+    }
+    if (sb.voice.instruct !== undefined && !isStr(sb.voice.instruct)) {
+      errors.push("voice.instruct: must be a non-empty string.");
+    }
+    if (sb.voice.modelId !== undefined && !isStr(sb.voice.modelId)) {
+      errors.push("voice.modelId: must be a non-empty string.");
+    }
+    if (sb.voice.cast !== undefined) {
+      if (!isObj(sb.voice.cast)) {
+        errors.push("voice.cast: must be an object mapping speaker ID -> voice id or config.");
+      } else {
+        const narratorProvider = isStr(sb.voice.provider) ? sb.voice.provider : "";
+        const narratorId = isStr(sb.voice.id) ? sb.voice.id.trim() : "";
+        const narratorPitch = typeof sb.voice.pitch === "string" && sb.voice.pitch.trim() ? sb.voice.pitch.trim() : "+0Hz";
+        for (const [spk, entry] of Object.entries(sb.voice.cast)) {
+          if (!isStr(spk)) {
+            errors.push("voice.cast: speaker ID keys must be non-empty strings.");
+            continue;
+          }
+          validateVoiceSpec(entry, `voice.cast.${spk}`, errors);
+          const entryId = isStr(entry) ? entry.trim() : (isObj(entry) && isStr(entry.id) ? entry.id.trim() : "");
+          const entryProvider = isObj(entry) && isStr(entry.provider) ? entry.provider : narratorProvider;
+          const entryPitch = isObj(entry) && typeof entry.pitch === "string" && entry.pitch.trim() ? entry.pitch.trim() : "+0Hz";
+          if (narratorId && entryId && entryId === narratorId && entryPitch === narratorPitch && entryProvider === narratorProvider) {
+            warnings.push(
+              `voice.cast.${spk}: [speaker-same-voice-as-narrator] speaker "${spk}" duplicates narrator voice (${entryId}, ${entryPitch}); character speech may sound identical to narration.`
+            );
+          }
+        }
+      }
+    }
   }
 
   // 5. music (optional)
@@ -420,15 +495,24 @@ export function validateStoryboard(input, options = {}) {
         seenKeys.set(shot.key, idx);
       }
 
-      if (!isStr(shot.t)) {
+      if (!isStr(shot.t) || !isStr(stripAccentMarkers(shot.t))) {
         errors.push(`${p}.t: must be a non-empty display text string.`);
       }
       if (shot.say !== undefined && typeof shot.say !== "string") {
         errors.push(`${p}.say: must be a string.`);
       }
+      if (shot.speaker !== undefined && !isStr(shot.speaker)) {
+        errors.push(`${p}.speaker: must be a non-empty string.`);
+      }
+      if (shot.speakerLabel !== undefined && !isStr(shot.speakerLabel)) {
+        errors.push(`${p}.speakerLabel: must be a non-empty string.`);
+      }
+      if (shot.voice !== undefined) {
+        validateVoiceSpec(shot.voice, `${p}.voice`, errors);
+      }
       const narration = typeof shot.say === "string" ? shot.say : shot.t;
       if (isStr(narration)) {
-        const length = [...narration.replace(/[\s\[\]]/gu, "")].length;
+        const length = [...stripAccentMarkers(narration).replace(/\s/gu, "")].length;
         if (length > LONG_NARRATION_CHARS) {
           warnings.push(`${p} (${shot.id || "?"}): narration has ${length} characters. Split it into shorter beats with a visual change for each.`);
         }
@@ -512,15 +596,26 @@ export function validateStoryboard(input, options = {}) {
       }
 
       if (shot.sfx !== undefined) {
-        if (!isStr(shot.sfx)) {
-          errors.push(`${p}.sfx: must be a non-empty string.`);
-        } else {
-          const sfxBase = shot.sfx.split("@")[0].trim();
+        const checkSfxSpec = (spec, label) => {
+          if (!isStr(spec)) {
+            errors.push(`${label}: must be a non-empty string.`);
+            return;
+          }
+          const sfxBase = spec.split("|")[0].split("@")[0].trim();
           if (!VALID_SFX.includes(sfxBase)) {
             const alias = SFX_ALIAS_MAP[sfxBase];
             const hint = alias ? ` Did you mean "${alias}"?` : closestMatch(sfxBase, VALID_SFX);
-            errors.push(`${p}.sfx: "${shot.sfx}" is not a valid sfx.${hint} Allowed: ${VALID_SFX.join(", ")}`);
+            errors.push(`${label}: "${spec}" is not a valid sfx.${hint} Allowed: ${VALID_SFX.join(", ")}`);
           }
+        };
+        if (Array.isArray(shot.sfx)) {
+          if (shot.sfx.length === 0) {
+            errors.push(`${p}.sfx: must be a non-empty string or array of sfx strings.`);
+          } else {
+            shot.sfx.forEach((spec, si) => checkSfxSpec(spec, `${p}.sfx[${si}]`));
+          }
+        } else {
+          checkSfxSpec(shot.sfx, `${p}.sfx`);
         }
       }
 
@@ -800,6 +895,142 @@ export function validateStoryboard(input, options = {}) {
         }
       }
 
+      if (shot.contextHud !== undefined) {
+        const chp = `${p}.contextHud`;
+        if (!isObj(shot.contextHud)) {
+          errors.push(`${chp}: must be an object.`);
+        } else {
+          const ch = shot.contextHud;
+          for (const k of ["badge", "badgeColor", "time", "location"]) {
+            if (ch[k] !== undefined && !isStr(ch[k])) {
+              errors.push(`${chp}.${k}: must be a non-empty string.`);
+            }
+          }
+        }
+      }
+
+      if (shot.factToast !== undefined) {
+        const ftp = `${p}.factToast`;
+        if (!isObj(shot.factToast)) {
+          errors.push(`${ftp}: must be an object.`);
+        } else {
+          const ft = shot.factToast;
+          if (!isStr(ft.tag)) errors.push(`${ftp}.tag: must be a non-empty string.`);
+          if (ft.tagColor !== undefined && !isStr(ft.tagColor)) errors.push(`${ftp}.tagColor: must be a non-empty string.`);
+          if (!isStr(ft.headline)) errors.push(`${ftp}.headline: must be a non-empty string.`);
+          if (ft.source !== undefined && typeof ft.source !== "string") errors.push(`${ftp}.source: must be a string.`);
+          if (ft.at !== undefined && (!isNum(ft.at) || ft.at < 0 || ft.at > 1)) {
+            errors.push(`${ftp}.at: must be a finite number in [0, 1].`);
+          }
+          if (ft.duration !== undefined && (!isNum(ft.duration) || ft.duration < 0 || ft.duration > 1)) {
+            errors.push(`${ftp}.duration: must be a finite number in [0, 1].`);
+          }
+        }
+      }
+
+      if (shot.statCard !== undefined) {
+        const scp = `${p}.statCard`;
+        if (!isObj(shot.statCard)) {
+          errors.push(`${scp}: must be an object.`);
+        } else {
+          const sc = shot.statCard;
+          if (!isStr(sc.title)) errors.push(`${scp}.title: must be a non-empty string.`);
+          if (sc.valueFrom !== undefined && !isNum(sc.valueFrom)) errors.push(`${scp}.valueFrom: must be a finite number.`);
+          if (sc.valueTo !== undefined && !isNum(sc.valueTo)) errors.push(`${scp}.valueTo: must be a finite number.`);
+          for (const k of ["prefix", "suffix", "valueText", "subtitle", "source"]) {
+            if (sc[k] !== undefined && typeof sc[k] !== "string") {
+              errors.push(`${scp}.${k}: must be a string.`);
+            }
+          }
+          if (sc.accentColor !== undefined && !isStr(sc.accentColor)) errors.push(`${scp}.accentColor: must be a non-empty string.`);
+          if (sc.at !== undefined && (!isNum(sc.at) || sc.at < 0 || sc.at > 1)) {
+            errors.push(`${scp}.at: must be a finite number in [0, 1].`);
+          }
+          if (sc.duration !== undefined && (!isNum(sc.duration) || sc.duration < 0 || sc.duration > 1)) {
+            errors.push(`${scp}.duration: must be a finite number in [0, 1].`);
+          }
+        }
+      }
+
+      if (shot.rankCard !== undefined) {
+        const rcp = `${p}.rankCard`;
+        if (!isObj(shot.rankCard)) {
+          errors.push(`${rcp}: must be an object.`);
+        } else {
+          const rc = shot.rankCard;
+          if (!isStr(rc.title)) errors.push(`${rcp}.title: must be a non-empty string.`);
+          if (rc.subtitle !== undefined && typeof rc.subtitle !== "string") errors.push(`${rcp}.subtitle: must be a string.`);
+          if (!Array.isArray(rc.rows) || rc.rows.length === 0) {
+            errors.push(`${rcp}.rows: must be a non-empty array.`);
+          } else {
+            rc.rows.forEach((row, ri) => {
+              const rp = `${rcp}.rows[${ri}]`;
+              if (!isObj(row)) {
+                errors.push(`${rp}: must be an object.`);
+                return;
+              }
+              if (!isStr(row.label)) errors.push(`${rp}.label: must be a non-empty string.`);
+              if (!isStr(row.value)) errors.push(`${rp}.value: must be a non-empty string.`);
+              if (row.highlight !== undefined && typeof row.highlight !== "boolean") {
+                errors.push(`${rp}.highlight: must be a boolean.`);
+              }
+              if (row.badge !== undefined && typeof row.badge !== "string") {
+                errors.push(`${rp}.badge: must be a string.`);
+              }
+            });
+          }
+          if (rc.at !== undefined && (!isNum(rc.at) || rc.at < 0 || rc.at > 1)) {
+            errors.push(`${rcp}.at: must be a finite number in [0, 1].`);
+          }
+          if (rc.duration !== undefined && (!isNum(rc.duration) || rc.duration < 0 || rc.duration > 1)) {
+            errors.push(`${rcp}.duration: must be a finite number in [0, 1].`);
+          }
+        }
+      }
+
+      if (shot.stampGrid !== undefined) {
+        const sgp = `${p}.stampGrid`;
+        if (!isObj(shot.stampGrid)) {
+          errors.push(`${sgp}: must be an object.`);
+        } else {
+          const sg = shot.stampGrid;
+          if (!isStr(sg.title)) errors.push(`${sgp}.title: must be a non-empty string.`);
+          if (!Array.isArray(sg.stamps) || sg.stamps.length === 0) {
+            errors.push(`${sgp}.stamps: must be a non-empty array.`);
+          } else {
+            sg.stamps.forEach((st, si) => {
+              const stp = `${sgp}.stamps[${si}]`;
+              if (!isObj(st)) {
+                errors.push(`${stp}: must be an object.`);
+                return;
+              }
+              if (!isStr(st.label)) errors.push(`${stp}.label: must be a non-empty string.`);
+              if (st.sublabel !== undefined && typeof st.sublabel !== "string") {
+                errors.push(`${stp}.sublabel: must be a string.`);
+              }
+              if (st.color !== undefined && !isStr(st.color)) {
+                errors.push(`${stp}.color: must be a non-empty string.`);
+              }
+            });
+          }
+          if (sg.columns !== undefined && (!Number.isInteger(sg.columns) || sg.columns < 1 || sg.columns > 4)) {
+            errors.push(`${sgp}.columns: must be an integer between 1 and 4.`);
+          }
+          if (sg.at !== undefined && (!isNum(sg.at) || sg.at < 0 || sg.at > 1)) {
+            errors.push(`${sgp}.at: must be a finite number in [0, 1].`);
+          }
+          if (sg.duration !== undefined && (!isNum(sg.duration) || sg.duration < 0 || sg.duration > 1)) {
+            errors.push(`${sgp}.duration: must be a finite number in [0, 1].`);
+          }
+        }
+      }
+
+      if (shot.povFrame !== undefined) {
+        if (!isStr(shot.povFrame) || !VALID_POV_FRAMES.includes(shot.povFrame)) {
+          errors.push(`${p}.povFrame: invalid "${shot.povFrame}".${closestMatch(shot.povFrame, VALID_POV_FRAMES)} Allowed: ${VALID_POV_FRAMES.join(", ")}`);
+        }
+      }
+
       if (shot.explainerLayout !== undefined) {
         if (!isStr(shot.explainerLayout) || !VALID_EXPLAINER_LAYOUTS.includes(shot.explainerLayout)) {
           errors.push(`${p}.explainerLayout: invalid "${shot.explainerLayout}".${closestMatch(shot.explainerLayout, VALID_EXPLAINER_LAYOUTS)} Allowed: ${VALID_EXPLAINER_LAYOUTS.join(", ")}`);
@@ -857,9 +1088,16 @@ export function validateStoryboard(input, options = {}) {
                 errors.push(`${mp}.points: must be an array of at least 2 [x, y, z] triples.`);
               }
             }
+            const isNumericRangeMech = NUMERIC_FROM_TO_MECHANISMS.has(m.type);
             for (const refKey of ["from", "to"]) {
               if (m[refKey] !== undefined) {
-                if (!isStr(m[refKey])) {
+                if (isNumericRangeMech) {
+                  if (!isNum(m[refKey]) || (m.type === "debt_stack_3d" && m[refKey] < 0)) {
+                    errors.push(
+                      `${mp}.${refKey}: must be a finite ${m.type === "debt_stack_3d" ? "non-negative " : ""}number for "${m.type}".`
+                    );
+                  }
+                } else if (!isStr(m[refKey])) {
                   errors.push(`${mp}.${refKey}: must be a non-empty mechanism id string.`);
                 } else {
                   const rawRef = m[refKey].trim();
@@ -958,6 +1196,52 @@ export function validateStoryboard(input, options = {}) {
             }
             if (m.targetHeight !== undefined && (!isNum(m.targetHeight) || m.targetHeight <= 0)) {
               errors.push(`${mp}.targetHeight: must be a finite number > 0.`);
+            }
+            if (m.title !== undefined && !isStr(m.title)) {
+              errors.push(`${mp}.title: must be a non-empty string.`);
+            }
+            if (m.subtitle !== undefined && typeof m.subtitle !== "string") {
+              errors.push(`${mp}.subtitle: must be a string.`);
+            }
+            if (m.theme !== undefined && (!isStr(m.theme) || !VALID_MECHANISM_THEMES.includes(m.theme))) {
+              errors.push(`${mp}.theme: invalid "${m.theme}".${closestMatch(m.theme, VALID_MECHANISM_THEMES)} Allowed: ${VALID_MECHANISM_THEMES.join(", ")}`);
+            }
+            if (m.prefix !== undefined && typeof m.prefix !== "string") {
+              errors.push(`${mp}.prefix: must be a string.`);
+            }
+            if (m.suffix !== undefined && typeof m.suffix !== "string") {
+              errors.push(`${mp}.suffix: must be a string.`);
+            }
+            if (m.at !== undefined && (!isNum(m.at) || m.at < 0 || m.at > 1)) {
+              errors.push(`${mp}.at: must be a finite number in [0, 1].`);
+            }
+            if (m.maxValue !== undefined && (!isNum(m.maxValue) || m.maxValue <= 0)) {
+              errors.push(`${mp}.maxValue: must be a finite number > 0.`);
+            }
+            if (m.bars !== undefined) {
+              if (!Array.isArray(m.bars) || m.bars.length === 0) {
+                errors.push(`${mp}.bars: must be a non-empty array of { label, value, color?, highlight? }.`);
+              } else {
+                m.bars.forEach((bar, bi) => {
+                  const bp = `${mp}.bars[${bi}]`;
+                  if (!isObj(bar)) {
+                    errors.push(`${bp}: must be an object.`);
+                    return;
+                  }
+                  if (!isStr(bar.label)) {
+                    errors.push(`${bp}.label: must be a non-empty string.`);
+                  }
+                  if (!isNum(bar.value) || bar.value < 0) {
+                    errors.push(`${bp}.value: must be a finite non-negative number.`);
+                  }
+                  if (bar.color !== undefined && !isStr(bar.color) && !Number.isInteger(bar.color)) {
+                    errors.push(`${bp}.color: must be a non-empty string or integer hex color.`);
+                  }
+                  if (bar.highlight !== undefined && typeof bar.highlight !== "boolean") {
+                    errors.push(`${bp}.highlight: must be a boolean.`);
+                  }
+                });
+              }
             }
           });
         }
@@ -1168,6 +1452,15 @@ export function validateStoryboard(input, options = {}) {
             }
             if (prop.scale !== undefined && (!isNum(prop.scale) || prop.scale <= 0 || prop.scale > 10)) {
               errors.push(`${pp}.scale: must be a number > 0 and <= 10.`);
+            }
+            if (prop.showAt !== undefined && (!isNum(prop.showAt) || prop.showAt < 0 || prop.showAt > 1)) {
+              errors.push(`${pp}.showAt: must be a finite number in [0, 1].`);
+            }
+            if (prop.hideAt !== undefined && (!isNum(prop.hideAt) || prop.hideAt < 0 || prop.hideAt > 1)) {
+              errors.push(`${pp}.hideAt: must be a finite number in [0, 1].`);
+            }
+            if (isNum(prop.showAt) && isNum(prop.hideAt) && prop.showAt >= prop.hideAt) {
+              errors.push(`${pp}: invalid visibility window [${prop.showAt}, ${prop.hideAt}] (showAt must be < hideAt).`);
             }
             if (is3DLikeStyle(sb.style) && isStr(prop.type)) {
               const px = isNum(prop.x) ? prop.x : prop.at === "left" ? -1.5 : prop.at === "right" ? 1.5 : 0;
@@ -1598,6 +1891,19 @@ export function validateStoryboard(input, options = {}) {
       }
       prevShotCtx = { scene: shot.scene, shot, props: effectiveProps, actors: effectiveActors, snapshot: endSnapshot };
     });
+
+    const usesStoryHud = sb.shots.some(
+      (s) => isObj(s) && (s.contextHud || s.factToast || s.statCard || s.rankCard || s.stampGrid)
+    );
+    if (usesStoryHud && sb.shots.length >= 2 && isObj(sb.shots[0]) && isStr(sb.shots[0].t)) {
+      const hookText = stripAccentMarkers(sb.shots[0].t);
+      const hasHookCue = /(\?|ไหม|ยังไง|แบบไหน|เท่าไร|ถ้า|ทำไม|เกิดอะไร|จะเกิด|ผลลัพธ์|ระวัง|อย่า|รู้ไหม|เมื่อไร|เคย|what if|why|how)/iu.test(hookText);
+      if (!hasHookCue) {
+        warnings.push(
+          `shots[0] (${sb.shots[0].id || "?"}): [weak-opening-hook] Story HUD explainer opening lacks clear stakes/what-if/question hook (e.g. "ถ้าคุณ... จะเกิดอะไร/ยังไง?").`
+        );
+      }
+    }
   }
 
   return {
@@ -1794,17 +2100,37 @@ export function sanitizeStoryboard(input, options = {}) {
         if (shot.cameraContinuity !== undefined) {
           snapField(shot, "cameraContinuity", VALID_CAMERA_CONTINUITY, `${sp}.cameraContinuity`, "cut");
         }
+        if (shot.povFrame !== undefined) {
+          snapField(shot, "povFrame", VALID_POV_FRAMES, `${sp}.povFrame`);
+        }
         if (shot.sfx !== undefined) {
-          const sfxStr = typeof shot.sfx === "string" ? shot.sfx : "";
-          const atIdx = sfxStr.indexOf("@");
-          const sfxBase = (atIdx >= 0 ? sfxStr.slice(0, atIdx) : sfxStr).trim();
-          const sfxSuffix = atIdx >= 0 ? sfxStr.slice(atIdx) : "";
-          if (!VALID_SFX.includes(sfxBase)) {
-            const alias = SFX_ALIAS_MAP[sfxBase.toLowerCase()];
-            const nextBase = alias || findClosestEnum(sfxBase, VALID_SFX) || "pop";
-            fixes.push(`${sp}.sfx: "${shot.sfx}" -> "${nextBase}${sfxSuffix}"`);
-            shot.sfx = `${nextBase}${sfxSuffix}`;
+          const snapOneSfx = (rawSfx, label) => {
+            const sfxStr = typeof rawSfx === "string" ? rawSfx : "";
+            const pipeIdx = sfxStr.indexOf("|");
+            const head = pipeIdx >= 0 ? sfxStr.slice(0, pipeIdx) : sfxStr;
+            const pipeSuffix = pipeIdx >= 0 ? sfxStr.slice(pipeIdx) : "";
+            const atIdx = head.indexOf("@");
+            const sfxBase = (atIdx >= 0 ? head.slice(0, atIdx) : head).trim();
+            const atSuffix = atIdx >= 0 ? head.slice(atIdx) : "";
+            if (!VALID_SFX.includes(sfxBase)) {
+              const alias = SFX_ALIAS_MAP[sfxBase.toLowerCase()];
+              const nextBase = alias || findClosestEnum(sfxBase, VALID_SFX) || "pop";
+              fixes.push(`${label}: "${rawSfx}" -> "${nextBase}${atSuffix}${pipeSuffix}"`);
+              return `${nextBase}${atSuffix}${pipeSuffix}`;
+            }
+            return rawSfx;
+          };
+          if (Array.isArray(shot.sfx)) {
+            shot.sfx = shot.sfx.map((item, si) => snapOneSfx(item, `${sp}.sfx[${si}]`));
+          } else {
+            shot.sfx = snapOneSfx(shot.sfx, `${sp}.sfx`);
           }
+        }
+        if (Array.isArray(shot.mechanisms)) {
+          shot.mechanisms.forEach((m, mi) => {
+            if (!isObj(m)) return;
+            if (m.theme !== undefined) snapField(m, "theme", VALID_MECHANISM_THEMES, `${sp}.mechanisms[${mi}].theme`, "dark");
+          });
         }
         if (Array.isArray(shot.cameraBeats)) {
           shot.cameraBeats.forEach((beat, bi) => {

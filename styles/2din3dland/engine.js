@@ -803,7 +803,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
         inkScale: prop.inkScale,
       });
       group.add(rig.group);
-      actorWorlds.set(propId, { rig, look: resolved.look, prop });
+      actorWorlds.set(propId, { rig, look: resolved.look, prop, baseScale: placement.scale });
       return;
     }
 
@@ -840,6 +840,8 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       rotationY: placement.rotationY,
       scale: placement.scale,
       rendererType: placement.rendererType,
+      showAt: prop.showAt,
+      hideAt: prop.hideAt,
     });
     propObjects.set(propId, obj);
   });
@@ -1069,6 +1071,7 @@ export async function init(root, storyboard, timing, opts = {}) {
       applyNoInkLayerRecursive(pool?.points, true);
     }
     applyNoInkLayerRecursive(atmosphereRig.rainLines, true);
+    applyNoInkLayerRecursive(atmosphereRig.metaphorGroup, true);
   }
 
   stagesRoot = new THREE.Group();
@@ -1883,12 +1886,15 @@ export function seek(t, shot, ctx = {}) {
     for (let si = 0; si < actorEntries.length; si++) {
       const [aid, r] = actorEntries[si];
       const ab = item.actorBasePlacements.get(aid)?.actor;
-      const isSpk =
-        ab?.talking !== undefined
-          ? Boolean(ab.talking)
-          : r.group.userData.talkingOverride !== undefined
-            ? Boolean(r.group.userData.talkingOverride)
-            : !hasExplicitSpeaker && (actorEntries.length === 1 || si === 0);
+      const isSpk = resolveActorDesignatedSpeaker({
+        shot: activeShotObj,
+        actorId: aid,
+        actor: ab,
+        talkingOverride: r.group.userData.talkingOverride,
+        hasExplicitSpeaker,
+        actorCount: actorEntries.length,
+        index: si,
+      });
       if (isSpk) {
         speakerActorId = aid;
         break;
@@ -1932,12 +1938,15 @@ export function seek(t, shot, ctx = {}) {
             );
 
       const actorBase = baseMeta?.actor;
-      const isDesignatedSpeaker =
-        actorBase?.talking !== undefined
-          ? Boolean(actorBase.talking)
-          : rig.group.userData.talkingOverride !== undefined
-            ? Boolean(rig.group.userData.talkingOverride)
-            : !hasExplicitSpeaker && (actorEntries.length === 1 || idx === 0);
+      const isDesignatedSpeaker = resolveActorDesignatedSpeaker({
+        shot: activeShotObj,
+        actorId,
+        actor: actorBase,
+        talkingOverride: rig.group.userData.talkingOverride,
+        hasExplicitSpeaker,
+        actorCount: actorEntries.length,
+        index: idx,
+      });
       const talking = isDesignatedSpeaker && (isSpeech || isAnticipatingSpeech);
       const effectiveSpeechAmp = isSpeech
         ? speechAmp
@@ -2212,7 +2221,14 @@ export function seek(t, shot, ctx = {}) {
       }
     });
 
-    for (const { rig, look, prop } of item.actorWorlds.values()) {
+    for (const entry of item.actorWorlds.values()) {
+      const { rig, look, prop, baseScale } = entry;
+      const propVis = evaluatePropWindowScale(prop?.showAt, prop?.hideAt, progress);
+      if (propVis.hasWindow) {
+        rig.group.visible = propVis.visible;
+        if (!propVis.visible) continue;
+        rig.group.scale.setScalar((Number(baseScale) || 1) * Math.max(0.0001, propVis.scaleFactor));
+      }
       rig.group.updateWorldMatrix?.(true, false);
       if (typeof rig.group.getWorldPosition === "function") {
         rig.group.getWorldPosition(actorWorldPos);
@@ -2264,6 +2280,12 @@ export function seek(t, shot, ctx = {}) {
     for (const [propId, propObj] of item.propObjects.entries()) {
       const dyn = solved.propStates?.get(propId);
       const basePl = item.propPlacements.get(propId);
+      const propVis = evaluatePropWindowScale(basePl?.showAt, basePl?.hideAt, progress);
+      if (propVis.hasWindow) {
+        propObj.visible = propVis.visible;
+        const baseScale = Number(basePl?.scale ?? 1);
+        propObj.scale.setScalar(baseScale * Math.max(0.0001, propVis.scaleFactor));
+      }
       if (dyn) {
         propObj.position.set(dyn.x, dyn.y, dyn.z);
         propObj.rotation.y = dyn.rotationY;
@@ -2602,6 +2624,67 @@ export function dispose() {
   scene = null;
   camera = null;
   atmosphereRig = null;
+}
+
+export function resolveActorDesignatedSpeaker({
+  shot,
+  actorId,
+  actor,
+  talkingOverride,
+  hasExplicitSpeaker = false,
+  actorCount = 1,
+  index = 0,
+}) {
+  const rawSpeaker = typeof shot?.speaker === "string" ? shot.speaker.trim() : "";
+  const explicitTalking = actor?.talking !== undefined ? actor.talking : talkingOverride;
+  if (rawSpeaker) {
+    if (rawSpeaker === "narrator") {
+      return explicitTalking === true;
+    }
+    const matchesActor = actorId === rawSpeaker || actor?.id === rawSpeaker;
+    return matchesActor || explicitTalking === true;
+  }
+  return explicitTalking !== undefined
+    ? Boolean(explicitTalking)
+    : !hasExplicitSpeaker && (actorCount === 1 || index === 0);
+}
+
+export function evaluatePropWindowScale(showAt, hideAt, progress) {
+  const hasShow = showAt !== undefined && showAt !== null && Number.isFinite(Number(showAt));
+  const hasHide = hideAt !== undefined && hideAt !== null && Number.isFinite(Number(hideAt));
+  if (!hasShow && !hasHide) {
+    return { hasWindow: false, visible: true, scaleFactor: 1 };
+  }
+  const s = hasShow ? Math.max(0, Math.min(1, Number(showAt))) : 0;
+  const h = hasHide ? Math.max(0, Math.min(1, Number(hideAt))) : 1;
+  const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
+
+  if (h < s || p < s) {
+    return { hasWindow: true, visible: false, scaleFactor: 0 };
+  }
+  if (hasHide && (h < 1 ? p >= h : p >= 1)) {
+    return { hasWindow: true, visible: false, scaleFactor: 0 };
+  }
+
+  const span = Math.max(0, h - s);
+  const fadeInLen = hasShow ? (hasHide ? Math.min(0.08, span * 0.5) : 0.08) : 0;
+  const fadeOutLen = hasHide ? (hasShow ? Math.min(0.08, span * 0.5) : 0.08) : 0;
+
+  let factor = 1;
+  if (hasShow && fadeInLen > 0 && p < s + fadeInLen) {
+    const u = Math.max(0, Math.min(1, (p - s) / fadeInLen));
+    factor *= u * u * (3 - 2 * u);
+  }
+  if (hasHide && fadeOutLen > 0 && p > h - fadeOutLen) {
+    const u = Math.max(0, Math.min(1, (h - p) / fadeOutLen));
+    factor *= u * u * (3 - 2 * u);
+  }
+
+  return {
+    hasWindow: true,
+    visible: factor > 0.0001,
+    scaleFactor: factor,
+  };
 }
 
 export default { init, seek, getSubjectBounds, getActiveState, projectWorldPoint, dispose };

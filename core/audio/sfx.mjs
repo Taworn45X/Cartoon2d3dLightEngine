@@ -26,6 +26,10 @@ export const SOUNDS = {
   knock:  { d: 0.22, e: `(${sine(160)}+0.5*${sine(310)})*${decay(28)}`, af: "lowpass=f=1200", gain: 0.35, use: "wooden knock / door tap" },
   thud:   { d: 0.35, e: `${slide(130, 48, 0.35)}*${decay(14)}`, af: "lowpass=f=450", gain: 0.38, use: "heavy impact / dread beat" },
   footstep: { d: 0.13, e: `(0.7*${slide(132, 55, 0.13)}+0.48*${noise})*${decay(40)}`, af: "highpass=f=45,lowpass=f=1300", gain: 0.20, use: "running shoe contact" },
+  coin:   { d: 0.34, e: `(${sine(steps([988, 1319], 0.08))}+0.3*${sine(steps([1976, 2637], 0.08))})*${decay(9)}`, gain: 0.22, use: "money / cost / coin clink" },
+  sparkle: { d: 0.48, e: `(${sine(steps([1568, 2093, 2637, 3136], 0.08))}+0.25*${sine(steps([3136, 4186, 5274, 6272], 0.08))})*${decay(6)}`, gain: 0.19, use: "magic / insight shimmer" },
+  stamp:  { d: 0.18, e: `(0.75*${slide(190, 62, 0.14)}+0.45*${noise}*${decay(45)})*${decay(24)}`, af: "lowpass=f=1800", gain: 0.34, use: "stamp slam / approval mark" },
+  reveal: { d: 0.55, e: `(${slide(440, 880, 0.32)}+0.35*${sine(1319)}+0.2*${sine(1760)})*sin(PI*t/0.55)*${decay(3.5)}`, gain: 0.21, use: "stat card / fact reveal" },
 };
 
 function peakDb(ffmpeg, wavPath) {

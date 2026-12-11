@@ -100,6 +100,129 @@ export function drawItemCardCanvas(itemType, size = 192) {
     g.moveTo(cx + 20, cy);
     g.lineTo(cx + 20, cy + 10);
     g.stroke();
+  } else if (t === "credit_card") {
+    g.fillStyle = "#2563eb";
+    g.beginPath();
+    g.roundRect(cx - 38, cy - 24, 76, 48, 8);
+    g.fill();
+    g.stroke();
+    // Gold EMV chip & dark stripe bar
+    g.fillStyle = "#ffd43b";
+    g.beginPath();
+    g.roundRect(cx - 28, cy - 8, 16, 12, 3);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#0f172a";
+    g.fillRect(cx - 34, cy - 18, 68, 7);
+    g.fillStyle = "#ffffff";
+    g.fillRect(cx - 28, cy + 11, 44, 5);
+  } else if (t === "banknote_stack") {
+    for (let i = 2; i >= 0; i--) {
+      const ox = (i - 1) * 4;
+      const oy = (i - 1) * 5;
+      g.fillStyle = i === 0 ? "#40c057" : "#2f9e44";
+      g.beginPath();
+      g.roundRect(cx - 36 + ox, cy - 20 + oy, 72, 38, 5);
+      g.fill();
+      g.stroke();
+    }
+    g.fillStyle = "#fff9db";
+    g.fillRect(cx - 10, cy - 24, 20, 42);
+    g.strokeRect(cx - 10, cy - 24, 20, 42);
+  } else if (t === "coin_pile") {
+    const drawCoin = (x, y) => {
+      g.fillStyle = "#fcc419";
+      g.beginPath();
+      g.ellipse(x, y, 20, 10, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = "#ffe066";
+      g.beginPath();
+      g.ellipse(x, y - 5, 20, 10, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    };
+    for (let i = 0; i < 4; i++) drawCoin(cx - 14, cy + 20 - i * 10);
+    for (let i = 0; i < 3; i++) drawCoin(cx + 16, cy + 22 - i * 10);
+  } else if (t === "receipt_bill") {
+    g.fillStyle = "#f8fafc";
+    g.beginPath();
+    g.moveTo(cx - 24, cy - 38);
+    g.lineTo(cx + 24, cy - 38);
+    g.lineTo(cx + 24, cy + 34);
+    g.lineTo(cx + 14, cy + 28);
+    g.lineTo(cx + 4, cy + 36);
+    g.lineTo(cx - 6, cy + 28);
+    g.lineTo(cx - 16, cy + 36);
+    g.lineTo(cx - 24, cy + 30);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#475569";
+    g.fillRect(cx - 16, cy - 26, 32, 6);
+    g.fillRect(cx - 16, cy - 12, 24, 5);
+    g.fillRect(cx - 16, cy, 28, 5);
+    g.fillStyle = "#ef4444";
+    g.fillRect(cx - 16, cy + 14, 32, 6);
+  } else if (t === "piggy_bank") {
+    // Ears & legs
+    g.fillStyle = "#f783ac";
+    g.fillRect(cx - 22, cy + 14, 12, 16);
+    g.strokeRect(cx - 22, cy + 14, 12, 16);
+    g.fillRect(cx + 10, cy + 14, 12, 16);
+    g.strokeRect(cx + 10, cy + 14, 12, 16);
+    // Body
+    g.beginPath();
+    g.ellipse(cx, cy + 2, 34, 24, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    // Snout
+    g.fillStyle = "#faa2c1";
+    g.beginPath();
+    g.ellipse(cx + 32, cy + 4, 9, 11, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    // Coin slot + gold coin
+    g.fillStyle = "#ffd43b";
+    g.beginPath();
+    g.arc(cx, cy - 24, 10, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    // Eye
+    g.fillStyle = PLUM_INK;
+    g.beginPath();
+    g.arc(cx + 16, cy - 6, 3.5, 0, Math.PI * 2);
+    g.fill();
+  } else if (t === "calculator") {
+    g.fillStyle = "#495057";
+    g.beginPath();
+    g.roundRect(cx - 26, cy - 36, 52, 72, 7);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#b2f2bb";
+    g.fillRect(cx - 18, cy - 28, 36, 16);
+    g.strokeRect(cx - 18, cy - 28, 36, 16);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        g.fillStyle = r === 2 && c === 2 ? "#ff922b" : "#f1f3f5";
+        g.fillRect(cx - 17 + c * 13, cy - 4 + r * 12, 9, 8);
+      }
+    }
+  } else if (t === "document_contract") {
+    g.fillStyle = "#fffdf5";
+    g.beginPath();
+    g.roundRect(cx - 28, cy - 36, 56, 72, 5);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#475569";
+    g.fillRect(cx - 18, cy - 24, 36, 6);
+    g.fillRect(cx - 18, cy - 10, 30, 5);
+    g.fillRect(cx - 18, cy + 2, 34, 5);
+    g.fillStyle = "#fa5252";
+    g.beginPath();
+    g.arc(cx + 12, cy + 20, 10, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
   } else {
     // Default gift_box / package
     g.fillStyle = "#ff8787";

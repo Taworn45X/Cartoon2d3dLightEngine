@@ -8,8 +8,18 @@
  *   - crossOutTag (animated strike-through wrong -> highlighted right)
  *   - magnifierBubble (240px animated SVG zoom lens for 6 kinds + counter)
  *   - compareCard (dashed ghost comparison card + proportion bar)
+ *   - Story HUD widgets (contextHud, factToast, statCard, rankCard, stampGrid, povFrame)
  * All strictly clamped inside the 9:16 safe zone (x: 96..900, y: 180..1300).
  */
+
+import {
+  evaluateContextHudState,
+  evaluateStoryHudState,
+  mountStoryHud,
+  seekStoryHudContext,
+  seekStoryHud,
+  collectStoryHudBounds,
+} from "./story-hud.mjs";
 
 export const SAFE_OVERLAY_BOUNDS = Object.freeze({
   xMin: 96,
@@ -55,10 +65,19 @@ function resolveWindowState(progress, atRaw = 0, durationRaw = 1) {
   const end = Math.min(1, at + duration);
   const active = duration > 0 && p >= at && (end >= 1 ? p <= 1 : p < end);
   const span = Math.max(0.001, end - at);
-  const popWindow = Math.min(0.16, Math.max(0.04, duration * 0.35));
+  const popWindow = Math.min(0.16, Math.max(0.04, span * 0.35));
   const popP = clamp01((p - at) / popWindow);
-  const fadeOut = end < 1 ? clamp01((end - p) / 0.06) : 1;
+  const fadeWindow = Math.min(0.06, Math.max(0.02, span * 0.25));
+  const fadeOut = end < 1 ? clamp01((end - p) / fadeWindow) : 1;
   return { p, at, duration, end, active, span, popP, fadeOut };
+}
+
+const THAI_COMB_RE = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g;
+
+function estimateLines(text, charsPerLine = 20) {
+  const base = String(text || "").trim().replace(THAI_COMB_RE, "");
+  const len = [...base].length;
+  return Math.max(1, Math.ceil(len / Math.max(6, charsPerLine)));
 }
 
 function buildTitleGradient(color) {
@@ -240,7 +259,13 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     reservedTopBottom = Math.max(reservedTopBottom, 252);
   }
 
-  // 1. titleStamp (centered in safe lane x: 96..900; shifts >= 252 when eraBadge is present)
+  // 0b. contextHud (top-left persistent Day-in-the-Life anchor; coordinates with eraBadge & titleStamp)
+  const contextHud = evaluateContextHudState(shot, p, { minY: eraBadge ? 252 : 184 });
+  if (contextHud && contextHud.visible) {
+    reservedTopBottom = Math.max(reservedTopBottom, contextHud.bounds.y + contextHud.bounds.h + 14);
+  }
+
+  // 1. titleStamp (centered in safe lane x: 96..900; shifts >= 252 when eraBadge/contextHud is present)
   let titleStamp = null;
   const rawTs = shot?.titleStamp;
   if (rawTs && typeof rawTs.text === "string" && rawTs.text.trim().length > 0) {
@@ -248,9 +273,13 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     const eased = easeOutBack(win.popP, 2.4);
     const boxW = 720;
     const hasPrefix = typeof rawTs.prefix === "string" && rawTs.prefix.trim().length > 0;
-    const boxH = hasPrefix ? 168 : 124;
-    const minTitleY = eraBadge ? 252 : yMin + 14;
-    const defaultTitleY = eraBadge ? 258 : 204;
+    const titleLines = estimateLines(rawTs.text, 16);
+    const boxH = (hasPrefix ? 46 : 0) + titleLines * 108 + 20;
+    const minTitleY = Math.max(
+      eraBadge ? 252 : yMin + 14,
+      contextHud ? contextHud.bounds.y + contextHud.bounds.h + 16 : yMin + 14
+    );
+    const defaultTitleY = Math.max(eraBadge ? 258 : 204, minTitleY);
     const maxAllowedY = Math.max(minTitleY, yMax - boxH - 28);
     const clampedY = clamp(Number.isFinite(Number(rawTs.y)) ? Number(rawTs.y) : defaultTitleY, minTitleY, maxAllowedY);
     const scale = win.active ? +(0.65 + 0.35 * eased).toFixed(4) : 0;
@@ -259,7 +288,7 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     const boxX = Math.round(safeCenterX - boxW * 0.5);
 
     if (clampedY < 540) {
-      reservedTopBottom = Math.max(reservedTopBottom, clampedY + boxH + 24);
+      reservedTopBottom = Math.max(reservedTopBottom, clampedY + boxH + 16);
     }
 
     titleStamp = {
@@ -300,8 +329,8 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     const scale = win.active ? +(0.86 + 0.14 * eased).toFixed(4) : 0;
     const opacity = win.active ? +(clamp01(win.popP * 2.5) * win.fadeOut).toFixed(4) : 0;
 
-    if (crossY < 620) {
-      reservedTopBottom = Math.max(reservedTopBottom, crossY + crossH + 20);
+    if (!Number.isFinite(Number(rawCross.y)) || crossY < 620) {
+      reservedTopBottom = Math.max(reservedTopBottom, crossY + crossH + 16);
     }
 
     crossOutTag = {
@@ -334,9 +363,7 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     const scale = win.active ? +(0.88 + 0.12 * eased).toFixed(4) : 0;
     const opacity = win.active ? +(clamp01(win.popP * 2.5) * win.fadeOut).toFixed(4) : 0;
 
-    if (cmpY < 760) {
-      reservedTopBottom = Math.max(reservedTopBottom, cmpY + cmpH + 20);
-    }
+    reservedTopBottom = Math.max(reservedTopBottom, cmpY + cmpH + 16);
 
     compareCard = {
       visible: win.active,
@@ -563,6 +590,12 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     };
   }
 
+  const storyHud = evaluateStoryHudState(shot, p, {
+    reservedTopBottom,
+    contextHudState: contextHud,
+  });
+  reservedTopBottom = storyHud.reservedTopBottom;
+
   return {
     progress: p,
     eraBadge,
@@ -574,6 +607,13 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     callouts,
     magnifierBubble,
     failureMark,
+    storyHud,
+    contextHud: storyHud.contextHud,
+    factToast: storyHud.factToast,
+    statCard: storyHud.statCard,
+    rankCard: storyHud.rankCard,
+    stampGrid: storyHud.stampGrid,
+    povFrame: storyHud.povFrame,
   };
 }
 
@@ -805,7 +845,7 @@ function ensureOverlayStyles(doc) {
       left: ${SAFE_OVERLAY_BOUNDS.xMin}px;
       top: 186px;
       max-width: 520px;
-      height: 48px;
+      min-height: 48px;
       display: none;
       align-items: center;
       gap: 10px;
@@ -817,10 +857,17 @@ function ensureOverlayStyles(doc) {
       color: #ffffff;
       font-size: 24px;
       font-weight: 800;
-      line-height: 1.1;
+      line-height: 1.32;
       white-space: nowrap;
+      overflow: hidden;
       transform-origin: left center;
       will-change: transform, opacity;
+    }
+    #explainer-overlay .le-era-badge span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
     }
     #explainer-overlay .le-era-icon {
       width: 26px;
@@ -841,6 +888,7 @@ function ensureOverlayStyles(doc) {
     }
     #explainer-overlay .le-title-prefix {
       display: inline-block;
+      max-width: 100%;
       padding: 6px 22px;
       border-radius: 999px;
       background: ${OUTLINE_COLOR};
@@ -850,7 +898,8 @@ function ensureOverlayStyles(doc) {
       font-size: 24px;
       font-weight: 800;
       letter-spacing: 0.6px;
-      line-height: 1.15;
+      line-height: 1.32;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-title-text-wrap {
       position: relative;
@@ -858,9 +907,10 @@ function ensureOverlayStyles(doc) {
       max-width: 720px;
       font-size: 80px;
       font-weight: 800;
-      line-height: 1.24;
+      line-height: 1.32;
       letter-spacing: 0.2px;
-      word-break: keep-all;
+      word-break: normal;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-title-outline {
       display: inline-block;
@@ -897,11 +947,13 @@ function ensureOverlayStyles(doc) {
     #explainer-overlay .le-crossout-wrong-wrap {
       position: relative;
       display: inline-block;
+      max-width: 100%;
       padding: 2px 10px;
       font-size: 28px;
       font-weight: 700;
       color: #cbd5e1;
-      line-height: 1.25;
+      line-height: 1.34;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-crossout-line {
       position: absolute;
@@ -917,12 +969,14 @@ function ensureOverlayStyles(doc) {
       transform-origin: left center;
     }
     #explainer-overlay .le-crossout-right {
+      max-width: 100%;
       font-size: 34px;
       font-weight: 800;
-      line-height: 1.22;
+      line-height: 1.34;
       color: #38d9a9;
       -webkit-text-stroke: 4px ${OUTLINE_COLOR};
       paint-order: stroke fill;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-compare-card {
       position: absolute;
@@ -947,6 +1001,7 @@ function ensureOverlayStyles(doc) {
     }
     #explainer-overlay .le-compare-col {
       flex: 1 1 0;
+      min-width: 0;
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -956,18 +1011,22 @@ function ensureOverlayStyles(doc) {
       text-align: right;
     }
     #explainer-overlay .le-compare-lbl {
+      max-width: 100%;
       font-size: 22px;
       font-weight: 700;
       color: #cbd5e1;
-      line-height: 1.15;
+      line-height: 1.32;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-compare-val {
+      max-width: 100%;
       font-size: 34px;
       font-weight: 800;
       color: #ffffff;
-      line-height: 1.15;
+      line-height: 1.32;
       -webkit-text-stroke: 4px ${OUTLINE_COLOR};
       paint-order: stroke fill;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-compare-vs {
       padding: 6px 14px;
@@ -1024,7 +1083,7 @@ function ensureOverlayStyles(doc) {
     #explainer-overlay .le-meter-label {
       font-size: 26px;
       font-weight: 800;
-      line-height: 1.15;
+      line-height: 1.32;
       color: #ffffff;
       -webkit-text-stroke: 4px ${OUTLINE_COLOR};
       paint-order: stroke fill;
@@ -1035,7 +1094,7 @@ function ensureOverlayStyles(doc) {
     #explainer-overlay .le-meter-pct {
       font-size: 24px;
       font-weight: 800;
-      line-height: 1.1;
+      line-height: 1.32;
       color: #ffd23f;
       -webkit-text-stroke: 4px ${OUTLINE_COLOR};
       paint-order: stroke fill;
@@ -1079,8 +1138,10 @@ function ensureOverlayStyles(doc) {
       box-shadow: 0 5px 0 ${OUTLINE_COLOR};
       font-size: 26px;
       font-weight: 700;
-      line-height: 1.18;
-      white-space: nowrap;
+      line-height: 1.32;
+      text-align: center;
+      white-space: normal;
+      overflow-wrap: break-word;
       transform-origin: center bottom;
       will-change: transform, opacity;
     }
@@ -1149,24 +1210,30 @@ function ensureOverlayStyles(doc) {
       max-width: 290px;
     }
     #explainer-overlay .le-mag-label {
+      width: 100%;
       font-size: 24px;
       font-weight: 800;
       color: #ffffff;
-      line-height: 1.18;
+      line-height: 1.32;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-mag-sub {
+      width: 100%;
       font-size: 19px;
       font-weight: 600;
       color: #cbd5e1;
-      line-height: 1.15;
+      line-height: 1.32;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-mag-counter {
+      width: 100%;
       font-size: 26px;
       font-weight: 800;
       color: #ffd23f;
-      line-height: 1.15;
+      line-height: 1.32;
       -webkit-text-stroke: 3px ${OUTLINE_COLOR};
       paint-order: stroke fill;
+      overflow-wrap: break-word;
     }
     #explainer-overlay .le-failure-mark {
       position: absolute;
@@ -1191,7 +1258,11 @@ function ensureOverlayStyles(doc) {
       color: #ffffff;
       font-size: 22px;
       font-weight: 800;
-      white-space: nowrap;
+      line-height: 1.32;
+      max-width: 300px;
+      text-align: center;
+      white-space: normal;
+      overflow-wrap: break-word;
     }
   `;
   doc.head.appendChild(style);
@@ -1527,7 +1598,9 @@ function buildShotLayer(doc, shot, shotKey) {
     failObj = { wrap };
   }
 
-  return { layer, eraObj, titleObj, crossObj, compareObj, metersCardObj, meterObjs, calloutObjs, magObj, failObj };
+  const storyHudObj = mountStoryHud(doc, layer, shot, shotKey);
+
+  return { layer, eraObj, titleObj, crossObj, compareObj, metersCardObj, meterObjs, calloutObjs, magObj, failObj, storyHudObj };
 }
 
 /**
@@ -1574,7 +1647,7 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
     const padY = centerOrigin ? Math.ceil(h * Math.max(0, maxScale - 1) * 0.5 + 14) : Math.ceil(h * Math.max(0, maxScale - 1));
     const minLeft = SAFE_OVERLAY_BOUNDS.xMin + padX;
     const maxLeft = Math.max(minLeft, SAFE_OVERLAY_BOUNDS.xMax - w - padX);
-    const minTop = Math.max(SAFE_OVERLAY_BOUNDS.yMin + padY, customMinTop);
+    const minTop = Math.max(SAFE_OVERLAY_BOUNDS.yMin + (centerOrigin ? padY : 0), customMinTop);
     const maxTop = Math.max(minTop, SAFE_OVERLAY_BOUNDS.yMax - h - padY - Math.max(0, extraY));
     const left = clamp(desiredLeft, minLeft, maxLeft);
     const top = clamp(desiredTop, minTop, maxTop);
@@ -1628,11 +1701,17 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
       } else {
         el.style.display = "inline-flex";
         el.style.opacity = String(eb.opacity);
-        const placed = clampElementToSafeBounds(el, eb.bounds.x, eb.bounds.y, 0, Math.max(1, eb.scale), false);
+        const placed = clampElementToSafeBounds(el, eb.bounds.x, eb.bounds.y, 0, 1.03, false);
         el.style.transform = `scale(${eb.scale})`;
-        occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 18, 252);
+        occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 14, 252);
       }
     }
+
+    // 0b. contextHud (coordinates with eraBadge before titleStamp)
+    occupiedTopBottom = seekStoryHudContext(entry.storyHudObj, state.storyHud, {
+      occupiedTopBottom,
+      clampElementToSafeBounds,
+    });
 
     // 1. titleStamp
     if (entry.titleObj) {
@@ -1647,14 +1726,14 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
           el,
           ts.bounds.x,
           ts.bounds.y,
-          ts.translateY,
-          Math.max(1, ts.scale),
+          0,
+          1.08,
           true,
-          entry.eraObj ? 252 : SAFE_OVERLAY_BOUNDS.yMin
+          Math.max(entry.eraObj ? 252 : SAFE_OVERLAY_BOUNDS.yMin, occupiedTopBottom)
         );
         el.style.transform = `translateY(${ts.translateY}px) rotate(${ts.tiltDeg}deg) scale(${ts.scale})`;
         if (placed.top < 540) {
-          occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 24);
+          occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 18);
         }
       }
     }
@@ -1669,12 +1748,12 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
         card.style.display = "flex";
         card.style.opacity = String(cs.opacity);
         const desiredY = Math.max(cs.bounds.y, occupiedTopBottom + 4);
-        const placed = clampElementToSafeBounds(card, cs.bounds.x, desiredY, 0, Math.max(1, cs.scale), true);
+        const placed = clampElementToSafeBounds(card, cs.bounds.x, desiredY, 0, 1.03, true);
         card.style.transform = `scale(${cs.scale})`;
         strikeLine.style.width = `${(cs.crossProgress * 104).toFixed(1)}%`;
         rightEl.style.opacity = cs.crossProgress > 0.2 ? "1" : "0.62";
-        if (placed.top < 640) {
-          occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 20);
+        if (!Number.isFinite(Number(shot?.crossOutTag?.y)) || placed.top < 640) {
+          occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 16);
         }
       }
     }
@@ -1689,12 +1768,10 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
         card.style.display = "flex";
         card.style.opacity = String(cmp.opacity);
         const desiredY = Math.max(cmp.bounds.y, occupiedTopBottom + 4);
-        const placed = clampElementToSafeBounds(card, cmp.bounds.x, desiredY, 0, Math.max(1, cmp.scale), true);
+        const placed = clampElementToSafeBounds(card, cmp.bounds.x, desiredY, 0, 1.03, true);
         card.style.transform = `scale(${cmp.scale})`;
         fill.style.width = `${(cmp.barProgress * 100).toFixed(1)}%`;
-        if (placed.top < 780) {
-          occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 20);
-        }
+        occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 16);
       }
     }
 
@@ -1729,11 +1806,18 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
         });
 
         const desiredMeterY = Math.max(mc.bounds.y, occupiedTopBottom);
-        const placed = clampElementToSafeBounds(card, mc.bounds.x, desiredMeterY, 0, Math.max(1, mc.scale), true);
+        const placed = clampElementToSafeBounds(card, mc.bounds.x, desiredMeterY, 0, 1.02, true);
         card.style.transform = `scale(${mc.scale})`;
-        occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 20);
+        occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 16);
       }
     }
+
+    // 2b. Story HUD cards + povFrame
+    occupiedTopBottom = seekStoryHud(entry.storyHudObj, state.storyHud, {
+      occupiedTopBottom,
+      skipContextHud: true,
+      clampElementToSafeBounds,
+    });
 
     // 3. callouts[]
     entry.calloutObjs.forEach((cObj, ci) => {
@@ -1746,7 +1830,7 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
       cObj.pill.style.opacity = String(cs.opacity);
       const pw = cObj.pill.offsetWidth || cs.bounds.w;
       const ph = cObj.pill.offsetHeight || cs.bounds.h;
-      const maxScale = Math.max(1, cs.scale);
+      const maxScale = 1.06;
       const padX = Math.ceil(pw * Math.max(0, maxScale - 1) * 0.5 + 8);
       const padY = Math.ceil(ph * Math.max(0, maxScale - 1) * 0.5 + 14);
       const minLeft = SAFE_OVERLAY_BOUNDS.xMin + padX;
@@ -1783,7 +1867,7 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
         updateMagnifierInterior(interior, progress, Number(t) || ms.phase);
         const mw = wrap.offsetWidth || ms.bounds.w;
         const mh = wrap.offsetHeight || ms.bounds.h;
-        const maxScale = Math.max(1, ms.scale);
+        const maxScale = 1.07;
         const padX = Math.ceil(mw * Math.max(0, maxScale - 1) * 0.5 + 8);
         const padY = Math.ceil(mh * Math.max(0, maxScale - 1) * 0.5 + 14);
         const minLeft = SAFE_OVERLAY_BOUNDS.xMin + padX;
@@ -1819,7 +1903,7 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
           Math.round(fsState.anchor.x - fw * 0.5),
           Math.round(fsState.anchor.y - fh * 0.5),
           0,
-          Math.max(1, fsState.scale),
+          1.11,
           true
         );
         wrap.style.transform = `scale(${fsState.scale})`;
@@ -1844,6 +1928,9 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
     activeLayer.calloutObjs.forEach((c) => collect(c.pill, "callout"));
     if (activeLayer.magObj) collect(activeLayer.magObj.wrap, "magnifierBubble");
     if (activeLayer.failObj) collect(activeLayer.failObj.wrap, "failureMark");
+    if (activeLayer.storyHudObj) {
+      results.push(...collectStoryHudBounds(activeLayer.storyHudObj));
+    }
     return results;
   }
 

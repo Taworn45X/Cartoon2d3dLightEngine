@@ -1961,7 +1961,14 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
             hold: effectiveHold,
             lookAt: effectiveLookAt,
             enterFrom: actor.enterFrom || null,
-            talking: talking && (idx === 0 || actorSpecs.length === 1),
+            talking: resolveActorTalking2D({
+              shot,
+              actorId,
+              actor,
+              index: idx,
+              actorCount: actorSpecs.length,
+              isSpeech: talking,
+            }),
             speechAmp,
             t,
             progress,
@@ -2410,4 +2417,17 @@ export function create2DEngine(defaultStyleMode = "2d-sketch") {
     getSubjectBounds: () => lastBounds,
     getActiveState: () => lastState,
   };
+}
+
+export function resolveActorTalking2D({ shot, actorId, actor, index = 0, actorCount = 1, isSpeech = false }) {
+  if (!isSpeech) return false;
+  const rawSpeaker = typeof shot?.speaker === "string" ? shot.speaker.trim() : "";
+  if (rawSpeaker) {
+    if (rawSpeaker === "narrator") {
+      return actor?.talking === true;
+    }
+    const matchesActor = actorId === rawSpeaker || actor?.id === rawSpeaker;
+    return matchesActor || actor?.talking === true;
+  }
+  return index === 0 || actorCount === 1;
 }

@@ -18,11 +18,23 @@
 import { NOINK_LAYER } from "./stages.js";
 import { buildMicrowaveOven, buildCutPotato, updateFoodDemoMechanism } from "./food-demo-props.js";
 import {
+  STORY_MECHANISM_TYPES,
+  evaluateCounterBoardState,
+  evaluateBarCompareState,
+  evaluateDebtStackState,
+  getStoryMechanismFootprint,
+  getStoryMechanismSockets,
+  buildStoryMechanism,
+  updateStoryMechanism,
+} from "./story-mechanisms.js";
+import {
   getCachedPropGlb,
   resolvePropGlbUrl,
   applyFourBeatMotion,
   updateGlbAnimation,
 } from "../2din3dland/glbProps.js";
+
+const STORY_MECHANISM_SET = new Set(STORY_MECHANISM_TYPES);
 
 const MECHANISM_TYPES = new Set([
   "microwave_oven",
@@ -40,7 +52,14 @@ const MECHANISM_TYPES = new Set([
   "piston_pump",
   "process_box",
   "emitter_indicator",
+  ...STORY_MECHANISM_TYPES,
 ]);
+
+export {
+  evaluateCounterBoardState,
+  evaluateBarCompareState,
+  evaluateDebtStackState,
+};
 
 export const VALID_MECHANISM_TYPES = Object.freeze([...MECHANISM_TYPES]);
 
@@ -991,6 +1010,10 @@ export function getMechanismFootprint(spec = {}) {
     };
   }
 
+  if (STORY_MECHANISM_SET.has(type)) {
+    return getStoryMechanismFootprint(spec);
+  }
+
   throw new Error(`Unsupported mechanism type: "${spec?.type}"`);
 }
 
@@ -1001,7 +1024,11 @@ export function getMechanismFootprint(spec = {}) {
 export function getMechanismSockets(spec = {}) {
   const type = String(spec?.type || "rotator").toLowerCase();
   if (!MECHANISM_TYPES.has(type)) {
-    throw new Error(`Unsupported mechanism type: "${spec?.type}"`);
+    if (STORY_MECHANISM_SET.has(type)) {
+    return getStoryMechanismFootprint(spec);
+  }
+
+  throw new Error(`Unsupported mechanism type: "${spec?.type}"`);
   }
 
   const pos = Array.isArray(spec?.pos) ? spec.pos : [0, 0, 0];
@@ -1133,6 +1160,10 @@ export function getMechanismSockets(spec = {}) {
       top: toWorld(0, 1.06, 0),
       center: toWorld(0, 0.5, 0),
     };
+  }
+
+  if (STORY_MECHANISM_SET.has(type)) {
+    return getStoryMechanismSockets(spec);
   }
 
   // energy_wire / flow_conduit
@@ -2341,7 +2372,11 @@ function buildGlbHero(THREE, spec = {}, opts = {}) {
 export function buildExplainerMechanism(THREE, spec = {}, opts = {}) {
   const type = String(spec?.type || "rotator").toLowerCase();
   if (!MECHANISM_TYPES.has(type)) {
-    throw new Error(`Unsupported mechanism type: "${spec?.type}"`);
+    if (STORY_MECHANISM_SET.has(type)) {
+    return getStoryMechanismFootprint(spec);
+  }
+
+  throw new Error(`Unsupported mechanism type: "${spec?.type}"`);
   }
 
   let group;
@@ -2357,6 +2392,7 @@ export function buildExplainerMechanism(THREE, spec = {}, opts = {}) {
   else if (type === "vessel_tank") group = buildVesselTank(THREE, spec);
   else if (type === "piston_pump") group = buildPistonPump(THREE, spec);
   else if (type === "process_box") group = buildProcessBox(THREE, spec);
+  else if (STORY_MECHANISM_SET.has(type)) group = buildStoryMechanism(THREE, spec);
   else group = buildEmitterIndicator(THREE, spec);
 
   group.name = spec?.id ? `mechanism-${spec.id}` : `mechanism-${type}`;
@@ -2821,5 +2857,10 @@ export function updateExplainerMechanism(group, spec = null, progress = 0, t = 0
     if (animHost && threeRef) {
       group.userData.glbAnimationActive = updateGlbAnimation(animHost, threeRef, time, s.clip || null);
     }
+    return;
+  }
+
+  if (STORY_MECHANISM_SET.has(type)) {
+    updateStoryMechanism(group, s, p, time);
   }
 }

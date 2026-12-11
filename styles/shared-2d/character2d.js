@@ -2965,6 +2965,127 @@ export function drawHandItem(ctx, item, x, y, stroke, itemOpts = {}) {
       ctx.quadraticCurveTo(sx * 15, -125, sx * 10, -135);
       ctx.stroke();
     }
+  } else if (item === "credit_card") {
+    if (angle) ctx.rotate(angle);
+    ctx.rotate(-0.14);
+    ctx.fillStyle = "#2563eb";
+    roundRect(ctx, -22, -28, 46, 30, 6);
+    ctx.fill();
+    ctx.stroke();
+    // Dark magnetic strip & gold EMV chip
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-19, -22, 40, 6);
+    ctx.fillStyle = "#facc15";
+    roundRect(ctx, -16, -12, 12, 9, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-16, -1, 28, 3.5);
+  } else if (item === "banknote_stack") {
+    if (angle) ctx.rotate(angle);
+    for (let i = 2; i >= 0; i--) {
+      const ox = (i - 1) * 3;
+      const oy = (i - 1) * 4;
+      ctx.fillStyle = i === 0 ? "#22c55e" : "#16a34a";
+      roundRect(ctx, -24 + ox, -26 + oy, 48, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#fef9c3";
+    ctx.fillRect(-7, -28, 14, 28);
+    ctx.strokeRect(-7, -28, 14, 28);
+  } else if (item === "coin_pile") {
+    if (angle) ctx.rotate(angle);
+    const drawCoin = (cx, cy) => {
+      ctx.fillStyle = "#eab308";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 13, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 3.5, 13, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+    for (let i = 0; i < 4; i++) drawCoin(-8, -2 - i * 6.5);
+    for (let i = 0; i < 3; i++) drawCoin(10, 0 - i * 6.5);
+  } else if (item === "receipt_bill") {
+    if (angle) ctx.rotate(angle);
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.moveTo(-16, -44);
+    ctx.lineTo(18, -44);
+    ctx.lineTo(18, 4);
+    ctx.lineTo(11, -1);
+    ctx.lineTo(4, 5);
+    ctx.lineTo(-3, -1);
+    ctx.lineTo(-10, 5);
+    ctx.lineTo(-16, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(-10, -36, 22, 4.5);
+    ctx.fillRect(-10, -26, 17, 4);
+    ctx.fillRect(-10, -17, 20, 4);
+    ctx.fillStyle = "#dc2626";
+    ctx.fillRect(-10, -8, 22, 5);
+  } else if (item === "piggy_bank") {
+    if (angle) ctx.rotate(angle);
+    ctx.fillStyle = "#f472b6";
+    ctx.fillRect(-14, -6, 8, 11);
+    ctx.strokeRect(-14, -6, 8, 11);
+    ctx.fillRect(6, -6, 8, 11);
+    ctx.strokeRect(6, -6, 8, 11);
+    ctx.beginPath();
+    ctx.ellipse(0, -16, 22, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f9a8d4";
+    ctx.beginPath();
+    ctx.ellipse(21, -14, 6, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.arc(0, -33, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = stroke;
+    ctx.beginPath();
+    ctx.arc(10, -20, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item === "calculator") {
+    if (angle) ctx.rotate(angle);
+    ctx.fillStyle = "#334155";
+    roundRect(ctx, -18, -42, 36, 48, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#bbf7d0";
+    ctx.fillRect(-12, -36, 24, 11);
+    ctx.strokeRect(-12, -36, 24, 11);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        ctx.fillStyle = r === 2 && c === 2 ? "#f97316" : "#e2e8f0";
+        ctx.fillRect(-11 + c * 8.5, -20 + r * 8, 6, 5.5);
+      }
+    }
+  } else if (item === "document_contract") {
+    if (angle) ctx.rotate(angle);
+    ctx.fillStyle = "#fffdf5";
+    roundRect(ctx, -20, -48, 40, 54, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(-14, -40, 28, 4.5);
+    ctx.fillRect(-14, -30, 22, 4);
+    ctx.fillRect(-14, -21, 25, 4);
+    ctx.fillStyle = "#dc2626";
+    ctx.beginPath();
+    ctx.arc(8, -6, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
 }

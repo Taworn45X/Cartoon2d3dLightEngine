@@ -1308,6 +1308,380 @@ function buildMarketStall(THREE, opts = {}) {
   return enableShadows(g);
 }
 
+/* ===========================
+ *  EVERYDAY / FINANCE / EXPLAINER PROPS
+ * =========================== */
+export const STORY_PROP_TYPES = Object.freeze([
+  "credit_card",
+  "banknote_stack",
+  "coin_pile",
+  "receipt_bill",
+  "piggy_bank",
+  "calculator",
+  "document_contract",
+]);
+
+function getCreditCardTexture(THREE, accentHex = "#1d4ed8") {
+  return makeCanvasTexture(THREE, `credit-card-${accentHex}`, 256, 160, (ctx, w, h) => {
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.beginPath();
+    ctx.arc(w * 0.85, h * 0.15, 76, 0, Math.PI * 2);
+    ctx.fill();
+    // Gold EMV chip
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(28, 52, 42, 32);
+    ctx.strokeStyle = "#92400e";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(28, 52, 42, 32);
+    // Header & masked number
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText("CREDIT CARD", 26, 32);
+    ctx.font = "bold 20px monospace";
+    ctx.fillText("•••• •••• •••• 4829", 26, 118);
+    ctx.fillStyle = "#fde047";
+    ctx.fillRect(w - 64, h - 34, 42, 16);
+  });
+}
+
+function getBanknoteTexture(THREE, colorHex = "#16a34a") {
+  return makeCanvasTexture(THREE, `banknote-${colorHex}`, 256, 128, (ctx, w, h) => {
+    ctx.fillStyle = "#dcfce7";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = colorHex;
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.5, 32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("฿", w * 0.5, h * 0.5 + 2);
+    ctx.fillStyle = colorHex;
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText("1000", 42, 30);
+    ctx.fillText("1000", w - 42, h - 28);
+  });
+}
+
+function getReceiptTexture(THREE) {
+  return makeCanvasTexture(THREE, "receipt-bill-face", 192, 288, (ctx, w, h) => {
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("RECEIPT", w * 0.5, 36);
+    ctx.fillRect(20, 48, w - 40, 3);
+    ctx.fillStyle = "#64748b";
+    for (let i = 0; i < 6; i++) {
+      const y = 68 + i * 24;
+      ctx.fillRect(22, y, 82, 8);
+      ctx.fillRect(w - 58, y, 36, 8);
+    }
+    ctx.fillStyle = "#dc2626";
+    ctx.fillRect(20, 214, w - 40, 3);
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("TOTAL", 22, 244);
+    ctx.textAlign = "right";
+    ctx.fillText("฿50,000", w - 22, 244);
+    ctx.fillStyle = "#1e293b";
+    for (let bx = 26; bx < w - 26; bx += 7) {
+      ctx.fillRect(bx, 258, bx % 14 === 0 ? 4 : 2, 18);
+    }
+  });
+}
+
+function getCalculatorScreenTexture(THREE) {
+  return makeCanvasTexture(THREE, "calculator-lcd", 192, 80, (ctx, w, h) => {
+    ctx.fillStyle = "#bbf7d0";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#166534";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.fillStyle = "#052e16";
+    ctx.font = "bold 36px monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText("65,800", w - 16, h * 0.54);
+  });
+}
+
+function getContractTexture(THREE) {
+  return makeCanvasTexture(THREE, "document-contract-face", 224, 288, (ctx, w, h) => {
+    ctx.fillStyle = "#fffdf5";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = "#1e293b";
+    ctx.font = "bold 22px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("CONTRACT", w * 0.5, 40);
+    ctx.fillStyle = "#64748b";
+    for (let i = 0; i < 6; i++) {
+      ctx.fillRect(24, 68 + i * 24, i % 2 === 0 ? w - 48 : w - 74, 8);
+    }
+    // Signature line + red stamp
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(26, 236, 92, 3);
+    ctx.strokeStyle = "#dc2626";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(w - 58, 224, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#dc2626";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText("SIGNED", w - 58, 228);
+  });
+}
+
+function buildCreditCard(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const baseHex = opts.color ?? 0x1d4ed8;
+  const cssHex = typeof baseHex === "number" ? `#${baseHex.toString(16).padStart(6, "0")}` : String(baseHex);
+  const cardTex = getCreditCardTexture(THREE, cssHex);
+  const cardMat = stdMat(THREE, {
+    color: cardTex ? 0xffffff : baseHex,
+    ...(cardTex ? { map: cardTex } : {}),
+    roughness: 0.28,
+    metalness: 0.2,
+  });
+  const chipMat = stdMat(THREE, { color: 0xfacc15, roughness: 0.25, metalness: 0.8 });
+  const stripeMat = stdMat(THREE, { color: 0x0f172a, roughness: 0.45 });
+  const standMat = stdMat(THREE, { color: 0x334155, roughness: 0.45, metalness: 0.5 });
+
+  if (!opts.handItem) {
+    addBox(THREE, g, 0.44, 0.04, 0.16, standMat, 0, 0.02, 0);
+  }
+  const cardPivot = new THREE.Group();
+  cardPivot.position.set(0, opts.handItem ? 0.18 : 0.22, 0);
+  cardPivot.rotation.x = opts.handItem ? 0 : -0.18;
+  addBox(THREE, cardPivot, 0.56, 0.36, 0.03, cardMat, 0, 0, 0);
+  addBox(THREE, cardPivot, 0.085, 0.065, 0.012, chipMat, -0.16, 0.02, 0.016);
+  addBox(THREE, cardPivot, 0.54, 0.065, 0.008, stripeMat, 0, 0.09, -0.017);
+  g.add(cardPivot);
+  return enableShadows(g);
+}
+
+function buildBanknoteStack(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const baseHex = opts.color ?? 0x16a34a;
+  const cssHex = typeof baseHex === "number" ? `#${baseHex.toString(16).padStart(6, "0")}` : String(baseHex);
+  const noteTex = getBanknoteTexture(THREE, cssHex);
+  const sideMat = stdMat(THREE, { color: baseHex, roughness: 0.6 });
+  const topMat = stdMat(THREE, {
+    color: noteTex ? 0xffffff : 0xdcfce7,
+    ...(noteTex ? { map: noteTex } : {}),
+    roughness: 0.5,
+  });
+  const strapMat = stdMat(THREE, { color: 0xfef3c7, roughness: 0.55 });
+
+  for (let i = 0; i < 4; i++) {
+    const y = 0.03 + i * 0.052;
+    const isTop = i === 3;
+    addBox(THREE, g, 0.52, 0.046, 0.28, isTop ? topMat : sideMat, (i % 2 === 0 ? 1 : -1) * 0.01, y, 0, 0, (i - 1.5) * 0.03, 0);
+  }
+  addBox(THREE, g, 0.12, 0.215, 0.295, strapMat, 0, 0.11, 0);
+  return enableShadows(g);
+}
+
+function buildCoinPile(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const goldMat = stdMat(THREE, { color: opts.color ?? 0xfacc15, roughness: 0.22, metalness: 0.85 });
+  const rimMat = stdMat(THREE, { color: 0xd97706, roughness: 0.3, metalness: 0.78 });
+
+  const stacks = [
+    { x: -0.13, z: 0.03, count: 6 },
+    { x: 0.12, z: -0.04, count: 4 },
+    { x: 0.04, z: 0.13, count: 3 },
+  ];
+  for (const st of stacks) {
+    for (let i = 0; i < st.count; i++) {
+      const y = 0.025 + i * 0.046;
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.038, 16), goldMat);
+      coin.position.set(st.x + ((i % 2) * 0.008 - 0.004), y, st.z);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.014, 16), rimMat);
+      rim.position.set(coin.position.x, y, st.z);
+      g.add(coin, rim);
+    }
+  }
+  // Leaning accent coins at base
+  for (const [lx, lz, rz] of [[-0.26, 0.12, 0.42], [0.24, 0.14, -0.38]]) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.032, 14), goldMat);
+    c.position.set(lx, 0.05, lz);
+    c.rotation.z = rz;
+    g.add(c);
+  }
+  return enableShadows(g);
+}
+
+function buildReceiptBill(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const tex = getReceiptTexture(THREE);
+  const paperMat = stdMat(THREE, {
+    color: tex ? 0xffffff : 0xf8fafc,
+    ...(tex ? { map: tex } : {}),
+    roughness: 0.72,
+  });
+  const clipMat = stdMat(THREE, { color: 0x334155, roughness: 0.35, metalness: 0.65 });
+  const backingMat = stdMat(THREE, { color: opts.color ?? 0x475569, roughness: 0.6 });
+
+  if (!opts.handItem) {
+    addBox(THREE, g, 0.32, 0.035, 0.16, clipMat, 0, 0.018, 0);
+  }
+  const sheetPivot = new THREE.Group();
+  sheetPivot.position.set(0, opts.handItem ? 0.24 : 0.31, 0);
+  sheetPivot.rotation.x = opts.handItem ? 0 : -0.16;
+  addBox(THREE, sheetPivot, 0.38, 0.56, 0.018, backingMat, 0, 0, -0.008);
+  addBox(THREE, sheetPivot, 0.35, 0.52, 0.014, paperMat, 0, -0.005, 0.008);
+  addBox(THREE, sheetPivot, 0.14, 0.05, 0.032, clipMat, 0, 0.27, 0.005);
+  g.add(sheetPivot);
+  return enableShadows(g);
+}
+
+function buildPiggyBank(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const bodyMat = stdMat(THREE, { color: opts.color ?? 0xf472b6, roughness: 0.32, metalness: 0.05 });
+  const snoutMat = stdMat(THREE, { color: 0xf9a8d4, roughness: 0.36 });
+  const darkMat = stdMat(THREE, { color: 0x0f172a, roughness: 0.25 });
+  const coinMat = stdMat(THREE, { color: 0xfacc15, roughness: 0.22, metalness: 0.85 });
+
+  // Chubby rounded body
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 18, 14), bodyMat);
+  body.scale.set(1.0, 0.92, 1.24);
+  body.position.set(0, 0.31, 0);
+  g.add(body);
+
+  // Snout + nostrils
+  const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.09, 14), snoutMat);
+  snout.rotation.x = Math.PI / 2;
+  snout.position.set(0, 0.29, 0.33);
+  g.add(snout);
+  for (const nx of [-0.032, 0.032]) {
+    addBox(THREE, g, 0.022, 0.03, 0.02, darkMat, nx, 0.29, 0.375);
+  }
+  // Eyes
+  for (const ex of [-0.1, 0.1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), darkMat);
+    eye.position.set(ex, 0.39, 0.25);
+    g.add(eye);
+  }
+  // Ears
+  for (const ex of [-0.12, 0.12]) {
+    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.06, 0.11, 8), bodyMat);
+    ear.position.set(ex, 0.52, 0.14);
+    ear.rotation.z = ex < 0 ? 0.35 : -0.35;
+    g.add(ear);
+  }
+  // 4 stubby legs
+  for (const [lx, lz] of [[-0.12, 0.14], [0.12, 0.14], [-0.12, -0.14], [0.12, -0.14]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.14, 10), bodyMat);
+    leg.position.set(lx, 0.07, lz);
+    g.add(leg);
+  }
+  // Coin slot + gold coin dropping in
+  addBox(THREE, g, 0.032, 0.024, 0.14, darkMat, 0, 0.54, -0.02);
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.018, 14), coinMat);
+  coin.rotation.z = Math.PI / 2;
+  coin.position.set(0, 0.58, -0.02);
+  g.add(coin);
+
+  return enableShadows(g);
+}
+
+function buildCalculator(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const bodyMat = stdMat(THREE, { color: opts.color ?? 0x334155, roughness: 0.42, metalness: 0.25 });
+  const screenTex = getCalculatorScreenTexture(THREE);
+  const screenMat = stdMat(THREE, {
+    color: screenTex ? 0xffffff : 0xbbf7d0,
+    ...(screenTex ? { map: screenTex } : {}),
+    roughness: 0.3,
+  });
+  const keyMat = stdMat(THREE, { color: 0xe2e8f0, roughness: 0.45 });
+  const eqMat = stdMat(THREE, { color: 0xf97316, roughness: 0.4 });
+
+  const calcPivot = new THREE.Group();
+  calcPivot.position.set(0, opts.handItem ? 0.22 : 0.24, 0);
+  calcPivot.rotation.x = opts.handItem ? -0.25 : -0.68;
+
+  addBox(THREE, calcPivot, 0.38, 0.52, 0.06, bodyMat, 0, 0, 0);
+  addBox(THREE, calcPivot, 0.31, 0.12, 0.015, screenMat, 0, 0.16, 0.032);
+
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 3; col++) {
+      const kx = -0.1 + col * 0.1;
+      const ky = 0.04 - row * 0.075;
+      const isEq = row === 3 && col === 2;
+      addBox(THREE, calcPivot, 0.072, 0.052, 0.022, isEq ? eqMat : keyMat, kx, ky, 0.032);
+    }
+  }
+  g.add(calcPivot);
+  return enableShadows(g);
+}
+
+function buildDocumentContract(THREE, opts = {}) {
+  const g = new THREE.Group();
+  const tex = getContractTexture(THREE);
+  const paperMat = stdMat(THREE, {
+    color: tex ? 0xffffff : 0xfffdf5,
+    ...(tex ? { map: tex } : {}),
+    roughness: 0.72,
+  });
+  const folderMat = stdMat(THREE, { color: opts.color ?? 0x1e3a8a, roughness: 0.55 });
+  const sealMat = stdMat(THREE, { color: 0xdc2626, roughness: 0.4 });
+  const penMat = stdMat(THREE, { color: 0x0f172a, roughness: 0.3, metalness: 0.65 });
+  const goldMat = stdMat(THREE, { color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
+
+  const docPivot = new THREE.Group();
+  docPivot.position.set(0, opts.handItem ? 0.24 : 0.28, 0);
+  docPivot.rotation.x = opts.handItem ? 0 : -0.26;
+
+  addBox(THREE, docPivot, 0.48, 0.6, 0.024, folderMat, 0, 0, -0.008);
+  addBox(THREE, docPivot, 0.43, 0.54, 0.016, paperMat, 0, 0, 0.008);
+  const seal = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.016, 14), sealMat);
+  seal.rotation.x = Math.PI / 2;
+  seal.position.set(0.11, -0.14, 0.018);
+  docPivot.add(seal);
+
+  // Diagonal pen
+  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.012, 0.34, 10), penMat);
+  pen.rotation.z = 0.58;
+  pen.position.set(0.14, -0.02, 0.03);
+  const penTip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.012, 0.05, 8), goldMat);
+  penTip.rotation.z = 0.58;
+  penTip.position.set(0.24, -0.18, 0.03);
+  docPivot.add(pen, penTip);
+
+  g.add(docPivot);
+  return enableShadows(g);
+}
+
+export function buildProp(THREE, propType = "pedestal_object", opts = {}) {
+  const g = buildPresetProp(THREE, propType, opts);
+  if (opts?.handItem) {
+    const wrap = new THREE.Group();
+    wrap.name = `hand-prop-${propType}`;
+    g.scale.setScalar(Number.isFinite(Number(opts.handScale)) ? Number(opts.handScale) : 0.42);
+    wrap.add(g);
+    wrap.userData.isHandItem = true;
+    wrap.userData.propType = propType;
+    return wrap;
+  }
+  return g;
+}
+
+export function buildHandItem(THREE, propType, opts = {}) {
+  return buildProp(THREE, propType, { ...opts, handItem: true });
+}
+
 export function buildPresetProp(THREE, propType = "pedestal_object", opts = {}) {
   switch (propType) {
     case "character":
@@ -1404,6 +1778,20 @@ export function buildPresetProp(THREE, propType = "pedestal_object", opts = {}) 
       return buildRacingPickup(THREE, opts);
     case "market_stall":
       return buildMarketStall(THREE, opts);
+    case "credit_card":
+      return buildCreditCard(THREE, opts);
+    case "banknote_stack":
+      return buildBanknoteStack(THREE, opts);
+    case "coin_pile":
+      return buildCoinPile(THREE, opts);
+    case "receipt_bill":
+      return buildReceiptBill(THREE, opts);
+    case "piggy_bank":
+      return buildPiggyBank(THREE, opts);
+    case "calculator":
+      return buildCalculator(THREE, opts);
+    case "document_contract":
+      return buildDocumentContract(THREE, opts);
     case "pedestal_object":
     default:
       return buildPedestalObject(THREE, opts);

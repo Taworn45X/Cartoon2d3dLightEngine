@@ -26,7 +26,7 @@ function escapeAssText(text) {
 }
 
 /**
- * Convert "[accent]" markup into ASS inline color overrides.
+ * Convert "[accent]" and "[!red pill!]" markup into ASS inline color overrides.
  */
 export function formatAssAccentLine(rawText) {
   const src = String(rawText || "");
@@ -44,8 +44,15 @@ export function formatAssAccentLine(rawText) {
       break;
     }
     out += escapeAssText(src.slice(i, open));
-    const accent = escapeAssText(src.slice(open + 1, close));
-    out += `{\\c&H003FD2FF&\\b1}${accent}{\\c&H00FFFFFF&\\b1}`;
+    const inner = src.slice(open + 1, close);
+    const isRedPill = inner.length >= 2 && inner.startsWith("!") && inner.endsWith("!");
+    if (isRedPill) {
+      const redAccent = escapeAssText(inner.slice(1, -1));
+      out += `{\\c&H002626DC&\\b1}${redAccent}{\\c&H00FFFFFF&\\b1}`;
+    } else {
+      const accent = escapeAssText(inner);
+      out += `{\\c&H003FD2FF&\\b1}${accent}{\\c&H00FFFFFF&\\b1}`;
+    }
     i = close + 1;
   }
   return out;
@@ -89,9 +96,15 @@ export function buildAssSubtitles(storyboard, timing) {
     const chunk = chunks.find((c) => c.key === shot.key || c.shotId === shot.id) || chunks[i];
     if (!chunk) continue;
     for (const cue of buildCaptionCues(shot.t, chunk, { lang })) {
-      const assembled = cue.words.map((word) => (
-        word.isHighlight ? word.text.replace(/\S.*/u, "[$&]") : word.text
-      )).join("");
+      const assembled = cue.words.map((word) => {
+        if (word.tier === 2 || word.highlightTier === "red-pill") {
+          return word.text.replace(/\S.*/u, "[!$&!]");
+        }
+        if (word.isHighlight) {
+          return word.text.replace(/\S.*/u, "[$&]");
+        }
+        return word.text;
+      }).join("");
       const line = formatAssAccentLine(assembled);
       events.push(`Dialogue: 0,${formatAssTime(cue.start)},${formatAssTime(cue.end)},Default,,0,0,0,,${line}`);
     }

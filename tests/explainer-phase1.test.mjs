@@ -70,6 +70,10 @@ test("storyboard.schema.json defines look, titleStamp, meters, and callouts whil
     "process_box",
     "emitter_indicator",
     "glb_hero",
+    "sign_board",
+    "counter_board",
+    "bar_compare_3d",
+    "debt_stack_3d",
   ]);
   for (const field of [
     "id", "pos", "rot", "scale", "popIn", "color", "glowColor", "points", "radius",

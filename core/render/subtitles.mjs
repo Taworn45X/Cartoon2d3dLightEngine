@@ -28,30 +28,51 @@ export const DEFAULT_SUB_GLUE = Object.freeze([
 ]);
 
 /**
- * Parse `[accent]` brackets from a caption line into plain characters and highlight flags.
+ * Parse `[accent]` and `[!red pill!]` brackets from a caption line into plain characters,
+ * highlight flags, and 3-tier highlight levels (0 = plain, 1 = gold, 2 = red-pill).
  * @param {string} rawText
- * @returns {{ plain: string[], hl: boolean[], bracketPhrases: string[] }}
+ * @returns {{ plain: string[], hl: boolean[], tiers: number[], bracketPhrases: string[] }}
  */
 export function parseAccentText(rawText) {
   const text = String(rawText ?? "");
   const plain = [];
   const hl = [];
-  let inHl = false;
-  for (const ch of text) {
-    if (ch === "[") {
-      inHl = true;
-    } else if (ch === "]") {
-      inHl = false;
+  const tiers = [];
+  const bracketPhrases = [];
+
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "[") {
+      const close = text.indexOf("]", i + 1);
+      if (close < 0) {
+        for (let k = i + 1; k < text.length; k++) {
+          plain.push(text[k]);
+          hl.push(true);
+          tiers.push(1);
+        }
+        break;
+      }
+      const isRedPill = text[i + 1] === "!" && close > i + 2 && text[close - 1] === "!";
+      const inner = isRedPill ? text.slice(i + 2, close - 1) : text.slice(i + 1, close);
+      const tier = isRedPill ? 2 : 1;
+      for (const ch of inner) {
+        plain.push(ch);
+        hl.push(true);
+        tiers.push(tier);
+      }
+      if (inner && !/\s/.test(inner)) {
+        bracketPhrases.push(inner);
+      }
+      i = close + 1;
     } else {
-      plain.push(ch);
-      hl.push(inHl);
+      plain.push(text[i]);
+      hl.push(false);
+      tiers.push(0);
+      i += 1;
     }
   }
-  const bracketPhrases = [...text.matchAll(/\[([^\]]+)\]/g)]
-    .map((m) => m[1])
-    .filter((w) => w && !/\s/.test(w));
 
-  return { plain, hl, bracketPhrases };
+  return { plain, hl, tiers, bracketPhrases };
 }
 
 /**
@@ -63,15 +84,15 @@ export function parseAccentText(rawText) {
  */
 export function tokenizeLine(plainText, opts = {}) {
   const lang = opts.lang || "th";
-  const thai = lang.startsWith("th");
   const s = String(plainText ?? "");
   if (!s) return [];
+  const thai = lang.startsWith("th") || /[\u0E00-\u0E7F]/.test(s);
 
   if (!thai) {
     return s.split(/(\s+)/).filter(Boolean);
   }
 
-  const seg = new Intl.Segmenter(lang, { granularity: "word" });
+  const seg = new Intl.Segmenter(lang.startsWith("th") ? lang : "th", { granularity: "word" });
   const out = [];
   for (const { segment, isWordLike } of seg.segment(s)) {
     const isStandaloneComb = COMB_ONLY_RE.test(segment) || COMB.test(segment[0]);
@@ -119,15 +140,37 @@ function ensureSubtitleStyles(doc) {
       flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 6px;
       text-align: center;
       pointer-events: none;
       z-index: 30;
       font-family: "Kanit", "Noto Sans Thai", sans-serif;
     }
+    #captions.le-captions .le-speaker-pill {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      padding: 4px 18px;
+      border-radius: 999px;
+      background: rgba(16, 18, 26, 0.88);
+      border: 2px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      color: #f1f5f9;
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.34;
+      letter-spacing: 0.3px;
+      overflow-wrap: break-word;
+      -webkit-text-stroke: 0px transparent;
+      paint-order: normal;
+      text-shadow: none;
+      will-change: opacity;
+    }
     #captions.le-captions .cap {
       display: none;
       width: 100%;
-      line-height: 1.28;
+      line-height: 1.34;
       font-size: ${FONT_SIZE}px;
       font-weight: 800;
       letter-spacing: 0.2px;
@@ -145,6 +188,19 @@ function ensureSubtitleStyles(doc) {
       white-space: pre;
       transform-origin: center bottom;
       will-change: transform, opacity, color;
+    }
+    #captions.le-captions .cap .w.red-pill {
+      background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+      color: #ffffff;
+      -webkit-text-stroke: 0px transparent;
+      paint-order: normal;
+      padding: 4px 18px 6px;
+      margin: 0 5px;
+      border-radius: 16px;
+      border: 3px solid #0d0f14;
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28), 0 6px 0 #0d0f14, 0 10px 20px rgba(0, 0, 0, 0.52);
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+      line-height: 1.32;
     }
   `;
   doc.head.appendChild(style);
@@ -200,7 +256,7 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
   const end = Number(chunk.end ?? start);
   if (!(end > start)) return [];
 
-  const { plain, hl, bracketPhrases } = parseAccentText(rawText);
+  const { plain, hl, tiers, bracketPhrases } = parseAccentText(rawText);
   const charTimes = buildCharTimes(plain, chunk);
   const segments = tokenizeLine(plain.join(""), {
     lang: opts.lang,
@@ -225,7 +281,15 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
       width = 0;
     }
     const prefix = words.length ? space : "";
-    words.push({ text: prefix + segment, t0: charTimes[index] ?? start, isHighlight: Boolean(hl[index]) });
+    const tier = tiers[index] ?? (hl[index] ? 1 : 0);
+    const highlightTier = tier === 2 ? "red-pill" : tier === 1 ? "gold" : "none";
+    words.push({
+      text: prefix + segment,
+      t0: charTimes[index] ?? start,
+      isHighlight: Boolean(hl[index]),
+      tier,
+      highlightTier,
+    });
     width += prefix.length + length;
     space = "";
   }
@@ -258,6 +322,19 @@ function easeOutBack(x) {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+function resolveSpeakerLabel(shot) {
+  if (typeof shot?.speakerLabel === "string" && shot.speakerLabel.trim()) {
+    return shot.speakerLabel.trim();
+  }
+  if (typeof shot?.speaker === "string") {
+    const s = shot.speaker.trim();
+    if (s && s.toLowerCase() !== "narrator") {
+      return s;
+    }
+  }
+  return "";
+}
+
 /**
  * Create a deterministic, pure-seek subtitle renderer bound to a container element.
  * @param {HTMLElement} container
@@ -270,6 +347,10 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
   ensureSubtitleStyles(doc);
   container.classList.add("le-captions");
   container.innerHTML = "";
+
+  const speakerEl = doc.createElement("div");
+  speakerEl.className = "le-speaker-pill";
+  container.appendChild(speakerEl);
 
   const lang = opts.lang || doc.documentElement.lang || "th";
   const accentColor = opts.accentColor || "#ffd23f";
@@ -292,10 +373,12 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
     };
     cursorTime = Number(chunk.end ?? cursorTime + 2.0);
 
+    const speakerLabel = resolveSpeakerLabel(shot);
     const cues = buildCaptionCues(shot.t, chunk, {
       lang,
       glue: [...globalGlue, ...(opts.glue || [])],
     });
+    const shotStart = cues[0]?.start ?? Number(chunk.start ?? 0);
     return cues.map((cue, cueIndex) => {
       const el = doc.createElement("div");
       el.className = "cap";
@@ -303,15 +386,19 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       const line = doc.createElement("span");
       line.className = "line";
       const words = cue.words.map((word) => {
+        const isRed = word.tier === 2 || word.highlightTier === "red-pill";
+        if (isRed && word.text.startsWith(" ")) {
+          line.appendChild(doc.createTextNode(" "));
+        }
         const span = doc.createElement("span");
-        span.className = word.isHighlight ? "w hl" : "w";
-        span.textContent = word.text;
+        span.className = isRed ? "w hl red-pill" : word.isHighlight ? "w hl" : "w";
+        span.textContent = isRed ? word.text.trimStart() : word.text;
         line.appendChild(span);
         return { ...word, el: span, t0: Math.max(cue.start, word.t0 - 0.04) };
       });
       el.appendChild(line);
       container.appendChild(el);
-      return { ...cue, el, line, words };
+      return { ...cue, speakerLabel, shotStart, el, line, words };
     });
   });
 
@@ -323,11 +410,24 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       visible = entry;
       if (entry) entry.el.style.display = "block";
     }
-    if (!entry) return;
+    if (!entry) {
+      speakerEl.style.display = "none";
+      return;
+    }
+
+    if (entry.speakerLabel) {
+      if (speakerEl.textContent !== entry.speakerLabel) {
+        speakerEl.textContent = entry.speakerLabel;
+      }
+      speakerEl.style.display = "inline-flex";
+      speakerEl.style.opacity = String(clamp01((t - entry.shotStart) / 0.12));
+    } else {
+      speakerEl.style.display = "none";
+    }
 
     if (!entry.fitted) {
-      const maxWidth = container.clientWidth - 24; // Reserve space for the stroke and pop animation.
-      if (entry.line.offsetWidth > maxWidth) {
+      const maxWidth = container.clientWidth - 36; // Reserve space for stroke, red-pill shadow, and pop animation.
+      if (maxWidth > 0 && entry.line.offsetWidth > maxWidth) {
         entry.line.style.transform = `scale(${maxWidth / entry.line.offsetWidth})`;
       }
       entry.fitted = true;
@@ -344,7 +444,11 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       const sc = 0.9 + 0.1 * eased;
       word.el.style.opacity = String(clamp01(popP * 1.4));
       word.el.style.transform = `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
-      word.el.style.color = word.isHighlight || dt < 0.32 ? accentColor : baseColor;
+      if (word.tier === 2 || word.highlightTier === "red-pill") {
+        word.el.style.color = "#ffffff";
+      } else {
+        word.el.style.color = word.isHighlight || dt < 0.32 ? accentColor : baseColor;
+      }
     }
   }
 

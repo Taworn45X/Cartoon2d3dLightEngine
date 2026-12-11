@@ -117,22 +117,62 @@ export function resolveShotAtTime(t, storyboard, timing, windows = null) {
   };
 }
 
+function cleanWordToken(raw) {
+  return String(raw ?? "")
+    .replace(/\[!|!\]|[\[\]]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function getWordText(item) {
+  return cleanWordToken(item?.word ?? item?.w ?? "");
+}
+
+function getWordStart(item) {
+  const raw = item?.start ?? item?.s;
+  return raw === undefined || raw === null ? NaN : Number(raw);
+}
+
 /**
  * Resolve a Thai/EN `atWord` query inside a shot's `chunk.words[]` into normalized
- * window progress `[0..1]`. Falls back to `fallback` if word timings are missing.
+ * window progress `[0..1]`. Supports both `{ w, s, e }` (from `align.mjs`) and
+ * `{ word, start, end }`. Falls back to `fallback` if word timings are missing.
  */
 export function resolveAtWordProgress(wordQuery, windowInfo, fallback = 0.5) {
   const words = windowInfo?.chunk?.words;
   if (!wordQuery || !Array.isArray(words) || words.length === 0) return fallback;
-  const clean = String(wordQuery).replace(/[\[\]]/g, "").trim().toLowerCase();
+  const clean = cleanWordToken(wordQuery);
   if (!clean) return fallback;
-  const hit =
-    words.find((w) => String(w.word || "").replace(/[\[\]]/g, "").trim().toLowerCase() === clean) ||
-    words.find((w) => String(w.word || "").replace(/[\[\]]/g, "").trim().toLowerCase().includes(clean));
-  if (!hit || !Number.isFinite(Number(hit.start))) return fallback;
+
+  let hit =
+    words.find((w) => getWordText(w) === clean) ||
+    words.find((w) => getWordText(w).includes(clean));
+
+  // If Thai word segmentation split a multi-word query across consecutive entries, match joined span starting at words[i].
+  if (!hit && clean.length >= 2) {
+    for (let i = 0; i < words.length; i++) {
+      const firstPart = getWordText(words[i]);
+      if (!firstPart || !clean.startsWith(firstPart)) continue;
+      let joined = firstPart;
+      for (let j = i + 1; j < Math.min(words.length, i + 6); j++) {
+        const part = getWordText(words[j]);
+        if (!part) continue;
+        joined += part;
+        if (joined.startsWith(clean)) {
+          hit = words[i];
+          break;
+        }
+        if (!clean.startsWith(joined)) break;
+      }
+      if (hit) break;
+    }
+  }
+
+  const startSec = getWordStart(hit);
+  if (!hit || !Number.isFinite(startSec)) return fallback;
   const ws = Number(windowInfo.windowStart ?? windowInfo.chunk?.start ?? 0);
   const we = Number(windowInfo.windowEnd ?? windowInfo.chunk?.end ?? ws + 1);
-  return clamp01((Number(hit.start) - ws) / Math.max(0.001, we - ws));
+  return clamp01((startSec - ws) / Math.max(0.001, we - ws));
 }
 
 /**

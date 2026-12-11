@@ -22,4 +22,5 @@ projects/*/*.glb
 projects/*/*.png
 *.mp4
 *.wav
+!assets/voice_refs/narrator_thai_clean.wav
 *.mp3

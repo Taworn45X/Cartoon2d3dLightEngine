@@ -136,7 +136,14 @@
     "civic_car",
     "racing_pickup",
     "market_stall",
-    "forma_custom"
+    "forma_custom",
+    "credit_card",
+    "banknote_stack",
+    "coin_pile",
+    "receipt_bill",
+    "piggy_bank",
+    "calculator",
+    "document_contract"
   ],
   "lighting": [
     "studio-key",
@@ -264,7 +271,14 @@
     "bottle_liquor",
     "microphone",
     "thai_sword",
-    "wooden_staff"
+    "wooden_staff",
+    "credit_card",
+    "banknote_stack",
+    "coin_pile",
+    "receipt_bill",
+    "piggy_bank",
+    "calculator",
+    "document_contract"
   ],
   "effects": [
     "warm-dust",
@@ -281,7 +295,10 @@
     "embers",
     "speed-lines",
     "spotlight",
-    "vignette-pulse"
+    "vignette-pulse",
+    "coins_rain",
+    "bills_drain",
+    "coins_rise"
   ],
   "stagingPresets": [
     "dialogue",
