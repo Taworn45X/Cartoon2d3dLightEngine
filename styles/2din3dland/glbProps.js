@@ -113,6 +113,14 @@ export function normalizePropGlb(THREE, rawScene, opts = {}) {
   if (wheels.length > 0) {
     wrapper.userData.wheels = wheels;
   }
+  const animations = Array.isArray(opts.animations)
+    ? [...opts.animations]
+    : Array.isArray(rawScene?.animations)
+      ? [...rawScene.animations]
+      : [];
+  if (animations.length > 0) {
+    wrapper.userData.animations = animations;
+  }
   wrapper.userData.isGlbProp = true;
   return wrapper;
 }
@@ -133,7 +141,10 @@ export async function preloadPropGlb(THREE, GLTFLoader, url, opts = {}) {
       glbPropCache.set(key, null);
       return null;
     }
-    const normalized = normalizePropGlb(THREE, rootScene, opts);
+    const normalized = normalizePropGlb(THREE, rootScene, {
+      ...opts,
+      animations: Array.isArray(gltf?.animations) ? gltf.animations : rootScene?.animations,
+    });
     glbPropCache.set(key, normalized);
     return normalized;
   } catch {
@@ -159,6 +170,9 @@ export function getCachedPropGlb(url) {
   });
   if (wheels.length > 0) {
     clone.userData.wheels = wheels;
+  }
+  if (Array.isArray(cached.userData?.animations) && cached.userData.animations.length > 0) {
+    clone.userData.animations = [...cached.userData.animations];
   }
   clone.userData.isGlbProp = true;
   return clone;
@@ -199,4 +213,192 @@ export function clearPropGlbCache() {
     if (grp) disposeGroup(grp);
   }
   glbPropCache.clear();
+}
+
+function clamp01(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+}
+
+function smoothstep01(v) {
+  const t = clamp01(v);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Deterministic 4-beat animation curve evaluator:
+ * - Anticipation:  0.00 .. 0.20 (wind-up)
+ * - Strike:        0.20 .. 0.45 (power stroke)
+ * - Impact/Hold:   0.45 .. 0.65 (contact hold + impactPulse peak)
+ * - Follow-Through:0.65 .. 1.00 (settle / recovery)
+ *
+ * Supports: "chop" | "spin" | "bob" | "press" | "open_lid" | "tilt_pour".
+ */
+export function evaluateFourBeatMotion(motion = "none", progress = 0, opts = {}) {
+  const m = String(motion || "none").toLowerCase();
+  const p = clamp01(progress);
+  const amp = Number.isFinite(Number(opts?.amplitude)) ? Number(opts.amplitude) : 1;
+  const r4 = (v) => +Number(v).toFixed(4);
+  const zero = { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0, rz: 0, impactPulse: 0 };
+  if (m === "none" || !m) return zero;
+
+  // Signed 4-beat envelope: 0 -> -1 (0..0.20), -1 -> +1 (0.20..0.45), +1 (0.45..0.65), +1 -> 0 (0.65..1.0)
+  let signed = 0;
+  let strike01 = 0;
+  if (p <= 0.2) {
+    signed = -smoothstep01(p / 0.2);
+    strike01 = 0;
+  } else if (p <= 0.45) {
+    const u = smoothstep01((p - 0.2) / 0.25);
+    signed = -1 + 2 * u;
+    strike01 = u;
+  } else if (p <= 0.65) {
+    signed = 1;
+    strike01 = 1;
+  } else {
+    const u = (p - 0.65) / 0.35;
+    const ret = 1 - smoothstep01(u);
+    const bounce = Math.sin(u * Math.PI * 1.5) * 0.06 * (1 - u);
+    signed = ret + bounce;
+    strike01 = ret;
+  }
+
+  // Impact pulse peaks cleanly during Impact/Hold (0.45..0.65)
+  const impactPulse = p >= 0.44 && p <= 0.66
+    ? r4(Math.sin(((p - 0.44) / 0.22) * Math.PI))
+    : 0;
+
+  if (m === "chop") {
+    const dy = (signed < 0 ? -signed * 0.18 : -signed * 0.06) * amp;
+    const dz = (signed > 0 ? signed * 0.05 : signed * 0.03) * amp;
+    const rx = signed * 0.58 * amp;
+    return { dx: 0, dy: r4(dy), dz: r4(dz), rx: r4(rx), ry: 0, rz: 0, impactPulse };
+  }
+
+  if (m === "spin") {
+    let ry = 0;
+    if (p <= 0.2) {
+      ry = -0.35 * smoothstep01(p / 0.2);
+    } else if (p <= 0.45) {
+      const u = smoothstep01((p - 0.2) / 0.25);
+      ry = -0.35 + (Math.PI * 2 + 0.35) * u;
+    } else if (p <= 0.65) {
+      ry = Math.PI * 2 + 0.08 * impactPulse;
+    } else {
+      const u = (p - 0.65) / 0.35;
+      ry = Math.PI * 2 + Math.sin(u * Math.PI) * 0.06 * (1 - u);
+    }
+    return { dx: 0, dy: r4(0.04 * impactPulse * amp), dz: 0, rx: 0, ry: r4(ry * amp), rz: 0, impactPulse };
+  }
+
+  if (m === "bob") {
+    const dy = (signed < 0 ? signed * 0.06 : signed * 0.2) * amp;
+    const rz = signed * 0.08 * amp;
+    return { dx: 0, dy: r4(dy), dz: 0, rx: 0, ry: 0, rz: r4(rz), impactPulse };
+  }
+
+  if (m === "press") {
+    const dy = (signed < 0 ? -signed * 0.08 : -signed * 0.14) * amp;
+    return { dx: 0, dy: r4(dy), dz: 0, rx: 0, ry: 0, rz: 0, impactPulse };
+  }
+
+  if (m === "open_lid") {
+    let rx = 0;
+    if (p <= 0.2) {
+      rx = 0.08 * smoothstep01(p / 0.2);
+    } else if (p <= 0.45) {
+      const u = smoothstep01((p - 0.2) / 0.25);
+      rx = 0.08 - 1.33 * u;
+    } else if (p <= 0.65) {
+      rx = -1.25 - 0.06 * impactPulse;
+    } else {
+      const u = smoothstep01((p - 0.65) / 0.35);
+      rx = -1.25 + 0.15 * u;
+    }
+    return { dx: 0, dy: r4(0.03 * strike01 * amp), dz: 0, rx: r4(rx * amp), ry: 0, rz: 0, impactPulse };
+  }
+
+  if (m === "tilt_pour") {
+    const rz = -signed * 0.78 * amp;
+    const dy = (signed > 0 ? signed * 0.08 : -signed * 0.03) * amp;
+    return { dx: r4(signed * 0.04 * amp), dy: r4(dy), dz: 0, rx: 0, ry: 0, rz: r4(rz), impactPulse };
+  }
+
+  return zero;
+}
+
+/**
+ * Apply deterministic 4-beat motion offsets onto a Three.js group/object without drift.
+ */
+export function applyFourBeatMotion(group, motion = "none", progress = 0, t = 0, opts = {}) {
+  if (!group) return evaluateFourBeatMotion(motion, progress, opts);
+  if (!group.userData) group.userData = {};
+  if (!group.userData._fourBeatBase) {
+    group.userData._fourBeatBase = {
+      px: Number(group.position?.x ?? 0),
+      py: Number(group.position?.y ?? 0),
+      pz: Number(group.position?.z ?? 0),
+      rx: Number(group.rotation?.x ?? 0),
+      ry: Number(group.rotation?.y ?? 0),
+      rz: Number(group.rotation?.z ?? 0),
+    };
+  }
+  const base = group.userData._fourBeatBase;
+  const evalMotion = evaluateFourBeatMotion(motion, progress, opts);
+  if (group.position) {
+    if (typeof group.position.set === "function") {
+      group.position.set(base.px + evalMotion.dx, base.py + evalMotion.dy, base.pz + evalMotion.dz);
+    } else {
+      group.position.x = base.px + evalMotion.dx;
+      group.position.y = base.py + evalMotion.dy;
+      group.position.z = base.pz + evalMotion.dz;
+    }
+  }
+  if (group.rotation) {
+    if (typeof group.rotation.set === "function") {
+      group.rotation.set(base.rx + evalMotion.rx, base.ry + evalMotion.ry, base.rz + evalMotion.rz);
+    } else {
+      group.rotation.x = base.rx + evalMotion.rx;
+      group.rotation.y = base.ry + evalMotion.ry;
+      group.rotation.z = base.rz + evalMotion.rz;
+    }
+  }
+  group.userData.fourBeatMotion = evalMotion;
+  return evalMotion;
+}
+
+/**
+ * Deterministically scrub embedded GLB AnimationClips using THREE.AnimationMixer.
+ */
+export function updateGlbAnimation(group, THREE, t = 0, clipName = null) {
+  const clips = group?.userData?.animations;
+  if (!Array.isArray(clips) || clips.length === 0 || !THREE?.AnimationMixer) return false;
+  const clip = (clipName ? clips.find((c) => c && c.name === clipName) : null) || clips[0];
+  if (!clip) return false;
+
+  if (!group.userData._glbMixer) {
+    group.userData._glbMixer = new THREE.AnimationMixer(group);
+  }
+  const mixer = group.userData._glbMixer;
+  if (group.userData._glbActiveClip !== clip) {
+    if (group.userData._glbActiveAction?.stop) {
+      group.userData._glbActiveAction.stop();
+    }
+    const action = mixer.clipAction(clip);
+    action.reset?.();
+    action.play?.();
+    group.userData._glbActiveClip = clip;
+    group.userData._glbActiveAction = action;
+  }
+
+  const dur = Number(clip.duration) > 1e-4 ? Number(clip.duration) : 1;
+  const rawT = Number.isFinite(Number(t)) ? Number(t) : 0;
+  const scrubT = ((rawT % dur) + dur) % dur;
+  if (typeof mixer.setTime === "function") {
+    mixer.setTime(scrubT);
+  } else if (typeof mixer.update === "function") {
+    mixer.time = 0;
+    mixer.update(scrubT);
+  }
+  return true;
 }

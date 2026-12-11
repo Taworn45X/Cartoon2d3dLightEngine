@@ -17,10 +17,17 @@
 
 import { NOINK_LAYER } from "./stages.js";
 import { buildMicrowaveOven, buildCutPotato, updateFoodDemoMechanism } from "./food-demo-props.js";
+import {
+  getCachedPropGlb,
+  resolvePropGlbUrl,
+  applyFourBeatMotion,
+  updateGlbAnimation,
+} from "../2din3dland/glbProps.js";
 
 const MECHANISM_TYPES = new Set([
   "microwave_oven",
   "cut_potato",
+  "glb_hero",
   "rotator",
   "energy_wire",
   "bulb",
@@ -34,6 +41,8 @@ const MECHANISM_TYPES = new Set([
   "process_box",
   "emitter_indicator",
 ]);
+
+export const VALID_MECHANISM_TYPES = Object.freeze([...MECHANISM_TYPES]);
 
 const bulbGlowTexCache = new WeakMap();
 
@@ -801,6 +810,22 @@ export function getMechanismFootprint(spec = {}) {
       halfD: r4((oven ? 0.45 : 0.5) * sz), minY: r4(py), maxY: r4(py + (oven ? 1.05 : 0.9) * sy), isFloorStanding: false };
   }
 
+  if (type === "glb_hero") {
+    const targetH = Number.isFinite(Number(spec?.targetHeight)) && Number(spec.targetHeight) > 0
+      ? Number(spec.targetHeight)
+      : 1.0;
+    return {
+      x: r4(px),
+      y: r4(py),
+      z: r4(pz),
+      halfW: r4(0.45 * sx),
+      halfD: r4(0.45 * sz),
+      minY: r4(py),
+      maxY: r4(py + targetH * sy),
+      isFloorStanding: true,
+    };
+  }
+
   if (type === "rotator" || type === "rotor_unit") {
     const hasStand = spec?.stand !== false;
     return {
@@ -1000,6 +1025,18 @@ export function getMechanismSockets(spec = {}) {
 
   if (type === "microwave_oven" || type === "cut_potato") {
     return { in: toWorld(-0.5, 0.5, 0), out: toWorld(0.5, 0.5, 0), top: toWorld(0, 1, 0), center: toWorld(0, 0.5, 0) };
+  }
+
+  if (type === "glb_hero") {
+    const targetH = Number.isFinite(Number(spec?.targetHeight)) && Number(spec.targetHeight) > 0
+      ? Number(spec.targetHeight)
+      : 1.0;
+    return {
+      in: toWorld(-0.45, targetH * 0.5, 0),
+      out: toWorld(0.45, targetH * 0.5, 0),
+      top: toWorld(0, targetH, 0),
+      center: toWorld(0, targetH * 0.5, 0),
+    };
   }
 
   if (type === "rotator" || type === "rotor_unit") {
@@ -2225,10 +2262,83 @@ function buildBreakerBox(THREE, spec) {
  *  PUBLIC BUILDER & DETERMINISTIC UPDATER
  * ============================================================================ */
 
+function lookupCachedGlbHero(spec, opts = {}) {
+  const candidates = [];
+  const resolved = resolvePropGlbUrl(spec, "glb_hero", opts);
+  if (resolved) candidates.push(resolved);
+  const rawGlb = typeof spec?.glb === "string" ? spec.glb.trim() : "";
+  if (rawGlb) {
+    const clean = rawGlb.replace(/^\.?\//, "");
+    candidates.push(rawGlb, clean, `/${clean.replace(/^\/+/, "")}`);
+  }
+  for (const url of candidates) {
+    const hit = getCachedPropGlb(url);
+    if (hit) return { glbModel: hit, url };
+  }
+  return { glbModel: null, url: resolved || rawGlb || null };
+}
+
+function buildGlbHero(THREE, spec = {}, opts = {}) {
+  const root = new THREE.Group();
+  const modelRoot = new THREE.Group();
+  modelRoot.name = "glb-hero-model";
+  root.add(modelRoot);
+
+  const targetH = Number.isFinite(Number(spec?.targetHeight)) && Number(spec.targetHeight) > 0
+    ? Number(spec.targetHeight)
+    : null;
+  const { glbModel, url } = lookupCachedGlbHero(spec, opts);
+
+  if (glbModel) {
+    if (targetH !== null && THREE.Box3 && THREE.Vector3) {
+      glbModel.updateMatrixWorld?.(true);
+      const box = new THREE.Box3().setFromObject(glbModel);
+      if (!box.isEmpty()) {
+        const size = box.getSize(new THREE.Vector3());
+        if (size.y > 1e-4) {
+          const factor = targetH / size.y;
+          const curS = Number(glbModel.scale?.x ?? 1);
+          setNodeScale(glbModel, curS * factor);
+        }
+      }
+    }
+    modelRoot.add(glbModel);
+    if (Array.isArray(glbModel.userData?.animations) && glbModel.userData.animations.length > 0) {
+      modelRoot.userData.animations = [...glbModel.userData.animations];
+      root.userData.animations = [...glbModel.userData.animations];
+    }
+    root.userData.glbSource = "glb";
+    root.userData.glbUrl = url;
+    root.userData.parts = { modelRoot, glbModel, isFallback: false };
+    return root;
+  }
+
+  // Clean stylized procedural fallback when .glb is not yet preloaded/available
+  const h = targetH ?? 1.0;
+  const bodyColor = spec?.color ?? 0x64748b;
+  const accentColor = spec?.glowColor ?? 0xf59e0b;
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.45 });
+  const heroMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.36, metalness: 0.55 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.32, metalness: 0.35 });
+
+  const plinth = makeSolidMesh(THREE, new THREE.CylinderGeometry(0.32, 0.36, 0.08 * h, 16), baseMat, { name: "glb-fallback-base" });
+  plinth.position.set(0, 0.04 * h, 0);
+  const body = makeSolidMesh(THREE, new THREE.BoxGeometry(0.34, 0.68 * h, 0.22), heroMat, { name: "glb-fallback-body" });
+  body.position.set(0, 0.44 * h, 0);
+  const cap = makeSolidMesh(THREE, new THREE.SphereGeometry(0.16 * Math.min(1, h), 14, 10), accentMat, { name: "glb-fallback-cap" });
+  cap.position.set(0, 0.86 * h, 0);
+  modelRoot.add(plinth, body, cap);
+
+  root.userData.glbSource = "procedural-fallback";
+  root.userData.glbUrl = url;
+  root.userData.parts = { modelRoot, glbModel: null, isFallback: true };
+  return root;
+}
+
 /**
  * Build a procedural 3D mechanism group from `spec`.
  */
-export function buildExplainerMechanism(THREE, spec = {}) {
+export function buildExplainerMechanism(THREE, spec = {}, opts = {}) {
   const type = String(spec?.type || "rotator").toLowerCase();
   if (!MECHANISM_TYPES.has(type)) {
     throw new Error(`Unsupported mechanism type: "${spec?.type}"`);
@@ -2237,6 +2347,7 @@ export function buildExplainerMechanism(THREE, spec = {}) {
   let group;
   if (type === "microwave_oven") group = buildMicrowaveOven(THREE, spec);
   else if (type === "cut_potato") group = buildCutPotato(THREE, spec);
+  else if (type === "glb_hero") group = buildGlbHero(THREE, spec, opts);
   else if (type === "rotator" || type === "rotor_unit") group = buildRotator(THREE, spec);
   else if (type === "energy_wire" || type === "flow_conduit") group = buildEnergyWire(THREE, spec);
   else if (type === "bulb") group = buildBulb(THREE, spec);
@@ -2259,6 +2370,7 @@ export function buildExplainerMechanism(THREE, spec = {}) {
 
   group.userData = {
     ...group.userData,
+    THREE,
     isMechanism: true,
     mechanismType: type,
     mechanismSpec: spec,
@@ -2683,5 +2795,31 @@ export function updateExplainerMechanism(group, spec = null, progress = 0, t = 0
       parts.pointLight.intensity = lit ? 1.8 * intensity : 0;
     }
     group.userData.emitterIntensity = intensity;
+    return;
+  }
+
+  if (type === "glb_hero") {
+    if (Array.isArray(s.posTo) && Array.isArray(s.pos)) {
+      group.position.set(
+        Number(s.pos[0] ?? 0) + (Number(s.posTo[0] ?? 0) - Number(s.pos[0] ?? 0)) * p,
+        Number(s.pos[1] ?? 0) + (Number(s.posTo[1] ?? 0) - Number(s.pos[1] ?? 0)) * p,
+        Number(s.pos[2] ?? 0) + (Number(s.posTo[2] ?? 0) - Number(s.pos[2] ?? 0)) * p
+      );
+    }
+    const targetNode = parts.modelRoot || group;
+    if (s.motion && s.motion !== "none") {
+      group.userData.fourBeat = applyFourBeatMotion(targetNode, s.motion, p, time, { amplitude: s.amplitude });
+    } else if (targetNode.userData?._fourBeatBase) {
+      group.userData.fourBeat = applyFourBeatMotion(targetNode, "none", p, time);
+    }
+    const threeRef = opts?.THREE || group.userData?.THREE;
+    const animHost = parts.glbModel?.userData?.animations?.length
+      ? parts.glbModel
+      : group.userData?.animations?.length
+        ? group
+        : null;
+    if (animHost && threeRef) {
+      group.userData.glbAnimationActive = updateGlbAnimation(animHost, threeRef, time, s.clip || null);
+    }
   }
 }

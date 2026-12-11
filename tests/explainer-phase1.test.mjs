@@ -69,6 +69,7 @@ test("storyboard.schema.json defines look, titleStamp, meters, and callouts whil
     "piston_pump",
     "process_box",
     "emitter_indicator",
+    "glb_hero",
   ]);
   for (const field of [
     "id", "pos", "rot", "scale", "popIn", "color", "glowColor", "points", "radius",
@@ -76,9 +77,13 @@ test("storyboard.schema.json defines look, titleStamp, meters, and callouts whil
     "spokes", "attachments", "stand", "state", "blinkHz", "cordLength", "closedAt",
     "openAt", "primaryTurns", "secondaryTurns", "activeAt", "highVoltage", "tripAt",
     "fillFrom", "fillTo", "liquidColor", "cutaway", "strokeHz", "valveOpenAt", "kind", "label",
+    "glb", "motion", "clip", "targetHeight",
   ]) {
     assert.ok(mechSchema.properties[field], `Missing mechanisms.items.properties.${field}`);
   }
+  assert.deepEqual(mechSchema.properties.motion.enum, [
+    "none", "chop", "spin", "bob", "press", "open_lid", "tilt_pour",
+  ]);
 });
 
 test("validateStoryboard accepts valid look, titleStamp, meters, and callouts", () => {
@@ -1044,4 +1049,60 @@ test("evaluateExplainerOverlayState renders all 5 universal widgets deterministi
     }
     assert.deepEqual(evaluateFrameSafeArea({ t: 1, textRects: rects.map((r, i) => ({ id: `w-${i}`, ...r })), subjectRects: [] }), []);
   }
+});
+
+test("glb_hero mechanism schema and validator accept valid glb/motion/clip/targetHeight and reject invalid values", () => {
+  const validSb = makeBaseStoryboard({
+    look: "toon-explainer",
+    shots: [
+      {
+        id: "s1",
+        key: "k1",
+        t: "หั่นด้วยมีดเชฟ",
+        scene: "valley_cutaway",
+        mechanisms: [
+          {
+            id: "knife1",
+            type: "glb_hero",
+            glb: "assets/glb/props/chef_knife.glb",
+            motion: "chop",
+            clip: "ChopAction",
+            targetHeight: 0.45,
+            pos: [0.5, 0, 0.2],
+          },
+        ],
+      },
+    ],
+  });
+  const okRes = validateStoryboard(validSb, { engineRoot: ENGINE_ROOT });
+  assert.equal(okRes.ok, true, `Expected valid glb_hero storyboard, got: ${okRes.errors.join("; ")}`);
+
+  const badSb = makeBaseStoryboard({
+    look: "toon-explainer",
+    shots: [
+      {
+        id: "s1",
+        key: "k1",
+        t: "ทดสอบ error",
+        scene: "valley_cutaway",
+        mechanisms: [
+          {
+            id: "bad1",
+            type: "glb_hero",
+            glb: "",
+            motion: "explode",
+            clip: "",
+            targetHeight: -0.5,
+          },
+        ],
+      },
+    ],
+  });
+  const badRes = validateStoryboard(badSb, { engineRoot: ENGINE_ROOT });
+  assert.equal(badRes.ok, false);
+  const errStr = badRes.errors.join("\n");
+  assert.match(errStr, /mechanisms\[0\]\.glb/i);
+  assert.match(errStr, /mechanisms\[0\]\.motion/i);
+  assert.match(errStr, /mechanisms\[0\]\.clip/i);
+  assert.match(errStr, /mechanisms\[0\]\.targetHeight/i);
 });

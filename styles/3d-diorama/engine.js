@@ -20,6 +20,11 @@ import {
 } from "./stages.js";
 import { createPostPipeline } from "../2din3dland/postPipeline.js";
 import { applyTwoToneWorldShader, updateTwoToneUniforms } from "../2din3dland/toonShade.js";
+import {
+  resolvePropGlbUrl,
+  preloadPropGlb,
+  clearPropGlbCache,
+} from "../2din3dland/glbProps.js";
 import { buildPresetProp, animateCharacterPose } from "./props3d.js";
 import { buildExplainerMechanism, updateExplainerMechanism } from "./explainer-props.js";
 import {
@@ -124,6 +129,8 @@ let isDraftMode = false;
 let enableBloomMode = true;
 let twoToneWorldMaterials = new Set();
 let lastTwoToneKey = null;
+let activeBaseDir = "";
+let activeAssetRoot = "";
 
 function isNodeOnLayer(node, layer) {
   const layers = node?.layers;
@@ -1554,7 +1561,10 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
   // 5. Procedural 3D explainer mechanisms[]
   mechanisms.forEach((mechSpec) => {
     if (!mechSpec || typeof mechSpec !== "object") return;
-    const mechGroup = buildExplainerMechanism(THREE, mechSpec);
+    const mechGroup = buildExplainerMechanism(THREE, mechSpec, {
+      baseDir: activeBaseDir,
+      assetRoot: activeAssetRoot,
+    });
     group.add(mechGroup);
     mechanismEntries.push({ group: mechGroup, spec: mechSpec });
   });
@@ -1791,11 +1801,15 @@ export async function init(root, storyboard, timing, opts = {}) {
   camera.position.set(...activeStage.config.basePos);
   camera.lookAt(...activeStage.config.baseTarget);
 
-  // Preload Forma GLB models & optional character hair.glb / holdGlb assets
+  // Preload Forma GLB models & optional character hair.glb / holdGlb / mechanisms[].glb assets
   loadedAssets = new Map();
   const baseDir = opts.projectDir ? opts.projectDir.replace(/\/+$/, "") : "";
+  const assetRoot = typeof opts.assetRoot === "string" ? opts.assetRoot.replace(/\/+$/, "") : "";
+  activeBaseDir = baseDir;
+  activeAssetRoot = assetRoot;
   const hairGlbUrls = new Set();
   const holdGlbUrls = new Set();
+  const seenMechGlbUrls = new Set();
   if (storyboard?.cast && typeof storyboard.cast === "object") {
     for (const def of Object.values(storyboard.cast)) {
       if (typeof def?.hair?.glb === "string" && def.hair.glb.trim()) hairGlbUrls.add(def.hair.glb.trim());
@@ -1831,6 +1845,23 @@ export async function init(root, storyboard, timing, opts = {}) {
   }
   for (const url of holdGlbUrls) {
     preloadJobs.push(preloadHandPropGlb(THREE, GLTFLoader, url, { baseDir }));
+  }
+  for (const shot of shots) {
+    for (const mech of shot.mechanisms || []) {
+      const rawGlb = typeof mech?.glb === "string" ? mech.glb.trim() : "";
+      if (!rawGlb) continue;
+      const glbUrl = resolvePropGlbUrl(mech, mech.type || "glb_hero", { baseDir, assetRoot });
+      if (glbUrl && !seenMechGlbUrls.has(glbUrl)) {
+        seenMechGlbUrls.add(glbUrl);
+        preloadJobs.push(
+          preloadPropGlb(THREE, GLTFLoader, glbUrl, {
+            rendererType: mech.type || "glb_hero",
+            targetHeight: mech.targetHeight,
+            ink: !(isToonExplainer && postPipeline?.active),
+          })
+        );
+      }
+    }
   }
   if (preloadJobs.length > 0) {
     await Promise.all(preloadJobs);
@@ -2113,7 +2144,10 @@ export function seek(t, shot, ctx = {}) {
       if (Array.isArray(item.mechanismEntries) && item.mechanismEntries.length > 0) {
         item.mechanismEntries.forEach((entry, idx) => {
           const mechSpec = item.shot?.mechanisms?.[idx] || entry.spec;
-          updateExplainerMechanism(entry.group, mechSpec, progress, t, { durationSec: shotDurationSec });
+          updateExplainerMechanism(entry.group, mechSpec, progress, t, {
+            durationSec: shotDurationSec,
+            THREE,
+          });
         });
       }
 
@@ -2493,6 +2527,9 @@ export function dispose() {
   shadowMaterial?.dispose();
   disposeVfxResources();
   clearHairGlbCache();
+  clearPropGlbCache();
+  activeBaseDir = "";
+  activeAssetRoot = "";
   environmentTarget = shadowGeometry = shadowMaterial = null;
   for (const item of activeObjects) {
     for (const entry of item.mechanismEntries || []) {

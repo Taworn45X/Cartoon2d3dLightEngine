@@ -166,6 +166,7 @@ let speechEnvelope = null;
 let speechEnvelopeFps = 30;
 let lastInteractionSnapshot = null;
 let activeBaseDir = "";
+let activeAssetRoot = "";
 let twoToneWorldMaterials = new Set();
 let lastTwoToneKey = null;
 let postPipeline = null;
@@ -813,6 +814,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
 
     const builtProp = buildPropWithGlbFallback(THREE, placement.rendererType, prop, {
       baseDir: activeBaseDir,
+      assetRoot: activeAssetRoot,
       fallbackBuilder: (T, rType, pSpec) =>
         buildPresetProp(T, rType, {
           ...pSpec,
@@ -902,8 +904,13 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
   const mechanisms = Array.isArray(laidOutShot?.mechanisms) ? laidOutShot.mechanisms : [];
   mechanisms.forEach((mechSpec) => {
     if (!mechSpec || typeof mechSpec !== "object" || !mechSpec.type) return;
-    const mechGroup = buildExplainerMechanism(THREE, mechSpec);
-    applyToonInkOutlines(THREE, mechGroup, { skipEdges: Boolean(postPipeline?.active) });
+    const mechGroup = buildExplainerMechanism(THREE, mechSpec, {
+      baseDir: activeBaseDir,
+      assetRoot: activeAssetRoot,
+    });
+    if (mechGroup.userData?.glbSource !== "glb") {
+      applyToonInkOutlines(THREE, mechGroup, { skipEdges: Boolean(postPipeline?.active) });
+    }
     group.add(mechGroup);
     mechanismEntries.push({ group: mechGroup, spec: mechSpec });
   });
@@ -1130,7 +1137,9 @@ export async function init(root, storyboard, timing, opts = {}) {
 
   loadedAssets = new Map();
   const baseDir = opts.projectDir ? opts.projectDir.replace(/\/+$/, "") : "";
+  const assetRoot = typeof opts.assetRoot === "string" ? opts.assetRoot.replace(/\/+$/, "") : "";
   activeBaseDir = baseDir;
+  activeAssetRoot = assetRoot;
   const preloadJobs = [];
   const seenPropGlbUrls = new Set();
   for (const shot of shots) {
@@ -1140,13 +1149,29 @@ export async function init(root, storyboard, timing, opts = {}) {
       const stageKey = resolveStageKey(shot?.scene);
       const pl = resolvePlacement(catalog, stageKey, prop, false, { style: "2din3dland" });
       if (isArchitecturePropForbiddenOnStage(stageKey, pl.rendererType)) continue;
-      const glbUrl = resolvePropGlbUrl(prop, pl.rendererType, { baseDir });
+      const glbUrl = resolvePropGlbUrl(prop, pl.rendererType, { baseDir, assetRoot });
       if (glbUrl && !seenPropGlbUrls.has(glbUrl)) {
         seenPropGlbUrls.add(glbUrl);
         preloadJobs.push(
           preloadPropGlb(THREE, GLTFLoader, glbUrl, {
             rendererType: pl.rendererType,
             targetHeight: pl.propMeta?.bounds?.h,
+            ink: !postPipeline?.active,
+          })
+        );
+      }
+    }
+    for (const mech of shot.mechanisms || []) {
+      const rawGlb = typeof mech?.glb === "string" ? mech.glb.trim() : "";
+      if (!rawGlb) continue;
+      const glbUrl = resolvePropGlbUrl(mech, mech.type || "glb_hero", { baseDir, assetRoot });
+      if (glbUrl && !seenPropGlbUrls.has(glbUrl)) {
+        seenPropGlbUrls.add(glbUrl);
+        preloadJobs.push(
+          preloadPropGlb(THREE, GLTFLoader, glbUrl, {
+            rendererType: mech.type || "glb_hero",
+            targetHeight: mech.targetHeight,
+            ink: !postPipeline?.active,
           })
         );
       }
@@ -2265,7 +2290,10 @@ export function seek(t, shot, ctx = {}) {
     updateFxCardMeshes(THREE, item.vfxGroup, item.fxCardPool, fxCardEvents, camera);
     if (Array.isArray(item.mechanismEntries)) {
       for (const entry of item.mechanismEntries) {
-        updateExplainerMechanism(entry.group, entry.spec, progress, t, { durationSec: shotDuration });
+        updateExplainerMechanism(entry.group, entry.spec, progress, t, {
+          durationSec: shotDuration,
+          THREE,
+        });
       }
     }
     item.crowdRig?.update?.(t, camera);
@@ -2555,6 +2583,7 @@ export function dispose() {
     sharedPropShadowMat = null;
   }
   activeBaseDir = "";
+  activeAssetRoot = "";
   twoToneWorldMaterials.clear();
   lastTwoToneKey = null;
   environmentTarget?.dispose();

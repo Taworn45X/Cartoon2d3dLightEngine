@@ -31,7 +31,7 @@ const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
 const VALID_LOOKS = ["standard", "toon-explainer"];
 const VALID_MACRO_THEMES = ["power_grid", "water_supply", "internet_network", "generic_town"];
 const VALID_MECHANISM_TYPES = [
-  "microwave_oven", "cut_potato",
+  "microwave_oven", "cut_potato", "glb_hero",
   "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
   "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator",
 ];
@@ -39,6 +39,7 @@ const VALID_WIRE_MODES = ["flow", "high_voltage", "overheat", "off"];
 const VALID_CONDUIT_MEDIUMS = ["electricity", "water", "blood", "air", "data", "heat"];
 const VALID_EMITTER_KINDS = ["bulb", "flame", "signal", "sound"];
 const VALID_BULB_STATES = ["off", "blink", "steady", "blow", "idle", "active", "overload"];
+const VALID_GLB_MOTIONS = ["none", "chop", "spin", "bob", "press", "open_lid", "tilt_pour"];
 const VALID_MECHANISM_SOCKETS = new Set(["in", "out", "top", "center"]);
 const VALID_CAMERA_CONTINUITY = ["cut", "glide"];
 const VALID_IK_ACTIONS = new Set(["point_at", "grab_hold", "crank_target"]);
@@ -945,6 +946,18 @@ export function validateStoryboard(input, options = {}) {
             }
             if (m.highVoltage !== undefined && typeof m.highVoltage !== "boolean") {
               errors.push(`${mp}.highVoltage: must be a boolean.`);
+            }
+            if (m.glb !== undefined && !isStr(m.glb)) {
+              errors.push(`${mp}.glb: must be a non-empty path or URL string.`);
+            }
+            if (m.motion !== undefined && (!isStr(m.motion) || !VALID_GLB_MOTIONS.includes(m.motion))) {
+              errors.push(`${mp}.motion: invalid "${m.motion}".${closestMatch(m.motion, VALID_GLB_MOTIONS)} Allowed: ${VALID_GLB_MOTIONS.join(", ")}`);
+            }
+            if (m.clip !== undefined && !isStr(m.clip)) {
+              errors.push(`${mp}.clip: must be a non-empty animation clip name string.`);
+            }
+            if (m.targetHeight !== undefined && (!isNum(m.targetHeight) || m.targetHeight <= 0)) {
+              errors.push(`${mp}.targetHeight: must be a finite number > 0.`);
             }
           });
         }

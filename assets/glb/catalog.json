@@ -1,0 +1,34 @@
+{
+  "version": "1.0.0",
+  "schema": {
+    "description": "Catalog of local glTF 2.0 binary (.glb) hero props for glb_hero mechanisms and prop upgrades.",
+    "requiredItemFields": [
+      "id",
+      "name",
+      "glb",
+      "category",
+      "defaultTargetHeight",
+      "defaultMotion",
+      "supportedMotions",
+      "sockets"
+    ]
+  },
+  "items": [
+    {
+      "id": "chef_knife",
+      "name": "Chef Knife",
+      "glb": "assets/glb/props/chef_knife.glb",
+      "category": "kitchen",
+      "defaultTargetHeight": 0.45,
+      "defaultMotion": "chop",
+      "supportedMotions": ["none", "chop", "bob", "spin"],
+      "sockets": {
+        "in": [0, 0.22, 0],
+        "out": [0, 0.05, 0],
+        "top": [0, 0.45, 0],
+        "center": [0, 0.22, 0]
+      },
+      "notes": "Multi-part stylized chef knife (blade, bolster, wood handle) for 4-beat chop and culinary explainer shots."
+    }
+  ]
+}

@@ -562,7 +562,8 @@
                   "type": "string",
                   "enum": [
                     "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
-                    "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator"
+                    "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator",
+                    "glb_hero"
                   ]
                 },
                 "pos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
@@ -623,7 +624,11 @@
                 "strokeHz": { "type": "number", "minimum": 0 },
                 "valveOpenAt": { "type": "number", "minimum": 0, "maximum": 1 },
                 "kind": { "type": "string", "enum": ["bulb", "flame", "signal", "sound"] },
-                "label": { "type": "string", "minLength": 1 }
+                "label": { "type": "string", "minLength": 1 },
+                "glb": { "type": "string", "minLength": 1 },
+                "motion": { "type": "string", "enum": ["none", "chop", "spin", "bob", "press", "open_lid", "tilt_pour"] },
+                "clip": { "type": "string", "minLength": 1 },
+                "targetHeight": { "type": "number", "exclusiveMinimum": 0 }
               }
             }
           }
