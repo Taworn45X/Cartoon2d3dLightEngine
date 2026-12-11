@@ -12,6 +12,14 @@
 import { EXTRA_STAGE_CONFIGS, buildExtraStageGeometry } from "./stages-extra.js";
 import { THEMED_STAGE_CONFIGS, buildThemedStageGeometry } from "./stages-themed.js";
 import { STORYPACK_STAGE_CONFIGS, buildStorypackStageGeometry } from "./stages-storypacks.js";
+import {
+  MACRO_STAGE_CONFIGS,
+  MACRO_STAGE_NAMES,
+  MACRO_CAMERA_NAMES,
+  buildMacroStageGeometry,
+  evaluateMacroCamera,
+  interpolateCameraGlide,
+} from "./stages-macro.js";
 import { decorateStage3D } from "./stage-details.js";
 import { handheldShake, evaluateCameraImpactPunch } from "../camera-effects.js";
 
@@ -345,7 +353,17 @@ export const STAGE_CONFIGS = Object.freeze({
   ...EXTRA_STAGE_CONFIGS,
   ...THEMED_STAGE_CONFIGS,
   ...STORYPACK_STAGE_CONFIGS,
+  ...MACRO_STAGE_CONFIGS,
 });
+
+export {
+  MACRO_STAGE_CONFIGS,
+  MACRO_STAGE_NAMES,
+  MACRO_CAMERA_NAMES,
+  buildMacroStageGeometry,
+  evaluateMacroCamera,
+  interpolateCameraGlide,
+};
 
 export const LIGHTING_PRESETS = Object.freeze({
   "studio-key": {
@@ -932,7 +950,19 @@ function getSoftParticleTexture(THREE) {
  * Build pure geometry for a stage (no lights, no scene background/fog mutation).
  * Multiple stages can coexist in the scene and toggle visibility per shot.
  */
-export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "calm") {
+export function buildStageGeometry(THREE, stageName = "pedestal", moodOrOpts = "calm", extraOpts = {}) {
+  const opts =
+    moodOrOpts && typeof moodOrOpts === "object"
+      ? moodOrOpts
+      : extraOpts && typeof extraOpts === "object"
+        ? extraOpts
+        : {};
+  const moodName =
+    typeof moodOrOpts === "string"
+      ? moodOrOpts
+      : typeof opts.mood === "string"
+        ? opts.mood
+        : "calm";
   const name = STAGE_CONFIGS[stageName] ? stageName : "pedestal";
   const cfg = STAGE_CONFIGS[name];
   const mood = resolveMoodPreset(moodName);
@@ -956,7 +986,9 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     metalness: 0.22,
   });
 
-  if (name === "room") {
+  if (MACRO_STAGE_CONFIGS[name]) {
+    buildMacroStageGeometry(THREE, name, stageGroup, opts);
+  } else if (name === "room") {
     const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 12), floorMat);
     floor.position.set(0, -0.2, 0);
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 0.4), wallMat);
@@ -1382,7 +1414,9 @@ export function buildStageGeometry(THREE, stageName = "pedestal", moodName = "ca
     stageGroup.add(floor, plinth, plinthRim);
   }
 
-  decorateStage3D(THREE, stageGroup, name);
+  if (!MACRO_STAGE_CONFIGS[name]) {
+    decorateStage3D(THREE, stageGroup, name);
+  }
 
   // Practical scene-specific point lights so key stages have rich local pools of light
   const addPractical = (color, intensity, distance, x, y, z, decay = 1.5) => {
@@ -2026,6 +2060,12 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
     };
   };
 
+  if (MACRO_CAMERA_NAMES.includes(cameraType)) {
+    const macro = evaluateMacroCamera(cameraType, railConfig, p, t, opts);
+    const fin = finalize(macro.pos, macro.target);
+    return { ...fin, fov: macro.fov };
+  }
+
   switch (cameraType) {
     case "pull-back":
       z = bz - 0.55 + ease * 1.15;
@@ -2123,6 +2163,18 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
       return finalize(
         [x + shakeX, y + shakeY, z],
         [-0.32, 1.18, 0.52]
+      );
+    }
+    case "explainer-hero": {
+      // Medium-Close 3/4 framing (distance ~3.5-3.7, slight 3/4 offset) filling 65-75% of 9:16 frame
+      const originY = railConfig?.subjectOrigin?.[1] ?? 0;
+      const heroTargetZ = tz + 0.35;
+      x = bx + 0.65 - ease * 0.14;
+      y = originY + 1.42;
+      z = heroTargetZ + 3.65 - ease * 0.22;
+      return finalize(
+        [x + shakeX, y + shakeY, z],
+        [tx, originY + 1.05, heroTargetZ]
       );
     }
     case "static":

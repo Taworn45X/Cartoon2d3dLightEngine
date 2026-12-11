@@ -61,7 +61,8 @@
     "science_lab",
     "supermarket_aisle",
     "street_food_cart",
-    "microscope_view"
+    "microscope_view",
+    "valley_cutaway"
   ],
   "cameras": [
     "static",
@@ -79,7 +80,13 @@
     "over-shoulder-right",
     "aerial-swoop",
     "whip-pan",
-    "insert"
+    "insert",
+    "explainer-hero",
+    "cutaway-interior",
+    "cutaway-pullout",
+    "macro-midground",
+    "macro-landmark",
+    "macro-overview"
   ],
   "props": [
     "character",
@@ -240,7 +247,10 @@
     "shove",
     "pushed",
     "hit_launch",
-    "drink"
+    "drink",
+    "point_at",
+    "grab_hold",
+    "crank_target"
   ],
   "handItems": [
     "magnifier",

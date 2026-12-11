@@ -165,13 +165,19 @@ def main():
         vp_path = os.path.join(root, "onnx", "voicepacks.npz")
         voicepacks = np.load(vp_path) if os.path.exists(vp_path) else None
         roster_path = os.path.join(root, "data", "seeds", "roster.json")
-        roster = json.load(open(roster_path, encoding="utf-8")) if os.path.exists(roster_path) else []
+        if os.path.exists(roster_path):
+            with open(roster_path, encoding="utf-8") as rf:
+                roster = json.load(rf)
+        else:
+            roster = []
         name_to_id = {r["name"]: int(r["id"]) for r in roster}
+        name_to_speed = {r["name"]: float(r.get("speed", 1.0)) for r in roster}
         available = set(voicepacks.files) if voicepacks is not None else set(name_to_id.keys())
 
     for job in jobs:
         spk = resolve_speaker(job.get("voice"), available)
-        speed = parse_speed(job.get("rate"))
+        base_speed = name_to_speed.get(spk, 1.0)
+        speed = max(0.6, min(1.8, parse_speed(job.get("rate")) * base_speed))
         chunks = chunk_thai_text(job.get("text", ""))
         segments = []
 
@@ -198,6 +204,10 @@ def main():
         if not segments:
             raise RuntimeError(f"Wayu Kokoro produced empty audio for {job.get('mp3')}")
         pcm = np.concatenate(segments) if len(segments) > 1 else segments[0]
+        pcm = pcm.astype(np.float32)
+        peak = float(np.max(np.abs(pcm))) if pcm.size > 0 else 0.0
+        if peak > 1e-4:
+            pcm = pcm * (0.89 / peak)
         pcm = np.clip(pcm, -1.0, 1.0).astype(np.float32)
         write_mp3(ffmpeg_bin, pcm, job["mp3"])
         with open(job["json"], "w", encoding="utf-8") as f:

@@ -61,6 +61,14 @@
       height: 1920px;
       z-index: 1;
     }
+    #explainer-overlay {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      pointer-events: none;
+      z-index: 20;
+    }
     #captions {
       z-index: 30;
     }
@@ -80,12 +88,14 @@
 <body>
   <div id="root">
     <div id="stage"></div>
+    <div id="explainer-overlay"></div>
     <div id="captions"></div>
     <div id="progress"></div>
   </div>
 
   <script type="module">
     import { createSubtitleRenderer } from "./subtitles.mjs";
+    import { createExplainerOverlay } from "./explainer-overlay.mjs";
     import { buildShotWindows, resolveShotAtTime } from "./shot-timeline.mjs";
 
     const params = new URLSearchParams(window.location.search);
@@ -121,11 +131,20 @@
       const engine = engineMod.default || engineMod;
 
       const stageEl = document.getElementById("stage");
+      const overlayEl = document.getElementById("explainer-overlay");
       const captionsEl = document.getElementById("captions");
       const progressEl = document.getElementById("progress");
 
       const baseDir = params.get("projectDir") || "";
       await engine.init(stageEl, storyboard, timing, { projectDir: baseDir });
+
+      const explainerOverlay = createExplainerOverlay(overlayEl, storyboard, {
+        projectWorldPoint:
+          typeof engine.projectWorldPoint === "function"
+            ? (x, y, z) => engine.projectWorldPoint(x, y, z)
+            : undefined,
+        getAvoidRects: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
+      });
 
       const showSubs = params.get("subtitles") !== "false";
       const subRenderer = showSubs
@@ -138,11 +157,17 @@
 
       const totalDuration = Math.max(0.001, Number(timing.duration || 1));
       const shotWindows = buildShotWindows(storyboard, timing);
+      const isLoop = Boolean(storyboard.loop);
 
       function seek(t) {
-        const clampedT = Math.max(0, Math.min(totalDuration, Number(t) || 0));
+        const rawT = Number(t) || 0;
+        const wrappedT =
+          isLoop && rawT >= totalDuration
+            ? ((rawT % totalDuration) + totalDuration) % totalDuration
+            : rawT;
+        const clampedT = Math.max(0, Math.min(totalDuration, wrappedT));
         const active = resolveShotAtTime(clampedT, storyboard, timing, shotWindows);
-        engine.seek(clampedT, active.shot, {
+        const ctx = {
           chunk: active.chunk,
           shotIndex: active.index,
           progress: active.progress,
@@ -151,7 +176,10 @@
           windowStart: active.windowStart,
           windowEnd: active.windowEnd,
           duration: totalDuration,
-        });
+          loop: isLoop,
+        };
+        engine.seek(clampedT, active.shot, ctx);
+        explainerOverlay.seek(clampedT, active.shot, ctx);
         subRenderer.seek(clampedT);
         if (progressEl) {
           progressEl.style.transform = `scaleX(${(clampedT / totalDuration).toFixed(4)})`;
@@ -164,6 +192,7 @@
         seek,
         getSubjectBounds: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
         getActiveState: () => (typeof engine.getActiveState === "function" ? engine.getActiveState() : null),
+        getOverlayBounds: () => explainerOverlay.getVisibleBounds(),
         getSubtitleBounds: () => subRenderer.getVisibleBounds(),
         resolveShot: (t) => {
           const a = resolveShotAtTime(t, storyboard, timing, shotWindows);

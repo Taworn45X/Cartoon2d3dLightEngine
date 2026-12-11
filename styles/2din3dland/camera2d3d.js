@@ -6,6 +6,13 @@
  */
 
 import { getStageNavMap } from "../../core/spatial/navmap.mjs";
+import {
+  MACRO_CAMERA_NAMES,
+  evaluateMacroCamera,
+  interpolateCameraGlide,
+} from "../3d-diorama/stages-macro.js";
+
+const MACRO_CAMERA_SET = new Set(MACRO_CAMERA_NAMES);
 
 export const BILLBOARD_CARD_HEIGHT_M = 2.45;
 export const BILLBOARD_CARD_WIDTH_M = BILLBOARD_CARD_HEIGHT_M * (640 / 760); // ~2.063m
@@ -209,6 +216,64 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
     }
   }
 
+  // Include explainer mechanisms so camera frames character + mechanism together cleanly
+  if (Array.isArray(opts.mechanisms)) {
+    for (let mi = 0; mi < opts.mechanisms.length; mi++) {
+      const m = opts.mechanisms[mi];
+      if (!m || typeof m !== "object" || !m.type) continue;
+      const mType = String(m.type).toLowerCase();
+      const sc = Number(m.scale ?? 1);
+      if (mType === "energy_wire" && Array.isArray(m.points) && m.points.length > 0) {
+        let wxMin = Infinity;
+        let wxMax = -Infinity;
+        let wyMin = Infinity;
+        let wyMax = -Infinity;
+        let wzMin = Infinity;
+        let wzMax = -Infinity;
+        for (const pt of m.points) {
+          const px = Number(pt?.[0] ?? 0);
+          const py = Number(pt?.[1] ?? 0);
+          const pz = Number(pt?.[2] ?? 0);
+          if (px < wxMin) wxMin = px;
+          if (px > wxMax) wxMax = px;
+          if (py < wyMin) wyMin = py;
+          if (py > wyMax) wyMax = py;
+          if (pz < wzMin) wzMin = pz;
+          if (pz > wzMax) wzMax = pz;
+        }
+        subjects.push({
+          id: m.id || `mech-${mi}`,
+          kind: "mechanism",
+          x: ox + (wxMin + wxMax) * 0.5,
+          y: oy + Math.max(0, wyMin),
+          z: oz + (wzMin + wzMax) * 0.5,
+          halfW: Math.max(0.35, (wxMax - wxMin) * 0.5),
+          height: Math.max(0.8, wyMax - Math.max(0, wyMin)),
+          halfD: Math.max(0.25, (wzMax - wzMin) * 0.5),
+        });
+        continue;
+      }
+      const pos = Array.isArray(m.pos) ? m.pos : [0, 0, 0];
+      const px = Number(pos[0] ?? 0);
+      const py = Number(pos[1] ?? 0);
+      const pz = Number(pos[2] ?? 0);
+      const cordLen = Number(m.cordLength ?? 0.65);
+      const isHanging = mType === "bulb" || (mType === "emitter_indicator" && py >= 1.8);
+      const baseY = isHanging ? Math.max(0, py - (cordLen + 0.35)) : py;
+      const h = isHanging ? (cordLen + 0.35) * sc : 1.15 * sc;
+      subjects.push({
+        id: m.id || `mech-${mi}`,
+        kind: "mechanism",
+        x: ox + px,
+        y: oy + baseY,
+        z: oz + pz,
+        halfW: (isHanging ? 0.35 : 0.55) * sc,
+        height: Math.max(0.8, h),
+        halfD: 0.38 * sc,
+      });
+    }
+  }
+
   const bounds = computeActorCentroid(subjects, opts.fallbackTarget);
   bounds.hasWalkIn = hasWalkIn;
   bounds.hasLeftEntrance = hasLeftEntrance;
@@ -237,6 +302,7 @@ export function computeMinSafeDistance(bounds, opts = {}) {
   const tanHalfV = Math.tan((fovDeg * Math.PI) / 360);
   const tanHalfH = tanHalfV * aspect;
 
+  const isHero = cameraType === "explainer-hero" || cameraType === "cutaway-interior";
   const isClose =
     cameraType === "close-up" ||
     cameraType === "close-left" ||
@@ -247,18 +313,21 @@ export function computeMinSafeDistance(bounds, opts = {}) {
     cameraType === "city-pan-in";
 
   // Vertical fill: leave headroom + bottom subtitle safe zone
-  const maxVFill = isClose ? 0.74 : isAerial ? 0.48 : 0.62;
-  // Horizontal fill: keep actors comfortably inside 9:16 portrait edges
-  const maxHFill = isClose ? 0.86 : 0.78;
-  const padX = isClose ? 0.25 : 0.55;
+  const maxVFill = isHero ? 0.72 : isClose ? 0.74 : isAerial ? 0.48 : 0.62;
+  // Horizontal fill: keep actors & rightmost mechanisms comfortably clear of 9:16 right-rail (x >= 920)
+  const maxHFill = isHero ? 0.76 : isClose ? 0.86 : 0.78;
+  const padX = isHero ? 0.28 : isClose ? 0.25 : 0.55;
 
   const effectiveH = Math.max(BILLBOARD_CARD_HEIGHT_M, Number(bounds?.spanY ?? BILLBOARD_CARD_HEIGHT_M));
-  const effectiveW = Math.max(BILLBOARD_CARD_WIDTH_M * 0.75, Number(bounds?.spanX ?? 1.8)) + padX;
+  const effectiveW = Math.max(
+    BILLBOARD_CARD_WIDTH_M * 0.75,
+    Number(bounds?.spanX ?? 1.8) + padX
+  );
   const halfDepth = Number(bounds?.spanZ ?? 1.0) * 0.5;
 
   const distV = (effectiveH * 0.5) / (tanHalfV * maxVFill);
   const distH = (effectiveW * 0.5) / (tanHalfH * maxHFill);
-  const floorMin = isClose ? 3.5 : isAerial ? 6.8 : 4.8;
+  const floorMin = isHero ? 3.5 : isClose ? 3.5 : isAerial ? 6.8 : 4.8;
 
   return Math.max(distV, distH, floorMin) + halfDepth * 0.5;
 }
@@ -277,20 +346,31 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   const minDist = Math.min(rawMinDist, maxZDist);
   const [cx, cy, cz] = bounds.centroid;
 
+  const isHero = cameraType === "explainer-hero" || cameraType === "cutaway-interior";
   const isClose =
+    isHero ||
     cameraType === "close-up" ||
     cameraType === "close-left" ||
     cameraType === "close-right" ||
     cameraType === "over-shoulder-left" ||
     cameraType === "over-shoulder-right";
 
-  // Aim slightly above hip-center so subjects fill upper-mid 9:16 without 40% empty floor
-  const safeTargetY = isClose ? Math.max(1.12, cy + 0.16) : Math.max(0.84, cy - 0.02);
+  // Aim slightly above hip-center so subjects fill upper-mid 9:16 without 40% empty floor;
+  // for wide multi-subject explainer-hero shots, bias target.x slightly right so rightmost mechanism clears right-rail.
+  const rightRailBiasX = isHero && Number(bounds?.spanX ?? 0) > 2.2
+    ? Math.min(0.34, (Number(bounds.spanX) - 2.2) * 0.14)
+    : 0;
+  const safeTargetX = cx + rightRailBiasX;
+  const safeTargetY = isHero
+    ? Math.max(1.02, Math.min(1.10, cy - 0.12))
+    : isClose
+      ? Math.max(1.12, cy + 0.16)
+      : Math.max(0.84, cy - 0.02);
   const trackBlend = isClose ? 0.65 : 0.88;
   const trackBlendX = opts.preserveTargetX ? 0.15 : trackBlend;
 
-  const rawTarget = camState.target || [cx, safeTargetY, cz];
-  const tx = rawTarget[0] * (1 - trackBlendX) + cx * trackBlendX;
+  const rawTarget = camState.target || [safeTargetX, safeTargetY, cz];
+  const tx = rawTarget[0] * (1 - trackBlendX) + safeTargetX * trackBlendX;
   const ty = rawTarget[1] * (1 - trackBlend) + safeTargetY * trackBlend;
   const tz = rawTarget[2] * (1 - trackBlend) + cz * trackBlend;
 
@@ -300,7 +380,7 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   let dz = rawPos[2] - tz;
 
   // Never let the camera pass behind/over the front of the active subject cluster
-  const minActorClearZ = (bounds.maxZ - tz) + 3.2;
+  const minActorClearZ = (bounds.maxZ - tz) + (isHero ? 3.05 : 3.2);
   const minFrontZ = Math.max(minDist * 0.68, minActorClearZ);
   if (dz < minFrontZ) {
     dz = minFrontZ;
@@ -479,6 +559,7 @@ const CONTINUOUS_PUSH_CAMERAS = new Set([
   "close-right",
   "over-shoulder-left",
   "over-shoulder-right",
+  "explainer-hero",
   "slow-push",
   "insert",
 ]);
@@ -648,7 +729,10 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   const whipCfg = resolveWhipPanConfig(cameraType, opts);
   const isIndoor = Boolean(opts.indoor);
   const basePos = railCfg?.basePos || [0, 1.6, 7.2];
-  const maxIndoorZ = basePos[2] + 1.15;
+  const maxIndoorZ =
+    cameraType === "explainer-hero"
+      ? basePos[2] + Math.max(4.5, (railCfg?.widePullback ?? 3.5) + 1.5)
+      : basePos[2] + 1.15;
   const stagingName = opts.shot?.staging;
   const emphasisRoll =
     stagingName === "argue" ? 0.045 * Math.sin(p * Math.PI)
@@ -679,6 +763,81 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       target: [ix, Math.max(0.25, iy), iz],
     };
     return finalize(raw);
+  }
+
+  if (MACRO_CAMERA_SET.has(cameraType)) {
+    const macro = evaluateMacroCamera(cameraType, railCfg, p, t, opts);
+    if (cameraType === "cutaway-interior" && bounds && Number(bounds.count) > 0) {
+      const heroFov = Math.max(baseFov, Number(macro.fov ?? 44));
+      const heroMinDist = computeMinSafeDistance(bounds, {
+        fovDeg: heroFov,
+        aspect,
+        cameraType: "cutaway-interior",
+      });
+      const rightRailBiasX = Number(bounds?.spanX ?? 0) > 2.2
+        ? Math.min(0.34, (Number(bounds.spanX) - 2.2) * 0.14)
+        : 0;
+      const clamped = clampCameraToSubjectBounds(
+        {
+          position: [
+            macro.pos[0] + cx + rightRailBiasX,
+            Math.max(macro.pos[1], cy + 0.22),
+            cz + Math.max(macro.pos[2], heroMinDist),
+          ],
+          target: [cx + rightRailBiasX, macro.target[1], cz + (macro.target[2] ?? 0)],
+        },
+        bounds,
+        {
+          fovDeg: heroFov,
+          aspect,
+          cameraType: "cutaway-interior",
+        }
+      );
+      const whipped = applyWhipPan(clamped, whipCfg, p, shotDuration);
+      const kicked = applyImpactKick(whipped, kick);
+      return { ...kicked, fov: heroFov };
+    }
+    const rawMacro = {
+      position: [...macro.pos],
+      target: [...macro.target],
+      roll: 0,
+    };
+    const whipped = applyWhipPan(rawMacro, whipCfg, p, shotDuration);
+    const kicked = applyImpactKick(whipped, kick);
+    return { ...kicked, fov: Number(macro.fov ?? baseFov) };
+  }
+
+  if (cameraType === "explainer-hero") {
+    const angleSign = stagingName === "argue" || stagingName === "hand_over" ? -1 : 1;
+    const angleOffset = angleSign * (0.65 + (ease - 0.5) * 0.16);
+    const rightRailBiasX = Number(bounds?.spanX ?? 0) > 2.2
+      ? Math.min(0.34, (Number(bounds.spanX) - 2.2) * 0.14)
+      : 0;
+    const heroTargetX = cx + rightRailBiasX;
+    const heroZ = isIndoor
+      ? Math.min(Math.max(minDist, 3.65 - ease * 0.22), maxIndoorZ)
+      : Math.max(minDist, 3.65 - ease * 0.25);
+    const heroY = Math.max(1.32, Math.min(1.58, cy + 0.24));
+    const heroTargetY = Math.max(1.02, Math.min(1.10, cy - 0.12));
+    const raw = applyContinuousSlowPush(
+      {
+        position: [heroTargetX + angleOffset, heroY, cz + heroZ],
+        target: [heroTargetX, heroTargetY, cz],
+      },
+      bounds,
+      pushFactor,
+      minDist,
+      enableSlowPush
+    );
+    return finalize(
+      clampCameraToSubjectBounds(raw, bounds, {
+        fovDeg: effectiveFov,
+        aspect,
+        cameraType,
+        indoor: isIndoor,
+        maxZDist: isIndoor ? maxIndoorZ : undefined,
+      })
+    );
   }
 
   if (cameraType === "aerial-swoop") {
@@ -827,7 +986,11 @@ export function evaluateCameraBeats(shot, railCfg, progress, t, bounds, baseEval
 
   if (opts.indoor) {
     const basePos = railCfg?.basePos || [0, 1.6, 7.2];
-    const maxIndoorZ = basePos[2] + 1.15;
+    const hasHeroBeat = shot?.camera === "explainer-hero" || beats.some((b) => b?.camera === "explainer-hero");
+    const maxIndoorZ =
+      hasHeroBeat
+        ? basePos[2] + Math.max(4.5, (railCfg?.widePullback ?? 3.5) + 1.5)
+        : basePos[2] + 1.15;
     out = {
       ...out,
       position: [

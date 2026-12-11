@@ -9,13 +9,24 @@
 
 import {
   STAGE_CONFIGS,
+  NOINK_LAYER,
+  CUTOUT_INK_LAYER,
   buildStageGeometry,
   createAtmosphereRig,
   updateAtmosphere,
   evaluateCameraRail,
+  interpolateCameraGlide,
   getMoodPostGrade,
 } from "./stages.js";
+import { createPostPipeline } from "../2din3dland/postPipeline.js";
+import { applyTwoToneWorldShader, updateTwoToneUniforms } from "../2din3dland/toonShade.js";
 import { buildPresetProp, animateCharacterPose } from "./props3d.js";
+import { buildExplainerMechanism, updateExplainerMechanism } from "./explainer-props.js";
+import {
+  resolveActorIkTarget,
+  solveTwoBoneArmIK,
+  applyArmIkToRig3D,
+} from "./character-ik.js";
 import {
   buildCharacter3D,
   buildHandProp,
@@ -38,6 +49,7 @@ import {
   resolveCharacterLook,
   resolvePlacement,
 } from "../../core/assets/catalog-resolver.mjs";
+import { applyExplainerLayout } from "../../core/spatial/explainer-layout.mjs";
 
 const LOCAL_THREE_URL = "/node_modules/three/build/three.module.js";
 const LOCAL_GLTF_LOADER_URL = "/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
@@ -73,6 +85,10 @@ function addContactShadow(object, isCharacter) {
   const size = bounds.getSize(new THREE.Vector3());
   const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
   shadow.name = "contact-shadow";
+  if (isToonExplainer) {
+    shadow.userData.noInk = true;
+    shadow.layers?.set?.(NOINK_LAYER);
+  }
   shadow.scale.set(isCharacter ? 0.80 : size.x * 1.25, 1, isCharacter ? 0.54 : size.z * 1.25);
   shadow.position.set(isCharacter ? 0 : (bounds.min.x + bounds.max.x) / 2, 0.012,
     isCharacter ? 0.03 : (bounds.min.z + bounds.max.z) / 2);
@@ -99,6 +115,176 @@ let speechEnvelopeFps = 30;
 let gradeOverlay = null;
 let speedLinesOverlay = null;
 let foregroundOverlay = null;
+let isToonExplainer = false;
+let loopMode = false;
+let postPipeline = null;
+let isDraftMode = false;
+let enableBloomMode = true;
+let twoToneWorldMaterials = new Set();
+let lastTwoToneKey = null;
+
+function isNodeOnLayer(node, layer) {
+  const layers = node?.layers;
+  if (!layers) return layer === 0;
+  if (typeof layers.isEnabled === "function") return layers.isEnabled(layer);
+  if (typeof layers.mask === "number") return (layers.mask & (1 << layer)) !== 0;
+  return layer === 0;
+}
+
+function classifyCutoutInkRecursive(node) {
+  if (!node) return false;
+  let found = false;
+  if (node.isMesh && node.material && !node.userData?.noInk && !node.isLight) {
+    const onNoInk = Boolean(node.layers) && isNodeOnLayer(node, NOINK_LAYER);
+    const onLayer0 = !node.layers || isNodeOnLayer(node, 0);
+    const alreadyCutout = Boolean(node.layers) && isNodeOnLayer(node, CUTOUT_INK_LAYER);
+    if (!onNoInk && (onLayer0 || alreadyCutout)) {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      const isCutout = mats.some(
+        (mat) => mat && Number(mat.alphaTest) > 0 && Boolean(mat.map || mat.alphaMap)
+      );
+      if (isCutout) {
+        node.layers?.set?.(CUTOUT_INK_LAYER);
+        found = true;
+      }
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      if (classifyCutoutInkRecursive(child)) found = true;
+    }
+  }
+  return found;
+}
+
+function applyNoInkLayerRecursive(node, force = false) {
+  if (!node) return;
+  const name = typeof node.name === "string" ? node.name : "";
+  const markSelf =
+    force ||
+    Boolean(node.userData?.noInk) ||
+    name === "wide-horizon-skirt" ||
+    name === "vfx-group" ||
+    name === "contact-shadow" ||
+    name === "sky-dome" ||
+    name === "atmosphere-sun-glow" ||
+    name === "atmosphere-clouds" ||
+    name === "atmosphere-rain-streaks" ||
+    name === "foot-dust" ||
+    name.startsWith("cast-aura-") ||
+    name.startsWith("atmosphere-particles") ||
+    Boolean(node.isPoints || node.isSprite || node.isLine || node.isLineSegments);
+
+  let matNoInk = false;
+  if (node.isMesh && node.material) {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    matNoInk = mats.some(
+      (m) =>
+        Boolean(m?.userData?.noInk) ||
+        (Boolean(m?.transparent) && m?.depthWrite === false && !(Number(m?.alphaTest) > 0))
+    );
+  }
+
+  const isNoInk = markSelf || matNoInk;
+  if (isNoInk) {
+    node.userData = node.userData || {};
+    node.userData.noInk = true;
+    if (!node.isLight) {
+      node.layers?.set?.(NOINK_LAYER);
+    }
+  }
+
+  if (Array.isArray(node.children)) {
+    const cascade = force || Boolean(node.userData?.noInk);
+    for (const child of node.children) {
+      applyNoInkLayerRecursive(child, cascade);
+    }
+  }
+}
+
+function getLocalZThickness(mesh) {
+  const geo = mesh?.geometry;
+  if (!geo) return Infinity;
+  if (!geo.boundingBox && typeof geo.computeBoundingBox === "function") {
+    geo.computeBoundingBox();
+  }
+  const bb = geo.boundingBox;
+  if (!bb) return Infinity;
+  const sz = Math.abs(Number(mesh.scale?.z ?? 1));
+  return Math.abs(bb.max.z - bb.min.z) * sz;
+}
+
+function applyCharacterDetailNoInk(characterObj) {
+  const rig = characterObj?.userData?.rig;
+  if (!rig) return;
+
+  for (const eye of rig.eyes || []) {
+    applyNoInkLayerRecursive(eye, true);
+  }
+  for (const brow of rig.brows || []) {
+    applyNoInkLayerRecursive(brow, true);
+  }
+  if (rig.mouth) {
+    applyNoInkLayerRecursive(rig.mouth, true);
+  }
+  if (rig.head && Array.isArray(rig.head.children)) {
+    for (const child of rig.head.children) {
+      if (child.name === "face-decal") {
+        applyNoInkLayerRecursive(child, true);
+        continue;
+      }
+      if (!child.isMesh) continue;
+      // Front-face facial details (nose, blush cheeks, mustache, glasses) sit at z >= 0.14, y in [-0.12, 0.06]
+      // while the head shell/neck sit at z=0, hair at y>=0.11, and caps at y>=0.17.
+      if (child.position.z >= 0.14 && child.position.y >= -0.12 && child.position.y <= 0.06) {
+        applyNoInkLayerRecursive(child, true);
+      }
+    }
+  }
+  if (rig.torso && Array.isArray(rig.torso.children)) {
+    for (let i = 1; i < rig.torso.children.length; i++) {
+      const child = rig.torso.children[i];
+      if (!child.isMesh) continue;
+      // Thin chest/back decals (pockets, buttons, ties, badges, buckles, tattoos)
+      if (Math.abs(child.position.z) >= 0.09 && getLocalZThickness(child) <= 0.06) {
+        applyNoInkLayerRecursive(child, true);
+      }
+    }
+  }
+}
+
+function applyTwoToneToSubtree(node, opts = {}) {
+  if (!node || !THREE) return;
+  const includeNoInk = Boolean(opts.includeNoInk);
+  if (node.name === "vfx-group" || node.name === "contact-shadow") {
+    return;
+  }
+  if (!includeNoInk && node.userData?.noInk) {
+    return;
+  }
+  if (node.isMesh && !node.isPoints && !node.isLineSegments && !node.isLine && !node.isSprite) {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    const shaderOpts = {
+      THREE,
+      lighting: opts.lighting ?? defaultLightingName,
+      mood: opts.mood ?? defaultMoodName,
+    };
+    for (const mat of mats) {
+      if (!mat) continue;
+      if (mat.isShaderMaterial || mat.isRawShaderMaterial || mat.userData?.cardShadeUniforms) continue;
+      if (!mat.isMeshStandardMaterial && !mat.isMeshLambertMaterial && !mat.isMeshPhongMaterial) continue;
+      applyTwoToneWorldShader(mat, shaderOpts);
+      if (mat.userData?.twoToneUniforms) {
+        twoToneWorldMaterials.add(mat);
+      }
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      applyTwoToneToSubtree(child, opts);
+    }
+  }
+}
 
 /* ===========================
  *  DETERMINISTIC 3D SHOT VFX
@@ -275,6 +461,9 @@ function getOrCreateVfxEntry(vfxGroup, vfxPool, key, buildFn) {
   if (vfxPool.has(key)) return vfxPool.get(key);
   const entry = buildFn(getSharedVfxResources());
   entry.group.visible = false;
+  if (isToonExplainer) {
+    applyNoInkLayerRecursive(entry.group, true);
+  }
   vfxGroup.add(entry.group);
   vfxPool.set(key, entry);
   return entry;
@@ -1065,28 +1254,34 @@ function parseHexRgb(hex) {
 function updateGradeOverlay(grade, effects, t) {
   if (!gradeOverlay) return;
   const fx = Array.isArray(effects) ? effects : [];
-  const [vr, vg, vb] = parseHexRgb(grade.vignetteColor);
-  let vig = grade.vignetteStrength;
-  if (fx.includes("vignette-pulse")) {
-    const pulse = 0.5 + 0.5 * Math.sin(t * 5.0);
-    vig = Math.min(0.68, vig * (0.86 + 0.28 * pulse));
-  }
+  if (postPipeline?.active) {
+    // WebGL GradePass handles tone mapping, tint, and radial vignette without CSS double-darkening
+    gradeOverlay.style.backgroundImage = "none";
+    gradeOverlay.style.backgroundColor = "transparent";
+  } else {
+    const [vr, vg, vb] = parseHexRgb(grade.vignetteColor);
+    let vig = grade.vignetteStrength;
+    if (fx.includes("vignette-pulse")) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5.0);
+      vig = Math.min(0.68, vig * (0.86 + 0.28 * pulse));
+    }
 
-  const layers = [
-    `radial-gradient(ellipse at 50% 44%, rgba(0, 0, 0, 0) 38%, rgba(${vr}, ${vg}, ${vb}, ${vig.toFixed(3)}) 100%)`,
-    `linear-gradient(${grade.gradeTint}, ${grade.gradeTint})`,
-  ];
-  if (grade.atmosphereWash) {
-    layers.splice(1, 0, grade.atmosphereWash);
-  }
+    const layers = [
+      `radial-gradient(ellipse at 50% 44%, rgba(0, 0, 0, 0) 38%, rgba(${vr}, ${vg}, ${vb}, ${vig.toFixed(3)}) 100%)`,
+      `linear-gradient(${grade.gradeTint}, ${grade.gradeTint})`,
+    ];
+    if (grade.atmosphereWash) {
+      layers.splice(1, 0, grade.atmosphereWash);
+    }
 
-  if (fx.includes("spotlight")) {
-    layers.unshift(
-      "radial-gradient(ellipse 46% 56% at 50% 42%, rgba(255, 250, 230, 0.14) 0%, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.26) 100%)"
-    );
-  }
+    if (fx.includes("spotlight")) {
+      layers.unshift(
+        "radial-gradient(ellipse 46% 56% at 50% 42%, rgba(255, 250, 230, 0.14) 0%, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.26) 100%)"
+      );
+    }
 
-  gradeOverlay.style.backgroundImage = layers.join(", ");
+    gradeOverlay.style.backgroundImage = layers.join(", ");
+  }
 
   if (speedLinesOverlay) {
     if (fx.includes("speed-lines")) {
@@ -1175,10 +1370,16 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
   group.position.set(origin[0], origin[1], origin[2]);
 
   const carryOver = resolvedInputs?.carryOver || null;
-  const formaParts = Array.isArray(shot?.forma_parts) ? shot.forma_parts : [];
-  const props = resolvedInputs ? resolvedInputs.props : Array.isArray(shot?.props) ? shot.props : [];
-  const actors = resolvedInputs ? resolvedInputs.actors : Array.isArray(shot?.actors) ? shot.actors : [];
-  const items = Array.isArray(shot?.items) ? [...shot.items] : [];
+  const rawActors = resolvedInputs ? resolvedInputs.actors : Array.isArray(shot?.actors) ? shot.actors : [];
+  const laidOutShot = applyExplainerLayout(
+    shot && typeof shot === "object" ? { ...shot, actors: rawActors } : shot,
+    { style: "3d-diorama" }
+  );
+  const formaParts = Array.isArray(laidOutShot?.forma_parts) ? laidOutShot.forma_parts : [];
+  const props = resolvedInputs ? resolvedInputs.props : Array.isArray(laidOutShot?.props) ? laidOutShot.props : [];
+  const actors = Array.isArray(laidOutShot?.actors) ? laidOutShot.actors : rawActors;
+  const mechanisms = Array.isArray(laidOutShot?.mechanisms) ? laidOutShot.mechanisms : [];
+  const items = Array.isArray(laidOutShot?.items) ? [...laidOutShot.items] : [];
   // Carry over world-space items from previous shot when continuity === "continue"
   if (carryOver?.items) {
     const existingIds = new Set(items.map((it) => it.id));
@@ -1194,6 +1395,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
   const actorBasePlacements = new Map();
   const actorObjects = new Map();
   const itemObjects = new Map();
+  const mechanismEntries = [];
 
   const hasCenterPedestalProp =
     formaParts.length > 0 &&
@@ -1344,7 +1546,22 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     itemObjects.set(item.id, obj);
   });
 
-  if (!stageInfo.config.grounded && formaParts.length === 0 && props.length === 0 && actors.length === 0 && items.length === 0) {
+  // 5. Procedural 3D explainer mechanisms[]
+  mechanisms.forEach((mechSpec) => {
+    if (!mechSpec || typeof mechSpec !== "object") return;
+    const mechGroup = buildExplainerMechanism(THREE, mechSpec);
+    group.add(mechGroup);
+    mechanismEntries.push({ group: mechGroup, spec: mechSpec });
+  });
+
+  if (
+    !stageInfo.config.grounded &&
+    formaParts.length === 0 &&
+    props.length === 0 &&
+    actors.length === 0 &&
+    items.length === 0 &&
+    mechanisms.length === 0
+  ) {
     const hero = buildPresetProp(THREE, "pedestal_object", { color: 0xfbbf24 });
     hero.name = "hero-default";
     hero.position.set(0, 0, 0);
@@ -1356,7 +1573,37 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
   group.add(vfxGroup);
   const vfxPool = new Map();
 
-  return { group, shot, propPlacements, propObjects, actorBasePlacements, actorObjects, itemObjects, vfxGroup, vfxPool };
+  let hasCutoutInk = false;
+  if (isToonExplainer) {
+    applyTwoToneToSubtree(group, {
+      lighting: shot?.lighting || defaultLightingName,
+      mood: shot?.mood || defaultMoodName,
+    });
+    for (const actorObj of actorObjects.values()) {
+      applyCharacterDetailNoInk(actorObj);
+    }
+    for (const child of group.children) {
+      if (child.userData?.isCharacter && !child.userData.actorId) {
+        applyCharacterDetailNoInk(child);
+      }
+    }
+    applyNoInkLayerRecursive(group);
+    hasCutoutInk = classifyCutoutInkRecursive(group);
+  }
+
+  return {
+    group,
+    shot: laidOutShot,
+    propPlacements,
+    propObjects,
+    actorBasePlacements,
+    actorObjects,
+    itemObjects,
+    mechanismEntries,
+    vfxGroup,
+    vfxPool,
+    hasCutoutInk,
+  };
 }
 
 /**
@@ -1374,10 +1621,12 @@ export async function init(root, storyboard, timing, opts = {}) {
 
   viewportWidth = Number(storyboard?.meta?.width || 1080);
   viewportHeight = Number(storyboard?.meta?.height || 1920);
-  if (renderer || environmentTarget || shadowGeometry || shadowMaterial || gradeOverlay) {
+  if (renderer || environmentTarget || shadowGeometry || shadowMaterial || gradeOverlay || postPipeline) {
     dispose();
   }
 
+  isToonExplainer = storyboard?.look === "toon-explainer";
+  loopMode = Boolean(storyboard?.loop);
   defaultMoodName = storyboard?.mood || "calm";
   storyboardSeed = Number(storyboard?.seed ?? 1);
   speechEnvelope = Array.isArray(timing?.speechEnvelope) && timing.speechEnvelope.length > 0
@@ -1393,11 +1642,27 @@ export async function init(root, storyboard, timing, opts = {}) {
   });
   renderer.setPixelRatio(1);
   renderer.setSize(viewportWidth, viewportHeight, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = isToonExplainer
+    ? (THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping)
+    : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const isDraft = Boolean(opts?.draft || viewportWidth <= 540);
+  isDraftMode = isDraft;
+  enableBloomMode = opts?.enableBloom !== false;
+  if (isToonExplainer) {
+    postPipeline = createPostPipeline({
+      THREE,
+      renderer,
+      width: viewportWidth,
+      height: viewportHeight,
+      draft: isDraft,
+      enableBloom: enableBloomMode,
+    });
+  }
 
   if (gradeOverlay) {
     gradeOverlay.remove();
@@ -1460,19 +1725,27 @@ export async function init(root, storyboard, timing, opts = {}) {
 
   // Build ONE shared atmosphere rig (decoupled from stage geometry)
   atmosphereRig = createAtmosphereRig(THREE, scene, defaultMoodName, defaultLightingName);
+  if (isToonExplainer && atmosphereRig?.rigGroup) {
+    applyNoInkLayerRecursive(atmosphereRig.rigGroup);
+  }
 
   // Build every unique stage referenced in storyboard.shots so stage switching is instant and zero-allocation in seek()
   stagesRoot = new THREE.Group();
   stagesRoot.name = "stages-root";
   scene.add(stagesRoot);
   stageMap = new Map();
+  twoToneWorldMaterials = new Set();
+  lastTwoToneKey = null;
 
   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
   const neededStages = new Set(shots.map((s) => resolveStageKey(s?.scene)));
   if (neededStages.size === 0) neededStages.add("pedestal");
 
   for (const stageKey of neededStages) {
-    const info = buildStageGeometry(THREE, stageKey, defaultMoodName);
+    const info = buildStageGeometry(THREE, stageKey, {
+      mood: defaultMoodName,
+      macroTheme: storyboard?.macroTheme,
+    });
     const texKind = /forest|park|rice_field|camp/.test(stageKey)
       ? "grass"
       : /street|road|alley|city|skyline|rooftop/.test(stageKey)
@@ -1481,6 +1754,15 @@ export async function init(root, storyboard, timing, opts = {}) {
           ? "tile"
           : "plaster";
     enhanceGroupMaterials(THREE, info.stageGroup, texKind);
+    if (isToonExplainer) {
+      applyTwoToneToSubtree(info.stageGroup, {
+        includeNoInk: true,
+        lighting: defaultLightingName,
+        mood: defaultMoodName,
+      });
+      applyNoInkLayerRecursive(info.stageGroup);
+      info.hasCutoutInk = classifyCutoutInkRecursive(info.stageGroup);
+    }
     info.stageGroup.visible = false;
     stagesRoot.add(info.stageGroup);
     stageMap.set(stageKey, info);
@@ -1490,12 +1772,17 @@ export async function init(root, storyboard, timing, opts = {}) {
   activeStage = stageMap.get(firstStageKey);
   activeStage.stageGroup.visible = true;
 
+  const hasMacroWorld = Array.from(stageMap.values()).some((st) => Boolean(st.config?.macroWorld));
   camera = new THREE.PerspectiveCamera(
     activeStage.config.fov,
     viewportWidth / viewportHeight,
     0.1,
-    120
+    hasMacroWorld ? 280 : 120
   );
+  if (isToonExplainer) {
+    camera.layers?.enable?.(NOINK_LAYER);
+    camera.layers?.enable?.(CUTOUT_INK_LAYER);
+  }
   camera.position.set(...activeStage.config.basePos);
   camera.lookAt(...activeStage.config.baseTarget);
 
@@ -1561,7 +1848,7 @@ export async function init(root, storyboard, timing, opts = {}) {
 
     // Precompute exact end-of-shot snapshot (progress=1.0) for multi-cut cross-shot continuity
     const endSolved = evaluateShotInteractions(
-      shot,
+      built.shot || shot,
       built.propPlacements,
       built.actorBasePlacements,
       1.0,
@@ -1570,7 +1857,7 @@ export async function init(root, storyboard, timing, opts = {}) {
     prevResolved = {
       scene: shot?.scene,
       props: resolved.props,
-      actors: resolved.actors,
+      actors: built.shot?.actors || resolved.actors,
       snapshot: buildShotEndSnapshot(endSolved),
     };
   }
@@ -1602,10 +1889,6 @@ export function seek(t, shot, ctx = {}) {
     }
     activeStage = nextStage;
   }
-  if (camera.fov !== activeStage.config.fov) {
-    camera.fov = activeStage.config.fov;
-    camera.updateProjectionMatrix();
-  }
 
   const isSpeech = ctx.phase === "speech";
   let speechAmp = null;
@@ -1623,6 +1906,12 @@ export function seek(t, shot, ctx = {}) {
     const isVisible = item.shotId === targetId;
     item.group.visible = isVisible;
     if (isVisible) {
+      const shotDurationSec =
+        Number.isFinite(Number(ctx.windowEnd)) &&
+        Number.isFinite(Number(ctx.windowStart)) &&
+        ctx.windowEnd > ctx.windowStart
+          ? ctx.windowEnd - ctx.windowStart
+          : Number(shot?.durationSec || item.shot?.durationSec || 3);
       if (!activeStage.config.grounded) {
         item.group.rotation.y = Math.sin(t * 0.7) * 0.28;
         item.group.position.y = activeStage.config.subjectOrigin[1] + Math.sin(t * 1.6) * 0.04;
@@ -1632,7 +1921,7 @@ export function seek(t, shot, ctx = {}) {
       }
 
       const solved = evaluateShotInteractions(
-        shot || item.shot,
+        item.shot || shot,
         item.propPlacements,
         item.actorBasePlacements,
         progress,
@@ -1691,6 +1980,37 @@ export function seek(t, shot, ctx = {}) {
           hasOwnedItem: ownersWithItem.has(actorId),
           heldPropReleased,
         });
+        const ikBodyH = (actorBase?.height ?? 1.0) * (actorBase?.scale ?? 1.0);
+        const ikActorState = {
+          ...st,
+          bodyHeight: ikBodyH,
+          side: actorBase?.actor?.hand || actorBase?.actor?.side,
+          target: st.activeTarget ?? actorBase?.actor?.target,
+        };
+        let ikSol = resolveActorIkTarget(ikActorState, item.shot || shot, progress, t, {
+          durationSec: shotDurationSec,
+          actorStates: solved.actorStates,
+          propPlacements: item.propPlacements,
+          bodyHeight: ikBodyH,
+          side: ikActorState.side,
+        });
+        if (ikSol.active && actorObj.userData?.rig) {
+          if (!Number.isFinite(ikSol.shoulderRotX) && ikSol.shoulderPos && ikSol.targetPos) {
+            ikSol = {
+              ...ikSol,
+              ...solveTwoBoneArmIK(ikSol.shoulderPos, ikSol.targetPos, 0.28 * ikBodyH, 0.26 * ikBodyH, ikSol.side),
+            };
+          }
+          applyArmIkToRig3D(actorObj.userData.rig, ikSol, ikSol.side);
+        }
+        if (isToonExplainer) {
+          for (const fxName of ["foot-dust", "cast-aura-l", "cast-aura-r"]) {
+            const fxObj = actorObj.getObjectByName(fxName);
+            if (fxObj && !fxObj.userData?.noInk) {
+              applyNoInkLayerRecursive(fxObj, true);
+            }
+          }
+        }
       }
 
       // Legacy prop-based characters (backward compatibility for smoke-3d etc.)
@@ -1754,6 +2074,14 @@ export function seek(t, shot, ctx = {}) {
         }
       }
 
+      // Update deterministic per-shot 3D explainer mechanisms[]
+      if (Array.isArray(item.mechanismEntries) && item.mechanismEntries.length > 0) {
+        item.mechanismEntries.forEach((entry, idx) => {
+          const mechSpec = item.shot?.mechanisms?.[idx] || entry.spec;
+          updateExplainerMechanism(entry.group, mechSpec, progress, t, { durationSec: shotDurationSec });
+        });
+      }
+
       // Update deterministic per-shot 3D VFX
       updateShotVfx(item, solved, progress, t, shot || item.shot);
     }
@@ -1783,12 +2111,23 @@ export function seek(t, shot, ctx = {}) {
     seed: storyboardSeed,
   });
 
+  if (isToonExplainer) {
+    const twoToneKey = `${moodName}|${lightingName ?? ""}`;
+    if (twoToneKey !== lastTwoToneKey) {
+      for (const mat of twoToneWorldMaterials) {
+        updateTwoToneUniforms(mat, { lighting: lightingName, mood: moodName });
+      }
+      lastTwoToneKey = twoToneKey;
+    }
+  }
+
   const grade = getMoodPostGrade(moodName, lightingName, effects);
   renderer.toneMappingExposure = grade.exposure;
   updateGradeOverlay(grade, effects, t);
 
-  // 4. Evaluate deterministic 9:16 camera rail (auto pullback for 3+ actors + dynamic impact punch)
-  const activeItem = activeObjects.find((item) => item.shotId === targetId);
+  // 4. Evaluate deterministic 9:16 camera rail (auto pullback for 3+ actors + dynamic impact punch + smooth glide)
+  const activeIdx = activeObjects.findIndex((item) => item.shotId === targetId);
+  const activeItem = activeIdx >= 0 ? activeObjects[activeIdx] : null;
   const charCount = activeItem ? activeItem.actorObjects.size : 0;
   const railCfg =
     charCount >= 3
@@ -1802,13 +2141,86 @@ export function seek(t, shot, ctx = {}) {
       }
     }
   }
-  const camState = evaluateCameraRail(
-    shot?.camera || "slow-push",
+  const camName = shot?.camera || activeItem?.shot?.camera || "slow-push";
+  let camState = evaluateCameraRail(
+    camName,
     railCfg,
     progress,
     t,
     { impactActions }
   );
+
+  const continuityMode = shot?.cameraContinuity || activeItem?.shot?.cameraContinuity;
+  if (continuityMode === "glide" && activeIdx > 0) {
+    const prevItem = activeObjects[activeIdx - 1];
+    const curStageKey = resolveStageKey(shot?.scene ?? activeItem?.shot?.scene);
+    if (prevItem && prevItem.stageKey === curStageKey) {
+      const prevStage = stageMap.get(prevItem.stageKey) || activeStage;
+      const prevCharCount = prevItem.actorObjects?.size || 0;
+      const prevRailCfg =
+        prevCharCount >= 3
+          ? { ...prevStage.config, basePos: [prevStage.config.basePos[0], prevStage.config.basePos[1], prevStage.config.basePos[2] + 0.65] }
+          : prevStage.config;
+      const prevCamName = prevItem.shot?.camera || "slow-push";
+      const prevEndRaw = evaluateCameraRail(prevCamName, prevRailCfg, 1.0, t);
+      const prevEndState = {
+        pos: prevEndRaw.position,
+        target: prevEndRaw.target,
+        fov: prevEndRaw.fov ?? prevStage.config.fov,
+      };
+      const targetState = {
+        pos: camState.position,
+        target: camState.target,
+        fov: camState.fov ?? activeStage.config.fov,
+      };
+      const glided = interpolateCameraGlide(prevEndState, targetState, progress);
+      camState = {
+        position: glided.pos,
+        target: glided.target,
+        fov: glided.fov,
+      };
+    }
+  }
+
+  const isLoopEnabled = Boolean(ctx?.loop ?? loopMode);
+  if (isLoopEnabled && activeObjects.length > 0 && activeIdx === activeObjects.length - 1 && progress > 0.85) {
+    const firstItem = activeObjects[0];
+    const curStageKey = resolveStageKey(shot?.scene ?? activeItem?.shot?.scene);
+    if (firstItem && firstItem.stageKey === curStageKey) {
+      const firstStage = stageMap.get(firstItem.stageKey) || activeStage;
+      const firstCharCount = firstItem.actorObjects?.size || 0;
+      const firstRailCfg =
+        firstCharCount >= 3
+          ? { ...firstStage.config, basePos: [firstStage.config.basePos[0], firstStage.config.basePos[1], firstStage.config.basePos[2] + 0.65] }
+          : firstStage.config;
+      const firstCamName = firstItem.shot?.camera || "slow-push";
+      const firstStartRaw = evaluateCameraRail(firstCamName, firstRailCfg, 0.0, 0.0);
+      const loopTargetState = {
+        pos: firstStartRaw.position,
+        target: firstStartRaw.target,
+        fov: firstStartRaw.fov ?? firstStage.config.fov,
+      };
+      const curCamState = {
+        pos: camState.position,
+        target: camState.target,
+        fov: camState.fov ?? activeStage.config.fov,
+      };
+      const loopBlend = Math.max(0, Math.min(1, (progress - 0.85) / 0.15));
+      const wrapped = interpolateCameraGlide(curCamState, loopTargetState, loopBlend);
+      camState = {
+        position: wrapped.pos,
+        target: wrapped.target,
+        fov: wrapped.fov,
+      };
+    }
+  }
+
+  const desiredFov = Number(camState.fov ?? activeStage.config.fov);
+  if (Number.isFinite(desiredFov) && Math.abs(camera.fov - desiredFov) > 1e-4) {
+    camera.fov = desiredFov;
+    camera.updateProjectionMatrix();
+  }
+
   camera.position.set(...camState.position);
   camera.lookAt(...camState.target);
   camera.updateMatrixWorld(true);
@@ -1828,7 +2240,78 @@ export function seek(t, shot, ctx = {}) {
     }
   }
 
-  renderer.render(scene, camera);
+  if (isToonExplainer && postPipeline?.active) {
+    const [focusX, focusY, focusZ] = camState.target || activeStage?.config?.baseTarget || [0, 0.9, 0];
+    const focusDist =
+      Number.isFinite(Number(shot?.focusDist)) && Number(shot.focusDist) > 0
+        ? Number(shot.focusDist)
+        : Math.max(
+            1.0,
+            Math.hypot(camera.position.x - focusX, camera.position.y - focusY, camera.position.z - focusZ)
+          );
+    postPipeline.render(scene, camera, {
+      cameraType: camName,
+      focusDist,
+      mood: moodName,
+      lighting: lightingName,
+      effects,
+      exposure: grade?.exposure ?? renderer.toneMappingExposure,
+      vignetteStrength: grade?.vignetteStrength,
+      vignetteColor: grade?.vignetteColor,
+      t,
+      hasCutoutInk: Boolean(activeStage?.hasCutoutInk || activeItem?.hasCutoutInk),
+      draft: isDraftMode,
+      enableBloom: enableBloomMode,
+      fogColor: scene.fog?.color ?? null,
+      fogNear: scene.fog?.isFog ? scene.fog.near : undefined,
+      fogFar: scene.fog?.isFog ? scene.fog.far : undefined,
+      fogDensity: scene.fog?.isFogExp2 ? scene.fog.density : undefined,
+    });
+  } else {
+    renderer.render(scene, camera);
+  }
+}
+
+/**
+ * Project a 3D world-space coordinate through the active camera into 1080x1920 viewport pixels.
+ */
+export function projectWorldPoint(x, y, z) {
+  if (!THREE || !camera) return { x: 0, y: 0, visible: false };
+  let wx = x;
+  let wy = y;
+  let wz = z;
+  if (Array.isArray(x)) {
+    wx = x[0];
+    wy = x[1];
+    wz = x[2];
+  } else if (x && typeof x === "object") {
+    wx = x.x;
+    wy = x.y;
+    wz = x.z;
+  }
+  const nx = Number(wx);
+  const ny = Number(wy);
+  const nz = Number(wz);
+  if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) {
+    return { x: 0, y: 0, visible: false };
+  }
+  camera.updateMatrixWorld(true);
+  const v = new THREE.Vector3(nx, ny, nz).project(camera);
+  const sx = (v.x * 0.5 + 0.5) * viewportWidth;
+  const sy = (-v.y * 0.5 + 0.5) * viewportHeight;
+  const inFront = Number.isFinite(v.z) && v.z >= -1 && v.z <= 1;
+  const onScreen =
+    Number.isFinite(sx) &&
+    Number.isFinite(sy) &&
+    sx >= 0 &&
+    sx <= viewportWidth &&
+    sy >= 0 &&
+    sy <= viewportHeight;
+  return {
+    x: Math.round(sx * 100) / 100,
+    y: Math.round(sy * 100) / 100,
+    visible: Boolean(inFront && onScreen),
+  };
 }
 
 /**
@@ -1923,6 +2406,8 @@ export function getActiveState() {
   }
   return {
     shotId: activeShotId,
+    look: isToonExplainer ? "toon-explainer" : "standard",
+    postPipelineActive: Boolean(postPipeline?.active),
     stageName: activeStage?.name || null,
     stageCount: stageMap.size,
     fov: camera?.fov || null,
@@ -1935,6 +2420,16 @@ export function getActiveState() {
 }
 
 export function dispose() {
+  if (postPipeline) {
+    postPipeline.dispose();
+    postPipeline = null;
+  }
+  twoToneWorldMaterials.clear();
+  lastTwoToneKey = null;
+  isToonExplainer = false;
+  loopMode = false;
+  isDraftMode = false;
+  enableBloomMode = true;
   if (gradeOverlay) {
     gradeOverlay.remove();
     gradeOverlay = null;
@@ -1948,6 +2443,17 @@ export function dispose() {
   disposeVfxResources();
   clearHairGlbCache();
   environmentTarget = shadowGeometry = shadowMaterial = null;
+  for (const item of activeObjects) {
+    for (const entry of item.mechanismEntries || []) {
+      entry.group?.traverse?.((node) => {
+        if (node.isMesh) {
+          node.geometry?.dispose?.();
+          if (Array.isArray(node.material)) node.material.forEach((m) => m?.dispose?.());
+          else node.material?.dispose?.();
+        }
+      });
+    }
+  }
   activeObjects = [];
   stageMap.clear();
   loadedAssets.clear();
@@ -1964,4 +2470,4 @@ export function dispose() {
   atmosphereRig = null;
 }
 
-export default { init, seek, getSubjectBounds, getActiveState, dispose };
+export default { init, seek, getSubjectBounds, getActiveState, projectWorldPoint, dispose };

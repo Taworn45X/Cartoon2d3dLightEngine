@@ -5704,6 +5704,59 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       rBend = -1;
     }
 
+    let ikArmSide = null;
+    let ikHandMode = null;
+    let ikAimLocalAngle = 0;
+    if (opts.ik?.active) {
+      const aimWorld = Number(opts.ik.aimAngle2D ?? 0);
+      const dirX = Math.cos(aimWorld) * facingSign;
+      const dirY = -Math.sin(aimWorld);
+      const ikMode = opts.ik.mode || "point_at";
+      const crankPhase = Number(opts.ik.crankPhase ?? 0);
+      const useFrontArm = dirX >= -0.25;
+      ikArmSide = useFrontArm ? "right" : "left";
+      ikHandMode = ikMode;
+
+      const baseReach =
+        ikMode === "point_at"
+          ? armReach * 0.92
+          : ikMode === "grab_hold"
+            ? armReach * 0.8
+            : armReach * 0.82;
+
+      const activeShX = useFrontArm ? shR : shL;
+      const activeShY = useFrontArm ? rShY : lShY;
+      let hx = activeShX + dirX * baseReach;
+      let hy = activeShY + dirY * baseReach;
+
+      if (ikMode === "crank_target") {
+        const orbitR = 14;
+        hx += Math.sin(crankPhase) * orbitR * facingSign;
+        hy += -Math.cos(crankPhase) * orbitR;
+        const odx = hx - activeShX;
+        const ody = hy - activeShY;
+        const dist = Math.hypot(odx, ody);
+        const maxR = armReach * 0.96;
+        if (dist > maxR && dist > 1e-4) {
+          hx = activeShX + (odx / dist) * maxR;
+          hy = activeShY + (ody / dist) * maxR;
+        }
+      }
+
+      ikAimLocalAngle = Math.atan2(hy - activeShY, hx - activeShX);
+      const bend = dirX >= 0 ? 1 : -1;
+      if (useFrontArm) {
+        rHand = [hx, hy];
+        rElbowOverride = null;
+        rBend = bend;
+        deferRightArm = false;
+      } else {
+        lHand = [hx, hy];
+        lElbowOverride = null;
+        lBend = bend;
+      }
+    }
+
     const showHeldItem = Boolean(hold) && !(isDropSpill && ap >= 0.18) && !(isThrowAt && ap >= 0.5);
     const lElbow = lElbowOverride || computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen, lowerLen);
     const rElbow = rElbowOverride || computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen, lowerLen);
@@ -5732,6 +5785,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         layer: leftBehindTorso ? "before_torso" : "after_torso",
         hasHold: false,
         holdAngle: 0,
+        ikHandMode: ikArmSide === "left" ? ikHandMode : null,
+        ikAimLocalAngle: ikArmSide === "left" ? ikAimLocalAngle : 0,
       },
       {
         shX: shR,
@@ -5746,6 +5801,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         layer: deferRightArm ? "after_head" : "after_torso",
         hasHold: showHeldItem,
         holdAngle,
+        ikHandMode: ikArmSide === "right" ? ikHandMode : null,
+        ikAimLocalAngle: ikArmSide === "right" ? ikAimLocalAngle : 0,
       },
     ];
   }
@@ -5780,10 +5837,47 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     ctx.fillStyle = curHandFill;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = ink.secondaryW;
-    ctx.beginPath();
-    ctx.arc(arm.hand[0], arm.hand[1], arm.handRadius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (arm.ikHandMode === "point_at") {
+      const ang = arm.ikAimLocalAngle || 0;
+      const fx = arm.hand[0] + Math.cos(ang) * (arm.handRadius * 1.65);
+      const fy = arm.hand[1] + Math.sin(ang) * (arm.handRadius * 1.65);
+      ctx.beginPath();
+      ctx.arc(arm.hand[0], arm.hand[1], arm.handRadius * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = arm.handRadius * 0.72 + ink.secondaryW * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(arm.hand[0], arm.hand[1]);
+      ctx.lineTo(fx, fy);
+      ctx.stroke();
+      ctx.strokeStyle = curHandFill;
+      ctx.lineWidth = arm.handRadius * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(arm.hand[0], arm.hand[1]);
+      ctx.lineTo(fx, fy);
+      ctx.stroke();
+      ctx.restore();
+    } else if (arm.ikHandMode === "grab_hold" || arm.ikHandMode === "crank_target") {
+      ctx.save();
+      ctx.translate(arm.hand[0], arm.hand[1]);
+      ctx.rotate(arm.ikAimLocalAngle || 0);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, arm.handRadius * 1.12, arm.handRadius * 0.95, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(arm.handRadius * 0.25, -arm.handRadius * 0.2, arm.handRadius * 0.42, -0.4, 2.2);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.beginPath();
+      ctx.arc(arm.hand[0], arm.hand[1], arm.handRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     if (arm.hasHold && hold) {
       drawHandItem(ctx, hold, arm.hand[0] + 6, arm.hand[1] - 4, stroke, {
         angle: arm.holdAngle || 0,

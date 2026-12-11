@@ -79,3 +79,12 @@ Choose `camera` by **storytelling purpose**, not random movement:
   - **Camera rule:** use `close-up` for a single centered actor (`at: "center"`); use `close-left`/`close-right` only for 2-actor left/right framing.
 - **Distant Silhouette Approach Preset** (figures emerging from darkness):
   - `action: "approach_walk" | "approach_run"` + `silhouette: true` + `lighting: "dim-backlit"` + `effects: ["fog-heavy"]`.
+
+## 9. Anti-Slop Causal Chain & Scene Detail Gate (Macro-World Explainers)
+- **Complete Causal Chain (`Source -> Transform -> Transport -> LocalNode -> Home`):** Never skip intermediate infrastructure or poke wires/pipes into blank walls. Every `flow_conduit` or macro utility line must connect visibly from source to home intake through real intermediate nodes.
+- **Modular `macroTheme` (Never Hardcode One Theme on `valley_cutaway`):** Set root `"macroTheme"` to match the domain:
+  - `power_grid`: Concrete hydro dam + open powerhouse generator -> Step-Up Booster -> 3 lattice transmission towers -> pole Step-Down transformer -> overhead drop into house.
+  - `water_supply`: Reservoir/dam -> water treatment & filtration plant -> elevated water tower + blue pipeline -> street water meter -> downstairs utility intake (zero power towers).
+  - `internet_network`: Glass-front Data Center -> fiber conduit -> telecom cabinet + relay mast -> home fiber terminal & Wi-Fi router (zero dam/power towers).
+  - `generic_town`: Clean valley, river + bridge, cottages, pine trees, wildflowers, mountains (zero utility infrastructure).
+- **Scene Detail Gate:** Cutaway rooms must look lived-in (patterned walls, furniture, readable clock with hands, framed art, kitchen shelves/utensils, exterior yard/fence) while keeping the center acting lane (`x: -1.65..1.65, z: -0.5..1.35, y: 0..2.6`) unobstructed for actors and `mechanisms[]`. Reject any render showing bare empty boxes, handless clocks, or disconnected cables.

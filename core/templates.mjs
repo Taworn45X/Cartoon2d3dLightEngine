@@ -40,7 +40,7 @@ export function buildTemplateStoryboard({ slug, style, manifest, template = null
       meta: { title: slug, fps: 30, width: 1080, height: 1920 },
       style,
       mood: manifest?.moods?.[0] || "calm",
-      voice: { provider: "edge", id: "th-TH-NiwatNeural", rateCharsPerSec: 14.4, pitch: "+0Hz" },
+      voice: { provider: "kokoro", id: "m_young_clear", rateCharsPerSec: 14.4, pitch: "+0Hz" },
       music: { mood: isAtmos ? "dread" : "calm", level: 0.16, hushPauseSec: 1.5 },
       shots: [
         {
@@ -69,7 +69,7 @@ export function buildTemplateStoryboard({ slug, style, manifest, template = null
     meta: { title: slug, fps: 30, width: 1080, height: 1920 },
     style,
     seed: Number.isInteger(seed) ? seed : 1,
-    voice: { provider: "edge", id: "th-TH-NiwatNeural", rateCharsPerSec: 14.4, pitch: "+0Hz" },
+    voice: { provider: "kokoro", id: "m_young_clear", rateCharsPerSec: 14.4, pitch: "+0Hz" },
     cast: {
       lead: { character: "char_ton@1.0.0", outfit: "outfit_street_jacket@1.0.0" },
       partner: { character: "char_ploy@1.0.0", outfit: "outfit_cafe_dress@1.0.0" },
@@ -130,7 +130,7 @@ export function buildTemplateStoryboard({ slug, style, manifest, template = null
     return {
       ...base,
       mood: pickValid(manifest, "moods", ["horror", "dread", "tense"], "dread"),
-      voice: { provider: "edge", id: "th-TH-NiwatNeural", rateCharsPerSec: 13.6, pitch: "-4Hz" },
+      voice: { provider: "kokoro", id: "m_mid_warm", rateCharsPerSec: 13.6, pitch: "-4Hz" },
       music: { mood: "dread", level: 0.18, hushPauseSec: 1.5 },
       shots: [
         {
@@ -241,7 +241,7 @@ export function buildTemplateStoryboard({ slug, style, manifest, template = null
     return {
       ...base,
       mood: pickValid(manifest, "moods", ["warm", "calm", "playful"], "warm"),
-      voice: { provider: "edge", id: "th-TH-PremwadeeNeural", rateCharsPerSec: 14.4, pitch: "+0Hz" },
+      voice: { provider: "kokoro", id: "f_young_bright", rateCharsPerSec: 14.4, pitch: "+0Hz" },
       music: { mood: "calm", level: 0.15, hushPauseSec: 1.5 },
       cast: {
         host: { character: "char_mint@1.0.0", outfit: "outfit_barista@1.0.0" },

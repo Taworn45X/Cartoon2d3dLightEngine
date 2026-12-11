@@ -22,6 +22,23 @@
       "type": "string",
       "enum": ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"]
     },
+    "look": {
+      "type": "string",
+      "enum": ["standard", "toon-explainer"],
+      "default": "standard",
+      "description": "Optional visual rendering look ('standard' preserves default rendering; 'toon-explainer' enables 3D NPR ink+toon+bloom and explainer overlays)"
+    },
+    "loop": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, wraps playback seamlessly from end of last shot back to shot 0"
+    },
+    "macroTheme": {
+      "type": "string",
+      "enum": ["power_grid", "water_supply", "internet_network", "generic_town"],
+      "default": "generic_town",
+      "description": "Optional causal-chain macro-world theme for valley_cutaway stages"
+    },
     "mood": {
       "type": "string",
       "minLength": 1
@@ -135,6 +152,12 @@
           "continuity": { "type": "string", "enum": ["reset", "continue"], "default": "reset", "description": "If 'continue', inherits actor transforms, sit state, item ownership, and door angles from previous shot" },
           "mood": { "type": "string", "minLength": 1, "description": "Optional per-shot mood override (3d-diorama)" },
           "camera": { "type": "string", "default": "static" },
+          "cameraContinuity": {
+            "type": "string",
+            "enum": ["cut", "glide"],
+            "default": "cut",
+            "description": "Optional camera transition mode between consecutive same-scene shots (cut vs smooth glide)"
+          },
           "slowPush": { "type": "boolean", "default": true, "description": "Enable/disable continuous 0.15%/frame slow-push creep on non-aerial dialogue/establishing shots" },
           "whipPan": {
             "type": "object",
@@ -209,11 +232,19 @@
                 "faceStyle": { "type": "string", "enum": ["3d", "decal", "bean"] },
                 "limbStyle": { "type": "string", "enum": ["tube", "stick"] },
                 "submerge": { "type": "number", "minimum": 0, "maximum": 0.75 },
-                "action": { "type": "string" },
+                "action": {
+                  "type": "string",
+                  "description": "Actor action (includes IK actions point_at, grab_hold, crank_target)"
+                },
                 "hold": { "type": "string" },
                 "holdGlb": { "type": "string", "minLength": 1 },
                 "object": { "type": "string" },
-                "target": { "type": "string" },
+                "target": {
+                  "oneOf": [
+                    { "type": "string" },
+                    { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+                  ]
+                },
                 "seatOn": { "type": "string" },
                 "seatSlot": { "type": "string", "enum": ["left", "center", "right"] },
                 "lookAt": { "type": "string", "enum": ["left", "right", "camera"] },
@@ -239,7 +270,11 @@
                     "additionalProperties": false,
                     "required": ["action", "start", "end"],
                     "properties": {
-                      "action": { "type": "string", "minLength": 1 },
+                      "action": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Sequence step action (includes IK actions point_at, grab_hold, crank_target)"
+                      },
                       "atWord": { "type": "string", "minLength": 1 },
                       "start": { "type": "number", "minimum": 0, "maximum": 1 },
                       "end": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -388,6 +423,209 @@
             "type": "string",
             "enum": ["none", "sparse", "market", "street"],
             "default": "none"
+          },
+          "explainerLayout": {
+            "type": "string",
+            "enum": ["host-left-mech-right", "two-hosts-mech-center", "mech-closeup-solo", "flow-left-to-right"],
+            "description": "Zero-math layout preset that auto-places actors, mechanisms, and hanging indicators with safe clearances"
+          },
+          "titleStamp": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "description": "Optional comic-bold explainer title banner rendered in the safe upper zone",
+            "properties": {
+              "text": { "type": "string", "minLength": 1 },
+              "prefix": { "type": "string" },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+              "color": { "type": "string", "minLength": 1 },
+              "y": { "type": "number" }
+            }
+          },
+          "meters": {
+            "type": "array",
+            "description": "Optional segmented explainer progress/comparison meters",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "value"],
+              "properties": {
+                "label": { "type": "string", "minLength": 1 },
+                "value": { "type": "number", "minimum": 0, "maximum": 1 },
+                "to": { "type": "number", "minimum": 0, "maximum": 1 },
+                "segments": { "type": "integer", "minimum": 4, "maximum": 16, "default": 10 },
+                "color": { "type": "string", "minLength": 1 },
+                "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 }
+              }
+            }
+          },
+          "callouts": {
+            "type": "array",
+            "description": "Optional 3D world-projected or 2D normalized explainer callout badges",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text"],
+              "properties": {
+                "text": { "type": "string", "minLength": 1 },
+                "worldPos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "screenPos": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 2, "maxItems": 2 },
+                "color": { "type": "string", "minLength": 1 },
+                "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+                "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+              }
+            }
+          },
+          "eraBadge": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "description": "Top-left context/era badge pill with inline SVG icon",
+            "properties": {
+              "text": { "type": "string", "minLength": 1 },
+              "icon": { "type": "string", "enum": ["flame", "clock", "wave", "home", "flask", "leaf", "heart", "gear"] },
+              "color": { "type": "string", "minLength": 1 }
+            }
+          },
+          "failureMark": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Chunky comic red cross or green check stamp at worldPos or screenPos",
+            "properties": {
+              "kind": { "type": "string", "enum": ["cross", "check"], "default": "cross" },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+              "worldPos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+              "screenPos": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 2, "maxItems": 2 },
+              "label": { "type": "string" }
+            }
+          },
+          "crossOutTag": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["wrong", "right"],
+            "description": "Misconception correction card with animated strike-through on wrong and highlighted right",
+            "properties": {
+              "wrong": { "type": "string", "minLength": 1 },
+              "right": { "type": "string", "minLength": 1 },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+              "crossAt": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.35 },
+              "y": { "type": "number" }
+            }
+          },
+          "magnifierBubble": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label"],
+            "description": "Circular 240px animated SVG zoom lens with optional counter",
+            "properties": {
+              "label": { "type": "string", "minLength": 1 },
+              "sublabel": { "type": "string" },
+              "kind": { "type": "string", "enum": ["molecules", "waves_filter", "cells", "gears", "layers", "particles"], "default": "molecules" },
+              "counterFrom": { "type": "number" },
+              "counterTo": { "type": "number" },
+              "counterUnit": { "type": "string" },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+              "screenPos": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 2, "maxItems": 2 },
+              "worldPos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+            }
+          },
+          "compareCard": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["leftLabel", "leftValue", "rightLabel", "rightValue"],
+            "description": "Dashed ghost reference comparison card with proportion bar",
+            "properties": {
+              "leftLabel": { "type": "string", "minLength": 1 },
+              "leftValue": { "type": "string", "minLength": 1 },
+              "rightLabel": { "type": "string", "minLength": 1 },
+              "rightValue": { "type": "string", "minLength": 1 },
+              "ratio": { "type": "number", "minimum": 0.1, "maximum": 1, "default": 0.5 },
+              "at": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+              "duration": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+              "color": { "type": "string", "minLength": 1 }
+            }
+          },
+          "mechanisms": {
+            "type": "array",
+            "description": "Optional procedural 3D explainer mechanisms (legacy 6 + universal 6 primitives)",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
+                    "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator"
+                  ]
+                },
+                "pos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "rot": {
+                  "oneOf": [
+                    { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                    { "type": "number" }
+                  ]
+                },
+                "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 10 },
+                "popIn": {
+                  "oneOf": [
+                    { "type": "boolean" },
+                    { "type": "number", "minimum": 0, "maximum": 1 },
+                    { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 2, "maxItems": 2 }
+                  ]
+                },
+                "color": { "type": ["string", "integer"] },
+                "glowColor": { "type": ["string", "integer"] },
+                "points": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+                },
+                "radius": { "type": "number", "exclusiveMinimum": 0 },
+                "speed": { "type": "number" },
+                "pulseCount": { "type": "integer", "minimum": 0, "maximum": 64 },
+                "mode": { "type": "string", "enum": ["flow", "high_voltage", "overheat", "off"] },
+                "medium": { "type": "string", "enum": ["electricity", "water", "blood", "air", "data", "heat"] },
+                "from": { "type": "string", "minLength": 1 },
+                "to": { "type": "string", "minLength": 1 },
+                "cutGap": { "type": "number", "minimum": 0 },
+                "rpm": { "type": "number" },
+                "rpmTo": { "type": "number" },
+                "spokes": { "type": "integer", "minimum": 1, "maximum": 32 },
+                "attachments": {
+                  "oneOf": [
+                    { "type": "string" },
+                    { "type": "object" },
+                    { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object" }] } }
+                  ]
+                },
+                "stand": { "type": ["boolean", "string"] },
+                "state": { "type": "string", "enum": ["off", "blink", "steady", "blow", "idle", "active", "overload"] },
+                "blinkHz": { "type": "number", "minimum": 0 },
+                "cordLength": { "type": "number", "minimum": 0 },
+                "closedAt": { "type": "number", "minimum": 0, "maximum": 1 },
+                "openAt": { "type": "number", "minimum": 0, "maximum": 1 },
+                "primaryTurns": { "type": "integer", "minimum": 1, "maximum": 64 },
+                "secondaryTurns": { "type": "integer", "minimum": 1, "maximum": 64 },
+                "activeAt": { "type": "number", "minimum": 0, "maximum": 1 },
+                "highVoltage": { "type": "boolean" },
+                "tripAt": { "type": "number", "minimum": 0, "maximum": 1 },
+                "fillFrom": { "type": "number", "minimum": 0, "maximum": 1 },
+                "fillTo": { "type": "number", "minimum": 0, "maximum": 1 },
+                "liquidColor": { "type": ["string", "integer"] },
+                "cutaway": { "type": "boolean" },
+                "strokeHz": { "type": "number", "minimum": 0 },
+                "valveOpenAt": { "type": "number", "minimum": 0, "maximum": 1 },
+                "kind": { "type": "string", "enum": ["bulb", "flame", "signal", "sound"] },
+                "label": { "type": "string", "minLength": 1 }
+              }
+            }
           }
         }
       }

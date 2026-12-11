@@ -22,10 +22,28 @@ import {
   areScenesWorldCompatible,
   suggestCompatibleScene,
 } from "../spatial/staging.mjs";
+import { getMechanismFootprint } from "../../styles/3d-diorama/explainer-props.js";
+import { applyExplainerLayout, VALID_EXPLAINER_LAYOUTS } from "../spatial/explainer-layout.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
 const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
+const VALID_LOOKS = ["standard", "toon-explainer"];
+const VALID_MACRO_THEMES = ["power_grid", "water_supply", "internet_network", "generic_town"];
+const VALID_MECHANISM_TYPES = [
+  "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
+  "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator",
+];
+const VALID_WIRE_MODES = ["flow", "high_voltage", "overheat", "off"];
+const VALID_CONDUIT_MEDIUMS = ["electricity", "water", "blood", "air", "data", "heat"];
+const VALID_EMITTER_KINDS = ["bulb", "flame", "signal", "sound"];
+const VALID_BULB_STATES = ["off", "blink", "steady", "blow", "idle", "active", "overload"];
+const VALID_MECHANISM_SOCKETS = new Set(["in", "out", "top", "center"]);
+const VALID_CAMERA_CONTINUITY = ["cut", "glide"];
+const VALID_IK_ACTIONS = new Set(["point_at", "grab_hold", "crank_target"]);
+const VALID_ERA_ICONS = ["flame", "clock", "wave", "home", "flask", "leaf", "heart", "gear"];
+const VALID_FAILURE_KINDS = ["cross", "check"];
+const VALID_MAGNIFIER_KINDS = ["molecules", "waves_filter", "cells", "gears", "layers", "particles"];
 const is3DLikeStyle = (style) => style === "3d-diorama" || style === "2din3dland";
 const VALID_PROVIDERS = ["edge", "elevenlabs", "kokoro", "makham", "thonburian", "piper", "sapi"];
 const SCENES_WITH_BUILTIN_DOOR = new Set([
@@ -254,6 +272,21 @@ export function validateStoryboard(input, options = {}) {
     }
   }
 
+  // 2b. look & loop (optional)
+  if (sb.look !== undefined) {
+    if (typeof sb.look !== "string" || !VALID_LOOKS.includes(sb.look)) {
+      errors.push(`look: invalid "${sb.look}".${closestMatch(sb.look, VALID_LOOKS)} Allowed: ${VALID_LOOKS.join(", ")}`);
+    }
+  }
+  if (sb.loop !== undefined && typeof sb.loop !== "boolean") {
+    errors.push("loop: must be a boolean.");
+  }
+  if (sb.macroTheme !== undefined) {
+    if (typeof sb.macroTheme !== "string" || !VALID_MACRO_THEMES.includes(sb.macroTheme)) {
+      errors.push(`macroTheme: invalid "${sb.macroTheme}".${closestMatch(sb.macroTheme, VALID_MACRO_THEMES)} Allowed: ${VALID_MACRO_THEMES.join(", ")}`);
+    }
+  }
+
   // 3. mood
   if (!isStr(sb.mood)) {
     errors.push("mood: must be a non-empty string.");
@@ -419,6 +452,10 @@ export function validateStoryboard(input, options = {}) {
         errors.push(`${p}.slowPush: must be a boolean.`);
       }
 
+      if (shot.cameraContinuity !== undefined && !VALID_CAMERA_CONTINUITY.includes(shot.cameraContinuity)) {
+        errors.push(`${p}.cameraContinuity: invalid "${shot.cameraContinuity}".${closestMatch(shot.cameraContinuity, VALID_CAMERA_CONTINUITY)} Allowed: ${VALID_CAMERA_CONTINUITY.join(", ")}`);
+      }
+
       if (shot.reactionLeadFrames !== undefined && (!Number.isInteger(shot.reactionLeadFrames) || shot.reactionLeadFrames < 0 || shot.reactionLeadFrames > 3)) {
         errors.push(`${p}.reactionLeadFrames: must be an integer between 0 and 3.`);
       }
@@ -545,6 +582,371 @@ export function validateStoryboard(input, options = {}) {
 
       if (shot.crowd !== undefined && !VALID_CROWD_MODES.includes(shot.crowd)) {
         errors.push(`${p}.crowd: invalid "${shot.crowd}".${closestMatch(shot.crowd, VALID_CROWD_MODES)} Allowed: ${VALID_CROWD_MODES.join(", ")}`);
+      }
+
+      if (shot.titleStamp !== undefined) {
+        const tp = `${p}.titleStamp`;
+        if (!isObj(shot.titleStamp)) {
+          errors.push(`${tp}: must be an object.`);
+        } else {
+          const ts = shot.titleStamp;
+          if (!isStr(ts.text)) {
+            errors.push(`${tp}.text: must be a non-empty string.`);
+          }
+          if (ts.prefix !== undefined && typeof ts.prefix !== "string") {
+            errors.push(`${tp}.prefix: must be a string.`);
+          }
+          if (ts.at !== undefined && (!isNum(ts.at) || ts.at < 0 || ts.at > 1)) {
+            errors.push(`${tp}.at: must be a finite number in [0, 1].`);
+          }
+          if (ts.duration !== undefined && (!isNum(ts.duration) || ts.duration < 0 || ts.duration > 1)) {
+            errors.push(`${tp}.duration: must be a finite number in [0, 1].`);
+          }
+          if (ts.color !== undefined && !isStr(ts.color)) {
+            errors.push(`${tp}.color: must be a non-empty string.`);
+          }
+          if (ts.y !== undefined) {
+            if (!isNum(ts.y)) {
+              errors.push(`${tp}.y: must be a finite number.`);
+            } else if (ts.y < 180 || ts.y > 1300) {
+              warnings.push(`${tp}.y: ${ts.y} is outside 9:16 safe overlay band [180, 1300] and will be clamped.`);
+            }
+          }
+        }
+      }
+
+      if (shot.meters !== undefined) {
+        if (!Array.isArray(shot.meters)) {
+          errors.push(`${p}.meters: must be an array.`);
+        } else {
+          shot.meters.forEach((m, mi) => {
+            const mp = `${p}.meters[${mi}]`;
+            if (!isObj(m)) {
+              errors.push(`${mp}: must be an object.`);
+              return;
+            }
+            if (!isStr(m.label)) {
+              errors.push(`${mp}.label: must be a non-empty string.`);
+            }
+            if (!isNum(m.value) || m.value < 0 || m.value > 1) {
+              errors.push(`${mp}.value: must be a finite number in [0, 1].`);
+            }
+            if (m.to !== undefined && (!isNum(m.to) || m.to < 0 || m.to > 1)) {
+              errors.push(`${mp}.to: must be a finite number in [0, 1].`);
+            }
+            if (m.segments !== undefined && (!Number.isInteger(m.segments) || m.segments < 4 || m.segments > 16)) {
+              errors.push(`${mp}.segments: must be an integer between 4 and 16.`);
+            }
+            if (m.color !== undefined && !isStr(m.color)) {
+              errors.push(`${mp}.color: must be a non-empty string.`);
+            }
+            if (m.at !== undefined && (!isNum(m.at) || m.at < 0 || m.at > 1)) {
+              errors.push(`${mp}.at: must be a finite number in [0, 1].`);
+            }
+          });
+        }
+      }
+
+      if (shot.callouts !== undefined) {
+        if (!Array.isArray(shot.callouts)) {
+          errors.push(`${p}.callouts: must be an array.`);
+        } else {
+          shot.callouts.forEach((c, ci) => {
+            const cp = `${p}.callouts[${ci}]`;
+            if (!isObj(c)) {
+              errors.push(`${cp}: must be an object.`);
+              return;
+            }
+            if (!isStr(c.text)) {
+              errors.push(`${cp}.text: must be a non-empty string.`);
+            }
+            if (c.worldPos !== undefined && !isVec3(c.worldPos)) {
+              errors.push(`${cp}.worldPos: must be a [x, y, z] triple of finite numbers.`);
+            }
+            if (c.screenPos !== undefined && (!isVec2(c.screenPos) || c.screenPos[0] < 0 || c.screenPos[0] > 1 || c.screenPos[1] < 0 || c.screenPos[1] > 1)) {
+              errors.push(`${cp}.screenPos: must be a normalized [nx, ny] pair in [0, 1].`);
+            }
+            if (c.color !== undefined && !isStr(c.color)) {
+              errors.push(`${cp}.color: must be a non-empty string.`);
+            }
+            if (c.at !== undefined && (!isNum(c.at) || c.at < 0 || c.at > 1)) {
+              errors.push(`${cp}.at: must be a finite number in [0, 1].`);
+            }
+            if (c.duration !== undefined && (!isNum(c.duration) || c.duration < 0 || c.duration > 1)) {
+              errors.push(`${cp}.duration: must be a finite number in [0, 1].`);
+            }
+          });
+        }
+      }
+
+      if (shot.eraBadge !== undefined) {
+        const ep = `${p}.eraBadge`;
+        if (!isObj(shot.eraBadge)) {
+          errors.push(`${ep}: must be an object.`);
+        } else {
+          const eb = shot.eraBadge;
+          if (!isStr(eb.text)) errors.push(`${ep}.text: must be a non-empty string.`);
+          if (eb.icon !== undefined && (!isStr(eb.icon) || !VALID_ERA_ICONS.includes(eb.icon))) {
+            errors.push(`${ep}.icon: invalid "${eb.icon}".${closestMatch(eb.icon, VALID_ERA_ICONS)} Allowed: ${VALID_ERA_ICONS.join(", ")}`);
+          }
+          if (eb.color !== undefined && !isStr(eb.color)) errors.push(`${ep}.color: must be a non-empty string.`);
+        }
+      }
+
+      if (shot.failureMark !== undefined) {
+        const fp = `${p}.failureMark`;
+        if (!isObj(shot.failureMark)) {
+          errors.push(`${fp}: must be an object.`);
+        } else {
+          const fm = shot.failureMark;
+          if (fm.kind !== undefined && (!isStr(fm.kind) || !VALID_FAILURE_KINDS.includes(fm.kind))) {
+            errors.push(`${fp}.kind: invalid "${fm.kind}".${closestMatch(fm.kind, VALID_FAILURE_KINDS)} Allowed: ${VALID_FAILURE_KINDS.join(", ")}`);
+          }
+          if (fm.at !== undefined && (!isNum(fm.at) || fm.at < 0 || fm.at > 1)) {
+            errors.push(`${fp}.at: must be a finite number in [0, 1].`);
+          }
+          if (fm.duration !== undefined && (!isNum(fm.duration) || fm.duration < 0 || fm.duration > 1)) {
+            errors.push(`${fp}.duration: must be a finite number in [0, 1].`);
+          }
+          if (fm.worldPos !== undefined && !isVec3(fm.worldPos)) {
+            errors.push(`${fp}.worldPos: must be a [x, y, z] triple of finite numbers.`);
+          }
+          if (fm.screenPos !== undefined && (!isVec2(fm.screenPos) || fm.screenPos[0] < 0 || fm.screenPos[0] > 1 || fm.screenPos[1] < 0 || fm.screenPos[1] > 1)) {
+            errors.push(`${fp}.screenPos: must be a normalized [nx, ny] pair in [0, 1].`);
+          }
+          if (fm.label !== undefined && typeof fm.label !== "string") {
+            errors.push(`${fp}.label: must be a string.`);
+          }
+        }
+      }
+
+      if (shot.crossOutTag !== undefined) {
+        const xp = `${p}.crossOutTag`;
+        if (!isObj(shot.crossOutTag)) {
+          errors.push(`${xp}: must be an object.`);
+        } else {
+          const ct = shot.crossOutTag;
+          if (!isStr(ct.wrong)) errors.push(`${xp}.wrong: must be a non-empty string.`);
+          if (!isStr(ct.right)) errors.push(`${xp}.right: must be a non-empty string.`);
+          for (const f of ["at", "duration", "crossAt"]) {
+            if (ct[f] !== undefined && (!isNum(ct[f]) || ct[f] < 0 || ct[f] > 1)) {
+              errors.push(`${xp}.${f}: must be a finite number in [0, 1].`);
+            }
+          }
+          if (ct.y !== undefined && !isNum(ct.y)) errors.push(`${xp}.y: must be a finite number.`);
+        }
+      }
+
+      if (shot.magnifierBubble !== undefined) {
+        const mp = `${p}.magnifierBubble`;
+        if (!isObj(shot.magnifierBubble)) {
+          errors.push(`${mp}: must be an object.`);
+        } else {
+          const mb = shot.magnifierBubble;
+          if (!isStr(mb.label)) errors.push(`${mp}.label: must be a non-empty string.`);
+          if (mb.sublabel !== undefined && typeof mb.sublabel !== "string") {
+            errors.push(`${mp}.sublabel: must be a string.`);
+          }
+          if (mb.kind !== undefined && (!isStr(mb.kind) || !VALID_MAGNIFIER_KINDS.includes(mb.kind))) {
+            errors.push(`${mp}.kind: invalid "${mb.kind}".${closestMatch(mb.kind, VALID_MAGNIFIER_KINDS)} Allowed: ${VALID_MAGNIFIER_KINDS.join(", ")}`);
+          }
+          if (mb.counterFrom !== undefined && !isNum(mb.counterFrom)) {
+            errors.push(`${mp}.counterFrom: must be a finite number.`);
+          }
+          if (mb.counterTo !== undefined && !isNum(mb.counterTo)) {
+            errors.push(`${mp}.counterTo: must be a finite number.`);
+          }
+          if (mb.counterUnit !== undefined && typeof mb.counterUnit !== "string") {
+            errors.push(`${mp}.counterUnit: must be a string.`);
+          }
+          if (mb.at !== undefined && (!isNum(mb.at) || mb.at < 0 || mb.at > 1)) {
+            errors.push(`${mp}.at: must be a finite number in [0, 1].`);
+          }
+          if (mb.duration !== undefined && (!isNum(mb.duration) || mb.duration < 0 || mb.duration > 1)) {
+            errors.push(`${mp}.duration: must be a finite number in [0, 1].`);
+          }
+          if (mb.worldPos !== undefined && !isVec3(mb.worldPos)) {
+            errors.push(`${mp}.worldPos: must be a [x, y, z] triple of finite numbers.`);
+          }
+          if (mb.screenPos !== undefined && (!isVec2(mb.screenPos) || mb.screenPos[0] < 0 || mb.screenPos[0] > 1 || mb.screenPos[1] < 0 || mb.screenPos[1] > 1)) {
+            errors.push(`${mp}.screenPos: must be a normalized [nx, ny] pair in [0, 1].`);
+          }
+        }
+      }
+
+      if (shot.compareCard !== undefined) {
+        const cp = `${p}.compareCard`;
+        if (!isObj(shot.compareCard)) {
+          errors.push(`${cp}: must be an object.`);
+        } else {
+          const cc = shot.compareCard;
+          for (const k of ["leftLabel", "leftValue", "rightLabel", "rightValue"]) {
+            if (!isStr(cc[k])) errors.push(`${cp}.${k}: must be a non-empty string.`);
+          }
+          if (cc.ratio !== undefined && (!isNum(cc.ratio) || cc.ratio < 0.1 || cc.ratio > 1)) {
+            errors.push(`${cp}.ratio: must be a finite number in [0.1, 1].`);
+          }
+          if (cc.at !== undefined && (!isNum(cc.at) || cc.at < 0 || cc.at > 1)) {
+            errors.push(`${cp}.at: must be a finite number in [0, 1].`);
+          }
+          if (cc.duration !== undefined && (!isNum(cc.duration) || cc.duration < 0 || cc.duration > 1)) {
+            errors.push(`${cp}.duration: must be a finite number in [0, 1].`);
+          }
+          if (cc.color !== undefined && !isStr(cc.color)) {
+            errors.push(`${cp}.color: must be a non-empty string.`);
+          }
+        }
+      }
+
+      if (shot.explainerLayout !== undefined) {
+        if (!isStr(shot.explainerLayout) || !VALID_EXPLAINER_LAYOUTS.includes(shot.explainerLayout)) {
+          errors.push(`${p}.explainerLayout: invalid "${shot.explainerLayout}".${closestMatch(shot.explainerLayout, VALID_EXPLAINER_LAYOUTS)} Allowed: ${VALID_EXPLAINER_LAYOUTS.join(", ")}`);
+        }
+      }
+
+      if (shot.mechanisms !== undefined) {
+        if (!Array.isArray(shot.mechanisms)) {
+          errors.push(`${p}.mechanisms: must be an array.`);
+        } else {
+          const mechIds = new Set(
+            shot.mechanisms.filter((m) => isObj(m) && isStr(m.id)).map((m) => m.id.trim())
+          );
+          shot.mechanisms.forEach((m, mi) => {
+            const mp = `${p}.mechanisms[${mi}]`;
+            if (!isObj(m)) {
+              errors.push(`${mp}: must be an object.`);
+              return;
+            }
+            if (!isStr(m.type) || !VALID_MECHANISM_TYPES.includes(m.type)) {
+              errors.push(`${mp}.type: "${m.type}" is not valid.${closestMatch(m.type, VALID_MECHANISM_TYPES)} Allowed: ${VALID_MECHANISM_TYPES.join(", ")}`);
+            }
+            if (m.id !== undefined && !isStr(m.id)) {
+              errors.push(`${mp}.id: must be a non-empty string.`);
+            }
+            if (m.pos !== undefined && !isVec3(m.pos)) {
+              errors.push(`${mp}.pos: must be a [x, y, z] triple of finite numbers.`);
+            }
+            if (m.rot !== undefined && !isVec3(m.rot) && !isNum(m.rot)) {
+              errors.push(`${mp}.rot: must be a [rx, ry, rz] triple or finite number.`);
+            }
+            if (m.scale !== undefined && (!isNum(m.scale) || m.scale <= 0 || m.scale > 10)) {
+              errors.push(`${mp}.scale: must be a finite number > 0 and <= 10.`);
+            }
+            if (m.popIn !== undefined) {
+              const validPopIn =
+                typeof m.popIn === "boolean" ||
+                (isNum(m.popIn) && m.popIn >= 0 && m.popIn <= 1) ||
+                (isVec2(m.popIn) && m.popIn[0] >= 0 && m.popIn[0] <= 1 && m.popIn[1] >= 0 && m.popIn[1] <= 1);
+              if (!validPopIn) {
+                errors.push(`${mp}.popIn: must be a boolean, number in [0, 1], or [start, end] pair in [0, 1].`);
+              }
+            }
+            if (m.color !== undefined && !isStr(m.color) && !Number.isInteger(m.color)) {
+              errors.push(`${mp}.color: must be a non-empty string or integer hex color.`);
+            }
+            if (m.glowColor !== undefined && !isStr(m.glowColor) && !Number.isInteger(m.glowColor)) {
+              errors.push(`${mp}.glowColor: must be a non-empty string or integer hex color.`);
+            }
+            if (m.liquidColor !== undefined && !isStr(m.liquidColor) && !Number.isInteger(m.liquidColor)) {
+              errors.push(`${mp}.liquidColor: must be a non-empty string or integer hex color.`);
+            }
+            if (m.points !== undefined) {
+              if (!Array.isArray(m.points) || m.points.length < 2 || m.points.some((pt) => !isVec3(pt))) {
+                errors.push(`${mp}.points: must be an array of at least 2 [x, y, z] triples.`);
+              }
+            }
+            for (const refKey of ["from", "to"]) {
+              if (m[refKey] !== undefined) {
+                if (!isStr(m[refKey])) {
+                  errors.push(`${mp}.${refKey}: must be a non-empty mechanism id string.`);
+                } else {
+                  const rawRef = m[refKey].trim();
+                  const dotIdx = rawRef.indexOf(".");
+                  const refId = dotIdx >= 0 ? rawRef.slice(0, dotIdx) : rawRef;
+                  const refSocket = dotIdx >= 0 ? rawRef.slice(dotIdx + 1) : null;
+                  if (!refId || !mechIds.has(refId)) {
+                    warnings.push(`${mp}.${refKey}: mechanism id "${refId || rawRef}" not found in ${p}.mechanisms.`);
+                  } else if (refSocket !== null && !VALID_MECHANISM_SOCKETS.has(refSocket)) {
+                    warnings.push(`${mp}.${refKey}: unknown socket "${refSocket}" on "${refId}". Expected in, out, top, or center.`);
+                  }
+                }
+              }
+            }
+            if (m.medium !== undefined && (!isStr(m.medium) || !VALID_CONDUIT_MEDIUMS.includes(m.medium))) {
+              errors.push(`${mp}.medium: invalid "${m.medium}".${closestMatch(m.medium, VALID_CONDUIT_MEDIUMS)} Allowed: ${VALID_CONDUIT_MEDIUMS.join(", ")}`);
+            }
+            if (m.kind !== undefined && (!isStr(m.kind) || !VALID_EMITTER_KINDS.includes(m.kind))) {
+              errors.push(`${mp}.kind: invalid "${m.kind}".${closestMatch(m.kind, VALID_EMITTER_KINDS)} Allowed: ${VALID_EMITTER_KINDS.join(", ")}`);
+            }
+            if (m.label !== undefined && !isStr(m.label)) {
+              errors.push(`${mp}.label: must be a non-empty string.`);
+            }
+            if (m.radius !== undefined && (!isNum(m.radius) || m.radius <= 0)) {
+              errors.push(`${mp}.radius: must be a finite number > 0.`);
+            }
+            if (m.speed !== undefined && !isNum(m.speed)) {
+              errors.push(`${mp}.speed: must be a finite number.`);
+            }
+            if (m.pulseCount !== undefined && (!Number.isInteger(m.pulseCount) || m.pulseCount < 0 || m.pulseCount > 64)) {
+              errors.push(`${mp}.pulseCount: must be an integer between 0 and 64.`);
+            }
+            if (m.mode !== undefined && (!isStr(m.mode) || !VALID_WIRE_MODES.includes(m.mode))) {
+              errors.push(`${mp}.mode: invalid "${m.mode}".${closestMatch(m.mode, VALID_WIRE_MODES)} Allowed: ${VALID_WIRE_MODES.join(", ")}`);
+            }
+            if (m.cutGap !== undefined && (!isNum(m.cutGap) || m.cutGap < 0)) {
+              errors.push(`${mp}.cutGap: must be a non-negative finite number.`);
+            }
+            if (m.rpm !== undefined && !isNum(m.rpm)) {
+              errors.push(`${mp}.rpm: must be a finite number.`);
+            }
+            if (m.rpmTo !== undefined && !isNum(m.rpmTo)) {
+              errors.push(`${mp}.rpmTo: must be a finite number.`);
+            }
+            if (m.spokes !== undefined && (!Number.isInteger(m.spokes) || m.spokes < 1 || m.spokes > 32)) {
+              errors.push(`${mp}.spokes: must be an integer between 1 and 32.`);
+            }
+            if (m.attachments !== undefined) {
+              const validAtt =
+                typeof m.attachments === "string" ||
+                isObj(m.attachments) ||
+                (Array.isArray(m.attachments) && m.attachments.every((a) => typeof a === "string" || isObj(a)));
+              if (!validAtt) {
+                errors.push(`${mp}.attachments: must be a string, object, or array of strings/objects.`);
+              }
+            }
+            if (m.stand !== undefined && typeof m.stand !== "boolean" && typeof m.stand !== "string") {
+              errors.push(`${mp}.stand: must be a boolean or string.`);
+            }
+            if (m.cutaway !== undefined && typeof m.cutaway !== "boolean") {
+              errors.push(`${mp}.cutaway: must be a boolean.`);
+            }
+            if (m.state !== undefined && (!isStr(m.state) || !VALID_BULB_STATES.includes(m.state))) {
+              errors.push(`${mp}.state: invalid "${m.state}".${closestMatch(m.state, VALID_BULB_STATES)} Allowed: ${VALID_BULB_STATES.join(", ")}`);
+            }
+            if (m.blinkHz !== undefined && (!isNum(m.blinkHz) || m.blinkHz < 0)) {
+              errors.push(`${mp}.blinkHz: must be a non-negative finite number.`);
+            }
+            if (m.strokeHz !== undefined && (!isNum(m.strokeHz) || m.strokeHz < 0)) {
+              errors.push(`${mp}.strokeHz: must be a non-negative finite number.`);
+            }
+            if (m.cordLength !== undefined && (!isNum(m.cordLength) || m.cordLength < 0)) {
+              errors.push(`${mp}.cordLength: must be a non-negative finite number.`);
+            }
+            for (const unitField of ["closedAt", "openAt", "activeAt", "tripAt", "fillFrom", "fillTo", "valveOpenAt"]) {
+              if (m[unitField] !== undefined && (!isNum(m[unitField]) || m[unitField] < 0 || m[unitField] > 1)) {
+                errors.push(`${mp}.${unitField}: must be a finite number in [0, 1].`);
+              }
+            }
+            for (const turnField of ["primaryTurns", "secondaryTurns"]) {
+              if (m[turnField] !== undefined && (!Number.isInteger(m[turnField]) || m[turnField] < 1 || m[turnField] > 64)) {
+                errors.push(`${mp}.${turnField}: must be an integer between 1 and 64.`);
+              }
+            }
+            if (m.highVoltage !== undefined && typeof m.highVoltage !== "boolean") {
+              errors.push(`${mp}.highVoltage: must be a boolean.`);
+            }
+          });
+        }
       }
 
       if (shot.cameraBeats !== undefined) {
@@ -802,7 +1204,12 @@ export function validateStoryboard(input, options = {}) {
         }
       }
 
-      const resolved = resolveShotInputs(shot, prevShotCtx);
+      const effectiveShot =
+        is3DLikeStyle(sb.style) && (shot.explainerLayout || (Array.isArray(shot.mechanisms) && shot.mechanisms.length > 0))
+          ? applyExplainerLayout(shot, { style: sb.style })
+          : shot;
+
+      const resolved = resolveShotInputs(effectiveShot, prevShotCtx);
       const effectiveProps = resolved.props;
       const effectiveActors = resolved.actors;
 
@@ -850,6 +1257,65 @@ export function validateStoryboard(input, options = {}) {
           });
         }
       });
+
+      if (is3DLikeStyle(sb.style) && Array.isArray(effectiveShot.mechanisms) && effectiveShot.mechanisms.length > 0 && effectiveActors.length > 0) {
+        const actorPosList = effectiveActors.map((actor, ai) => {
+          const aid = actor?.id || actor?.cast || `actor-${ai}`;
+          const base = actorBasePlacements.get(aid);
+          if (base) {
+            return { id: aid, x: base.x, y: base.y ?? 0, z: base.z };
+          }
+          const fallbackX = isNum(actor?.x) ? actor.x : actor?.at === "left" ? -0.8 : actor?.at === "right" ? 0.8 : 0;
+          const fallbackY = isNum(actor?.y) ? actor.y : 0;
+          const fallbackZ = isNum(actor?.z) ? actor.z : 0.5;
+          return { id: aid, x: fallbackX, y: fallbackY, z: fallbackZ };
+        });
+
+        effectiveShot.mechanisms.forEach((m, mi) => {
+          if (!isObj(m) || !VALID_MECHANISM_TYPES.includes(String(m.type || ""))) return;
+          const fp = getMechanismFootprint(m);
+          const mLabel = `${m.type} "${m.id || mi}"`;
+          if (fp.isFloorStanding) {
+            const minDx = 0.38 + fp.halfW + 0.12;
+            const minDz = 0.38 + fp.halfD + 0.20;
+            for (const a of actorPosList) {
+              if (Math.abs(a.x - fp.x) < minDx && Math.abs(a.z - fp.z) < minDz) {
+                warnings.push(
+                  `${p} (${shot.id || "?"}): [actor-mechanism-overlap] actor "${a.id}" at (${a.x.toFixed(2)}, ${a.z.toFixed(2)}) overlaps ${mLabel} at (${fp.x.toFixed(2)}, ${fp.z.toFixed(2)}) (requires |dx| >= ${minDx.toFixed(2)}m or |dz| >= ${minDz.toFixed(2)}m).`
+                );
+              }
+            }
+          } else if (m.type === "bulb" || (m.type === "emitter_indicator" && (!m.kind || m.kind === "bulb"))) {
+            const s = isNum(m.scale) && m.scale > 0 ? m.scale : 1;
+            const cordLength = Math.max(0.05, isNum(m.cordLength) ? m.cordLength : 0.65) * s;
+            const glassY = fp.y - cordLength;
+            for (const a of actorPosList) {
+              const dist = Math.hypot(a.x - fp.x, a.z - fp.z);
+              if (glassY >= a.y + 1.15 && glassY <= a.y + 2.15 && dist < 0.58) {
+                warnings.push(
+                  `${p} (${shot.id || "?"}): [bulb-face-overlap] ${m.type} "${m.id || mi}" glass at y=${glassY.toFixed(2)}m overlaps actor "${a.id}" head band [${(a.y + 1.15).toFixed(2)}..${(a.y + 2.15).toFixed(2)}] (horizontal dist ${dist.toFixed(2)}m < 0.58m).`
+                );
+              }
+            }
+          }
+        });
+      }
+
+      const shotMechIds = new Set();
+      if (Array.isArray(effectiveShot.mechanisms)) {
+        for (const m of effectiveShot.mechanisms) {
+          if (isObj(m) && isStr(m.id)) shotMechIds.add(m.id.trim());
+        }
+      }
+      const isMechanismTarget = (targetVal) => {
+        if (!isStr(targetVal)) return false;
+        const raw = targetVal.trim();
+        const dotIdx = raw.indexOf(".");
+        const baseId = dotIdx >= 0 ? raw.slice(0, dotIdx) : raw;
+        const socket = dotIdx >= 0 ? raw.slice(dotIdx + 1) : null;
+        if (!baseId || !shotMechIds.has(baseId)) return false;
+        return socket === null || VALID_MECHANISM_SOCKETS.has(socket);
+      };
 
       const shotItemIds = new Set();
       if (isContinue && prevShotCtx?.snapshot?.items) {
@@ -1009,8 +1475,21 @@ export function validateStoryboard(input, options = {}) {
         if (act === "look_at") {
           if (isSequenceStep && !isStr(step.target)) {
             errors.push(`${ctxTag} [${sp}.target]: look_at in sequence requires a "target" (actor, prop, or item).`);
-          } else if (step.target !== undefined && !shotActorIds.has(step.target) && !shotPropTypes.has(step.target) && !shotItemIds.has(step.target)) {
-            errors.push(`${ctxTag} [${sp}.target]: look_at target "${step.target}" does not exist in ${p} (actors, props, or items).`);
+          } else if (step.target !== undefined && !shotActorIds.has(step.target) && !shotPropTypes.has(step.target) && !shotItemIds.has(step.target) && !isMechanismTarget(step.target)) {
+            errors.push(`${ctxTag} [${sp}.target]: look_at target "${step.target}" does not exist in ${p} (actors, props, items, or mechanisms).`);
+          }
+        }
+        if (VALID_IK_ACTIONS.has(act) && step.target !== undefined) {
+          if (!isStr(step.target) && !isVec3(step.target)) {
+            errors.push(`${ctxTag} [${sp}.target]: target must be a non-empty id string or [x, y, z] triple.`);
+          } else if (
+            isStr(step.target) &&
+            !shotActorIds.has(step.target) &&
+            !shotPropTypes.has(step.target) &&
+            !shotItemIds.has(step.target) &&
+            !isMechanismTarget(step.target)
+          ) {
+            errors.push(`${ctxTag} [${sp}.target]: target "${step.target}" does not exist in ${p} (actors, props, items, or mechanisms).`);
           }
         }
         if ([
@@ -1035,7 +1514,7 @@ export function validateStoryboard(input, options = {}) {
           }
         }
         if (actor.lookAtTarget !== undefined) {
-          if (!shotActorIds.has(actor.lookAtTarget) && !shotPropTypes.has(actor.lookAtTarget) && !shotItemIds.has(actor.lookAtTarget)) {
+          if (!shotActorIds.has(actor.lookAtTarget) && !shotPropTypes.has(actor.lookAtTarget) && !shotItemIds.has(actor.lookAtTarget) && !isMechanismTarget(actor.lookAtTarget)) {
             errors.push(`${p} (${shot.id || "?"}) actor "${aid}" [${ap}.lookAtTarget]: target "${actor.lookAtTarget}" does not exist in ${p}.`);
           }
         }
@@ -1156,6 +1635,20 @@ export function sanitizeStoryboard(input, options = {}) {
     sb.style = mapped;
   }
 
+  if (sb.look !== undefined && !VALID_LOOKS.includes(sb.look)) {
+    snapField(sb, "look", VALID_LOOKS, "look", "standard");
+  }
+  if (sb.macroTheme !== undefined && !VALID_MACRO_THEMES.includes(sb.macroTheme)) {
+    snapField(sb, "macroTheme", VALID_MACRO_THEMES, "macroTheme", "generic_town");
+  }
+
+  let catalog = null;
+  try {
+    catalog = loadAssetCatalog(engineRoot);
+  } catch {
+    catalog = null;
+  }
+
   let manifest = null;
   try {
     manifest = loadStyleManifest(sb.style, engineRoot);
@@ -1269,6 +1762,12 @@ export function sanitizeStoryboard(input, options = {}) {
         }
         if (shot.crowd !== undefined) {
           snapField(shot, "crowd", VALID_CROWD_MODES, `${sp}.crowd`, "none");
+        }
+        if (shot.explainerLayout !== undefined) {
+          snapField(shot, "explainerLayout", VALID_EXPLAINER_LAYOUTS, `${sp}.explainerLayout`);
+        }
+        if (shot.cameraContinuity !== undefined) {
+          snapField(shot, "cameraContinuity", VALID_CAMERA_CONTINUITY, `${sp}.cameraContinuity`, "cut");
         }
         if (shot.sfx !== undefined) {
           const sfxStr = typeof shot.sfx === "string" ? shot.sfx : "";
@@ -1426,24 +1925,68 @@ export function sanitizeStoryboard(input, options = {}) {
         });
 
         // Spread overlapping actors that share the exact same `at` slot without explicit coordinates
-        const slotActors = shot.actors.filter((a) => isObj(a) && a.x === undefined && !Array.isArray(a.pos));
-        if (slotActors.length >= 2 && slotActors.length <= 3) {
-          const seenAt = new Set();
-          let hasDup = false;
-          for (const a of slotActors) {
-            const slot = a.at || "center";
-            if (seenAt.has(slot)) { hasDup = true; break; }
-            seenAt.add(slot);
+        if (!shot.explainerLayout) {
+          const slotActors = shot.actors.filter((a) => isObj(a) && a.x === undefined && !Array.isArray(a.pos));
+          if (slotActors.length >= 2 && slotActors.length <= 3) {
+            const seenAt = new Set();
+            let hasDup = false;
+            for (const a of slotActors) {
+              const slot = a.at || "center";
+              if (seenAt.has(slot)) { hasDup = true; break; }
+              seenAt.add(slot);
+            }
+            if (hasDup) {
+              const spread = slotActors.length === 2 ? ["left", "right"] : ["left", "center", "right"];
+              slotActors.forEach((a, i) => {
+                if (a.at !== spread[i]) {
+                  fixes.push(`${sp}.actors[${i}].at: "${a.at ?? "center"}" -> "${spread[i]}" (de-overlapped)`);
+                  a.at = spread[i];
+                }
+              });
+            }
           }
-          if (hasDup) {
-            const spread = slotActors.length === 2 ? ["left", "right"] : ["left", "center", "right"];
-            slotActors.forEach((a, i) => {
-              if (a.at !== spread[i]) {
-                fixes.push(`${sp}.actors[${i}].at: "${a.at ?? "center"}" -> "${spread[i]}" (de-overlapped)`);
-                a.at = spread[i];
+        }
+
+        // Auto-nudge actors clear of floor-standing mechanisms (after resolving explainerLayout)
+        if (is3DLikeStyle(sb.style) && Array.isArray(shot.mechanisms) && shot.mechanisms.length > 0) {
+          const layoutCheck = applyExplainerLayout(shot, { style: sb.style });
+          const checkMechs = Array.isArray(layoutCheck.mechanisms) ? layoutCheck.mechanisms : shot.mechanisms;
+          const checkActors = Array.isArray(layoutCheck.actors) ? layoutCheck.actors : shot.actors;
+          checkMechs.forEach((m, mi) => {
+            if (!isObj(m) || !VALID_MECHANISM_TYPES.includes(String(m.type || ""))) return;
+            const fp = getMechanismFootprint(m);
+            if (!fp.isFloorStanding) return;
+            const minDxReq = 0.38 + fp.halfW + 0.12;
+            const minDxTarget = 0.38 + fp.halfW + 0.15;
+            const minDzReq = 0.38 + fp.halfD + 0.20;
+            shot.actors.forEach((actor, ai) => {
+              if (!isObj(actor)) return;
+              const effectiveActor = isObj(checkActors[ai]) ? checkActors[ai] : actor;
+              const pl = catalog
+                ? resolvePlacement(catalog, shot.scene, effectiveActor, true, { style: sb.style })
+                : {
+                    x: isNum(effectiveActor.x) ? effectiveActor.x : effectiveActor.at === "left" ? -0.8 : effectiveActor.at === "right" ? 0.8 : 0,
+                    z: isNum(effectiveActor.z) ? effectiveActor.z : 0.5,
+                  };
+              if (Math.abs(pl.x - fp.x) < minDxReq && Math.abs(pl.z - fp.z) < minDzReq) {
+                const dir =
+                  pl.x < fp.x
+                    ? -1
+                    : pl.x > fp.x
+                      ? 1
+                      : actor.at === "left"
+                        ? -1
+                        : actor.at === "right"
+                          ? 1
+                          : ai % 2 === 0
+                            ? -1
+                            : 1;
+                const nextX = +(fp.x + dir * minDxTarget).toFixed(2);
+                fixes.push(`${sp}.actors[${ai}].x: ${pl.x.toFixed(2)} -> ${nextX} (nudged clear of ${m.type} "${m.id || mi}")`);
+                actor.x = nextX;
               }
             });
-          }
+          });
         }
       }
     });

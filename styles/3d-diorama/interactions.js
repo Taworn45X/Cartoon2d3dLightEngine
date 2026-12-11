@@ -36,6 +36,19 @@ export const VEHICLE_SEAT_ANCHORS = Object.freeze({
   car: { y: 0.36, z: -0.02, wheelRadius: 0.32, kind: "car", slots: { left: 0.3, center: -0.28, right: -0.28 } },
 });
 
+export const IK_STATIONARY_ACTIONS = Object.freeze(["point_at", "grab_hold", "crank_target"]);
+
+function resolveMechanismTargetPos(mechanisms, rawTarget) {
+  if (!Array.isArray(mechanisms) || typeof rawTarget !== "string") return null;
+  const trimmed = rawTarget.trim();
+  if (!trimmed) return null;
+  const dot = trimmed.indexOf(".");
+  const mechId = dot > 0 ? trimmed.slice(0, dot) : trimmed;
+  const mech = mechanisms.find((m) => m && m.id === mechId);
+  if (!mech || !Array.isArray(mech.pos)) return null;
+  return [Number(mech.pos[0] ?? 0), Number(mech.pos[2] ?? 0)];
+}
+
 export const VEHICLE_PROP_TYPES = new Set(Object.keys(VEHICLE_SEAT_ANCHORS));
 
 export const PROP_SURFACE_HEIGHTS = Object.freeze({
@@ -980,17 +993,19 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       continue;
     }
 
-    // pick_up / hand_over / put_down / hold / look_at / drop_spill / throw_at / splash_throw / sword_clash / staff_strike / cast_spell / lift_heavy / shove
+    // pick_up / hand_over / put_down / hold / look_at / point_at / grab_hold / crank_target / drop_spill / throw_at / splash_throw / sword_clash / staff_strike / cast_spell / lift_heavy / shove
     if (evalP >= st.start && evalP <= st.end) {
       activeAction = st.type;
       actionProgress = clamp01((evalP - st.start) / (st.end - st.start));
       activeTarget = st.target;
       activeObject = st.object;
-      activeTargetPos = st.placePos
-        ? [Number(st.placePos[0]), Number(st.placePos[1] ?? 0), Number(st.placePos[2])]
-        : st.to
-          ? [Number(st.to[0]), 0, Number(st.to[1])]
-          : null;
+      activeTargetPos = Array.isArray(st.target) && st.target.length >= 3
+        ? [Number(st.target[0]), Number(st.target[1] ?? 0), Number(st.target[2])]
+        : st.placePos
+          ? [Number(st.placePos[0]), Number(st.placePos[1] ?? 0), Number(st.placePos[2])]
+          : st.to
+            ? [Number(st.to[0]), 0, Number(st.to[1])]
+            : null;
       if (st.pose) activePose = st.pose;
       else if (st.type === "lift_heavy") activePose = "lift_heavy";
     } else if (evalP > st.end && st.type === "lift_heavy") {
@@ -1511,16 +1526,18 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
   const TARGETED_LOOK_ACTIONS = ["throw_at", "splash_throw", "sword_clash", "staff_strike", "cast_spell", "shove"];
   for (const [actorId, st] of actorStates.entries()) {
     const actor = actorBasePlacements.get(actorId).actor;
+    const isIkAction = IK_STATIONARY_ACTIONS.includes(st.activeAction);
     const targetId =
       actor.lookAtTarget ||
       (st.activeAction === "look_at" ? st.activeTarget : null) ||
+      (isIkAction ? st.activeTarget : null) ||
       (st.activeAction === "hand_over" ? st.activeTarget : null) ||
       (st.activeAction === "pick_up" ? st.activeObject : null) ||
       (st.activeAction === "put_down" ? st.activeTarget : null) ||
       (TARGETED_LOOK_ACTIONS.includes(st.activeAction) ? st.activeTarget : null);
 
     let targetPos = null;
-    if (targetId) {
+    if (typeof targetId === "string" && targetId) {
       if (actorStates.has(targetId)) {
         const a = actorStates.get(targetId);
         targetPos = [a.x, a.z];
@@ -1530,8 +1547,10 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       } else if (itemStates.has(targetId)) {
         const it = itemStates.get(targetId);
         targetPos = [it.restPos[0], it.restPos[2]];
+      } else {
+        targetPos = resolveMechanismTargetPos(shot?.mechanisms, targetId);
       }
-    } else if (st.activeTargetPos && TARGETED_LOOK_ACTIONS.includes(st.activeAction)) {
+    } else if (st.activeTargetPos && (TARGETED_LOOK_ACTIONS.includes(st.activeAction) || isIkAction)) {
       targetPos = [st.activeTargetPos[0], st.activeTargetPos[2]];
     }
 
