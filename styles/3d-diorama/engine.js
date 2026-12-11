@@ -25,6 +25,7 @@ import { buildExplainerMechanism, updateExplainerMechanism } from "./explainer-p
 import {
   resolveActorIkTarget,
   solveTwoBoneArmIK,
+  solveTorsoLocalReachIK,
   applyArmIkToRig3D,
 } from "./character-ik.js";
 import {
@@ -43,6 +44,7 @@ import {
   getActorHoldHand,
   resolveShotInputs,
   normalizeActorSteps,
+  computeTransferReachWeight,
 } from "./interactions.js";
 import {
   indexCatalog,
@@ -1462,15 +1464,18 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
     if (hasCenterPedestalProp && placement.rendererType === "pedestal_object" && (!prop.at || prop.at === "center")) {
       px -= 0.72;
     }
-    // Snap interactive_door / doorframe flush to indoor back wall (never floating mid-room) unless explicit pos given
+    // Snap interactive_door / doorframe flush to indoor back wall (never floating mid-room) unless explicit z/pos given
     const INDOOR_WALL_STAGES = new Set([
       "room", "bedroom", "living_room", "office", "detective_office", "hospital_room",
       "classroom", "cafe_shop", "corridor", "haunted_corridor", "basement", "attic",
       "police_station", "library", "convenience_store",
     ]);
+    const hasExplicitDoorZ =
+      (typeof prop.z === "number" && Number.isFinite(prop.z)) ||
+      (Array.isArray(prop.pos) && prop.pos.length >= 3 && typeof prop.pos[2] === "number" && Number.isFinite(prop.pos[2]));
     if (
       (placement.rendererType === "interactive_door" || placement.rendererType === "doorframe") &&
-      !Array.isArray(prop.pos) &&
+      !hasExplicitDoorZ &&
       INDOOR_WALL_STAGES.has(stageName)
     ) {
       pz = Math.min(pz, -2.18);
@@ -2002,6 +2007,36 @@ export function seek(t, shot, ctx = {}) {
             };
           }
           applyArmIkToRig3D(actorObj.userData.rig, ikSol, ikSol.side);
+        } else if ((st.activeAction === "pick_up" || st.activeAction === "put_down") && st.activeTargetPos && actorObj.userData?.rig) {
+          const rig = actorObj.userData.rig;
+          const reachBlend = st.reachWeight ?? computeTransferReachWeight(st.actionProgress, st.actionTransferProgress);
+          if (reachBlend > 1e-4) {
+            const itState = st.activeObject ? solved.itemStates.get(st.activeObject) : null;
+            const reachSide = itState?.attachedHand || actorObj.userData.holdHand || "right";
+            const isLeft = reachSide === "left";
+            const shoulder = isLeft ? rig.leftShoulder : rig.rightShoulder;
+            const elbow = isLeft ? rig.leftElbow : rig.rightElbow;
+            const socket = isLeft ? rig.leftHandSocket : rig.rightHandSocket;
+            if (shoulder && elbow && socket && rig.torso) {
+              rig.torso.updateWorldMatrix(true, false);
+              item.group.updateWorldMatrix(true, false);
+              const worldTarget = item.group.localToWorld(
+                new THREE.Vector3(st.activeTargetPos[0], st.activeTargetPos[1], st.activeTargetPos[2])
+              );
+              const localTarget = rig.torso.worldToLocal(worldTarget);
+              const transferIk = solveTorsoLocalReachIK(
+                [shoulder.position.x, shoulder.position.y, shoulder.position.z],
+                [elbow.position.x, elbow.position.y, elbow.position.z],
+                [socket.position.x, socket.position.y, socket.position.z],
+                [localTarget.x, localTarget.y, localTarget.z],
+                reachSide,
+                reachBlend
+              );
+              applyArmIkToRig3D(rig, transferIk, reachSide);
+              const targetSocketPitch = -(rig.torso.rotation.x + shoulder.rotation.x + elbow.rotation.x);
+              socket.rotation.x += (targetSocketPitch - socket.rotation.x) * reachBlend;
+            }
+          }
         }
         if (isToonExplainer) {
           for (const fxName of ["foot-dust", "cast-aura-l", "cast-aura-r"]) {
@@ -2374,6 +2409,7 @@ export function getActiveState() {
   const actors = {};
   const doors = {};
   const items = {};
+  const hands = {};
   if (lastInteractionSnapshot) {
     for (const [id, st] of lastInteractionSnapshot.actorStates.entries()) {
       actors[id] = {
@@ -2393,6 +2429,20 @@ export function getActiveState() {
     }
     const active = activeObjects.find((o) => o.shotId === activeShotId);
     const v = THREE ? new THREE.Vector3() : null;
+    if (v) {
+      for (const [id, actor] of active?.actorObjects?.entries() || []) {
+        const rig = actor.userData?.rig;
+        const positions = {};
+        for (const side of ["left", "right"]) {
+          const socket = side === "left" ? rig?.leftHandSocket : rig?.rightHandSocket;
+          if (!socket) continue;
+          socket.updateWorldMatrix(true, false);
+          socket.getWorldPosition(v);
+          positions[side] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
+        }
+        if (Object.keys(positions).length) hands[id] = positions;
+      }
+    }
     for (const [id, it] of lastInteractionSnapshot.itemStates.entries()) {
       let worldPos = it.restPos;
       const obj = active?.itemObjects?.get(id);
@@ -2412,6 +2462,7 @@ export function getActiveState() {
     stageCount: stageMap.size,
     fov: camera?.fov || null,
     actors,
+    hands,
     doors,
     items,
     preconditionErrors: lastInteractionSnapshot?.preconditionErrors || [],

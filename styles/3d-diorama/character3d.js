@@ -2101,16 +2101,39 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
         rightShoulder.rotation.x = s * 0.5;
       }
     }
-  } else if (action === "pick_up") {
-    const bend = Math.sin(Math.min(1, p) * Math.PI);
-    torso.rotation.x = bend * 0.5;
-    hips.position.y = 0.62 - bend * 0.14;
-    leftHip.rotation.x = -bend * 0.34;
-    rightHip.rotation.x = -bend * 0.34;
-    leftKnee.rotation.x = bend * 0.58;
-    rightKnee.rotation.x = bend * 0.58;
-    rightShoulder.rotation.set(-0.85 - (1 - bend) * 0.25, -0.1, 0.1);
-    rightElbow.rotation.set(-0.2 - (1 - bend) * 0.55, 0, 0);
+  } else if (action === "pick_up" || action === "put_down") {
+    const tu = Number.isFinite(evalState?.actionTransferProgress) ? evalState.actionTransferProgress : 0.5;
+    const rw = Number.isFinite(evalState?.reachWeight)
+      ? evalState.reachWeight
+      : p <= tu
+        ? smooth01(p / Math.max(0.02, tu))
+        : smooth01((1 - p) / Math.max(0.02, 1 - tu));
+    const targetPos = evalState?.activeTargetPos;
+    const actorY = Number(evalState?.y ?? 0);
+    const targetRelY = Array.isArray(targetPos) ? (Number(targetPos[1] ?? 0) - actorY) / Math.max(0.4, bodyHeight) : 0.45;
+    const lowFrac = Math.max(0, Math.min(1, (0.65 - targetRelY) / 0.65));
+    const highFrac = Math.max(0, Math.min(1, (targetRelY - 0.85) / 0.35));
+    const crouchDrop = (0.08 + 0.38 * lowFrac) * (1 - 0.85 * highFrac);
+    const leanPitch = (0.52 + 0.56 * lowFrac) * (1 - 0.52 * highFrac);
+    const crouchScale = 1 + 1.8 * lowFrac;
+    const reachSide = group.userData.holdHand === "left" ? -1 : 1;
+    torso.rotation.x = leanPitch * rw;
+    torso.rotation.y = -reachSide * 0.38 * rw;
+    hips.position.y = 0.62 - crouchDrop * rw;
+    leftHip.rotation.x = -0.34 * crouchScale * rw;
+    rightHip.rotation.x = -0.34 * crouchScale * rw;
+    leftKnee.rotation.x = 0.58 * crouchScale * rw;
+    rightKnee.rotation.x = 0.58 * crouchScale * rw;
+    // Base arm pose: idle when hand is empty (before pick_up transfer / after put_down transfer),
+    // carry pose when holding item (after pick_up transfer / before put_down transfer).
+    const showCarryBase = action === "pick_up" ? (p > tu || holdingSomething) : (p <= tu && holdingSomething);
+    if (showCarryBase) {
+      rightShoulder.rotation.set(-0.98, -0.12, 0.12);
+      rightElbow.rotation.set(-0.72, 0, 0);
+    } else if (!Array.isArray(targetPos)) {
+      rightShoulder.rotation.set(-0.85 * rw, -0.1 * rw, 0.1);
+      rightElbow.rotation.set(-0.25 * rw, 0, 0);
+    }
   } else if (action === "hold") {
     torso.rotation.x = breath;
     rightShoulder.rotation.set(-1.05, -0.15, 0.12);
@@ -2144,11 +2167,6 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     const reach = Math.sin(Math.min(1, p) * Math.PI);
     rightShoulder.rotation.set(-1.25 * reach - 0.25, -0.18 * reach, 0.14);
     rightElbow.rotation.set(-0.22, 0, 0);
-  } else if (action === "put_down") {
-    const reach = Math.sin(Math.min(1, p) * Math.PI);
-    torso.rotation.x = reach * 0.28;
-    rightShoulder.rotation.set(-0.85 - 0.35 * reach, -0.1, 0.12);
-    rightElbow.rotation.set(-0.65 + 0.35 * reach, 0, 0);
   } else if (action === "stand_up") {
     torso.rotation.x = Math.sin(Math.min(1, p) * Math.PI) * 0.22;
     if (holdingSomething) {

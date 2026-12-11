@@ -16,8 +16,11 @@
  */
 
 import { NOINK_LAYER } from "./stages.js";
+import { buildMicrowaveOven, buildCutPotato, updateFoodDemoMechanism } from "./food-demo-props.js";
 
 const MECHANISM_TYPES = new Set([
+  "microwave_oven",
+  "cut_potato",
   "rotator",
   "energy_wire",
   "bulb",
@@ -792,6 +795,12 @@ export function getMechanismFootprint(spec = {}) {
   const sz = Math.abs(rawSz);
   const r4 = (v) => +Number(v).toFixed(4);
 
+  if (type === "microwave_oven" || type === "cut_potato") {
+    const oven = type === "microwave_oven";
+    return { x: r4(px), y: r4(py), z: r4(pz), halfW: r4((oven ? 0.82 : 1.2) * sx),
+      halfD: r4((oven ? 0.45 : 0.5) * sz), minY: r4(py), maxY: r4(py + (oven ? 1.05 : 0.9) * sy), isFloorStanding: false };
+  }
+
   if (type === "rotator" || type === "rotor_unit") {
     const hasStand = spec?.stand !== false;
     return {
@@ -988,6 +997,10 @@ export function getMechanismSockets(spec = {}) {
     const rz = -sxL * sinY + szL * cosY;
     return [r4(px + rx), r4(py + syL), r4(pz + rz)];
   };
+
+  if (type === "microwave_oven" || type === "cut_potato") {
+    return { in: toWorld(-0.5, 0.5, 0), out: toWorld(0.5, 0.5, 0), top: toWorld(0, 1, 0), center: toWorld(0, 0.5, 0) };
+  }
 
   if (type === "rotator" || type === "rotor_unit") {
     const hubY = spec?.stand !== false ? 0.78 : 0;
@@ -2222,7 +2235,9 @@ export function buildExplainerMechanism(THREE, spec = {}) {
   }
 
   let group;
-  if (type === "rotator" || type === "rotor_unit") group = buildRotator(THREE, spec);
+  if (type === "microwave_oven") group = buildMicrowaveOven(THREE, spec);
+  else if (type === "cut_potato") group = buildCutPotato(THREE, spec);
+  else if (type === "rotator" || type === "rotor_unit") group = buildRotator(THREE, spec);
   else if (type === "energy_wire" || type === "flow_conduit") group = buildEnergyWire(THREE, spec);
   else if (type === "bulb") group = buildBulb(THREE, spec);
   else if (type === "transformer_core") group = buildTransformerCore(THREE, spec);
@@ -2266,6 +2281,13 @@ export function updateExplainerMechanism(group, spec = null, progress = 0, t = 0
   const time = Number.isFinite(Number(t)) ? Number(t) : 0;
   const parts = group.userData?.parts || {};
   const baseScale = group.userData?.baseScale || resolveBaseScale(s.scale);
+
+  if (type === "microwave_oven" || type === "cut_potato") {
+    updateFoodDemoMechanism(group, s, p);
+    if (Array.isArray(s.posTo) && Array.isArray(s.pos)) {
+      group.position.set(...[0, 1, 2].map(i => Number(s.pos[i] ?? 0) + (Number(s.posTo[i] ?? 0) - Number(s.pos[i] ?? 0)) * p));
+    }
+  }
 
   // Root-level popIn (when not handled purely by sub-parts)
   const popRange = resolvePopInRange(s, null);

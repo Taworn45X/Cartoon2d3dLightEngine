@@ -1,5 +1,15 @@
 # Visual QA Gate & Troubleshooting
 
+## Review rendered motion and sound
+
+After rendering, create a separate worksheet and contact sheet using a **new** directory so an earlier review is never overwritten:
+
+```powershell
+node core/qa/review-pack.mjs --video projects/<slug>/renders/<video>.mp4 --out projects/<slug>/renders/review-pack-v1 --interval 2
+```
+
+The worksheet records probe facts and timestamp ranges; it starts with visual/story status **not reviewed**. Watch the whole clip with sound and at mobile size, then review action timing, contact, continuity, framing, model clarity, narration sync and factual accuracy. In each affected time range record what was expected, what actually happened, the likely repair area, and evidence from the rerendered span. Inspect motion and listen: contact sheets and audio-stream presence alone do not prove action or audio quality. Report technical checks separately from visual/story judgment; mark any unobserved dimension as unreviewed.
+
 ## 1. Mandatory 6-Point Visual QA (Open `renders/sheet.jpg` Every Time)
 Passing `cli validate` and `luma-check: OK` is **necessary but not sufficient**. Always open `projects/<slug>/renders/sheet.jpg` and verify:
 1. **Safe Area:** Characters stay inside frame, shoes sit above the bottom subtitle lane, `chips` stay below top margin (`y >= 240`).

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateShotInteractions } from "../styles/3d-diorama/interactions.js";
+import { evaluateShotInteractions, computeTransferReachWeight } from "../styles/3d-diorama/interactions.js";
 import { validateStoryboard } from "../core/qa/validate.mjs";
 import { loadAssetCatalog, buildAssetLock } from "../core/assets/catalog-node.mjs";
 
@@ -176,4 +176,52 @@ test("validator rejects bad targets, wrong target types, missing items, and inva
   assert.ok(r3.errors.some((e) => e.includes("ghost_item")));
   assert.ok(r3.errors.some((e) => e.includes("ghost_actor")));
   assert.ok(r3.errors.some((e) => e.includes("start must be < end")));
+});
+
+test("pick_up and put_down expose smooth reachWeight peaking at transferAt and face target", () => {
+  const shot = {
+    id: "s_transfer",
+    key: "b1",
+    t: "demo",
+    scene: "living_room",
+    items: [{ id: "cup1", type: "coffee_cup", onProp: "table1" }],
+    actors: [
+      {
+        id: "mint",
+        cast: "mint",
+        x: -0.35,
+        z: 0.52,
+        sequence: [
+          { action: "pick_up", object: "cup1", start: 0.05, end: 0.45, transferAt: 0.25 },
+          { action: "put_down", object: "cup1", onProp: "table1", start: 0.55, end: 0.95, transferAt: 0.75 },
+        ],
+      },
+    ],
+  };
+  const propPlacements = new Map([
+    ["table1", { x: -0.35, y: 0, z: -0.15, rotationY: 0, scale: 0.85, rendererType: "table" }],
+  ]);
+  const actorBase = new Map([
+    ["mint", { x: -0.35, y: 0, z: 0.52, rotationY: 0, scale: 1, height: 0.98, actor: shot.actors[0] }],
+  ]);
+
+  assert.equal(computeTransferReachWeight(0, 0.5), 0);
+  assert.equal(computeTransferReachWeight(0.5, 0.5), 1);
+  assert.equal(computeTransferReachWeight(1, 0.5), 0);
+
+  const atPickPeak = evaluateShotInteractions(shot, propPlacements, actorBase, 0.25);
+  const mintPick = atPickPeak.actorStates.get("mint");
+  assert.equal(mintPick.reachWeight, 1);
+  assert.deepEqual(mintPick.activeTargetPos, [-0.35, 0.65875, -0.15]);
+  assert.ok(Math.abs(Math.abs(mintPick.rotationY) - Math.PI) < 1e-4, `Expected facing -Z toward table, got ${mintPick.rotationY}`);
+
+  const atPickEnd = evaluateShotInteractions(shot, propPlacements, actorBase, 0.45);
+  assert.equal(atPickEnd.actorStates.get("mint").reachWeight, 0);
+  assert.ok(Math.abs(atPickEnd.actorStates.get("mint").z - 0.52) < 1e-4);
+
+  const atPutPeak = evaluateShotInteractions(shot, propPlacements, actorBase, 0.75);
+  const mintPut = atPutPeak.actorStates.get("mint");
+  assert.equal(mintPut.reachWeight, 1);
+  assert.deepEqual(mintPut.activeTargetPos, [-0.35, 0.65875, -0.15]);
+  assert.ok(Math.abs(Math.abs(mintPut.rotationY) - Math.PI) < 1e-4, `Expected put_down facing -Z toward table, got ${mintPut.rotationY}`);
 });

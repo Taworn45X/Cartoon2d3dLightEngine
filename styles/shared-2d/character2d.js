@@ -8,6 +8,7 @@
  */
 
 import { getRunMotion, getRunStep, getShockStretch, isRunAction } from "../shared-motion.js";
+import { constrainArmTarget } from "../2din3dland/interaction-contact.js";
 
 const BUILD_PROFILES = Object.freeze({
   slim: { torsoW: 92, limbW: 26, legW: 30 },
@@ -5728,6 +5729,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       const activeShY = useFrontArm ? rShY : lShY;
       let hx = activeShX + dirX * baseReach;
       let hy = activeShY + dirY * baseReach;
+      if (Array.isArray(opts.ik.handCardPosition)) {
+        const pixelsPerMeter = 760 / 2.45;
+        hx = opts.ik.handCardPosition[0] * pixelsPerMeter / (hScale * facingSign);
+        hy = -opts.ik.handCardPosition[1] * pixelsPerMeter / hScale;
+        [hx, hy] = constrainArmTarget([activeShX, activeShY], [hx, hy], armReach * 0.96).hand;
+      }
 
       if (ikMode === "crank_target") {
         const orbitR = 14;

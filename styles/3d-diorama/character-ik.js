@@ -282,9 +282,24 @@ export function resolveActorIkTarget(actorState, shot, progress = 0, t = 0, opts
         targetPos = crank.pos;
         crankPhase = crank.crankPhase;
       } else {
-        const sockets = getMechanismSockets(hit.mech);
+        const startPos = Array.isArray(hit.mech.pos) ? hit.mech.pos : [0, 0, 0];
+        const endPos = hit.mech.posTo;
+        const movingMech = Array.isArray(endPos) && endPos.length >= 3
+          ? { ...hit.mech, pos: startPos.map((value, i) => lerp(Number(value), Number(endPos[i]), p)) }
+          : hit.mech;
+        const sockets = getMechanismSockets(movingMech);
         const sKey = hit.socketName && sockets[hit.socketName] ? hit.socketName : "center";
         targetPos = sockets[sKey] || sockets.center;
+        if (mType === "cut_potato" && hit.socketName === "knife" && hit.mech.showKnife) {
+          const pos = movingMech.pos || [0, 0, 0];
+          const [, sy, sz] = resolveScaleVec(movingMech.scale);
+          const ry = Array.isArray(movingMech.rot) ? Number(movingMech.rot[1] || 0) : Number(movingMech.rot || 0);
+          targetPos = [
+            Number(pos[0]) + Math.sin(ry) * 0.12 * sz,
+            Number(pos[1]) + (1.58 - 0.48 * p) * sy,
+            Number(pos[2]) + Math.cos(ry) * 0.12 * sz,
+          ];
+        }
         if (mode === "crank_target") {
           crankPhase = +(time * Math.PI * 1.6).toFixed(6);
           targetPos = [
@@ -384,4 +399,32 @@ export function applyArmIkToRig3D(rig, ikSolution, side = null) {
     elbow.rotation.x = lerp(Number(elbow.rotation.x ?? 0), ikSolution.elbowRotX, blend);
   }
   return true;
+}
+
+/**
+ * Solve 2-bone arm IK directly in torso-local space using the rig's actual
+ * shoulder, elbow, and hand-socket offsets (including the forward wrist offset).
+ */
+export function solveTorsoLocalReachIK(
+  shoulderPos,
+  elbowPos,
+  handSocketPos,
+  targetInTorso,
+  side = "right",
+  blend = 1
+) {
+  const ep = toVec3(elbowPos);
+  const hp = toVec3(handSocketPos);
+  const L1 = Math.max(0.05, Math.hypot(ep[0], ep[1], ep[2]));
+  const hy = Math.max(0.01, -hp[1]);
+  const hz = hp[2];
+  const L2 = Math.max(0.05, Math.hypot(hy, hz));
+  const elbowSocketOffset = Math.atan2(hz, hy);
+  const sol = solveTwoBoneArmIK(shoulderPos, targetInTorso, L1, L2, side);
+  return {
+    ...sol,
+    active: true,
+    blend: clamp01(blend),
+    elbowRotX: +(sol.elbowRotX + elbowSocketOffset).toFixed(6),
+  };
 }

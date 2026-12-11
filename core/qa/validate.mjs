@@ -31,6 +31,7 @@ const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
 const VALID_LOOKS = ["standard", "toon-explainer"];
 const VALID_MACRO_THEMES = ["power_grid", "water_supply", "internet_network", "generic_town"];
 const VALID_MECHANISM_TYPES = [
+  "microwave_oven", "cut_potato",
   "energy_wire", "rotator", "bulb", "switch_cutaway", "transformer_core", "breaker_box",
   "flow_conduit", "rotor_unit", "vessel_tank", "piston_pump", "process_box", "emitter_indicator",
 ];
@@ -1314,7 +1315,9 @@ export function validateStoryboard(input, options = {}) {
         const baseId = dotIdx >= 0 ? raw.slice(0, dotIdx) : raw;
         const socket = dotIdx >= 0 ? raw.slice(dotIdx + 1) : null;
         if (!baseId || !shotMechIds.has(baseId)) return false;
-        return socket === null || VALID_MECHANISM_SOCKETS.has(socket);
+        return socket === null || VALID_MECHANISM_SOCKETS.has(socket) ||
+          (socket === "knife" && effectiveShot.mechanisms.some((m) =>
+            m?.id === baseId && m.type === "cut_potato" && m.showKnife === true));
       };
 
       const shotItemIds = new Set();
@@ -1352,6 +1355,15 @@ export function validateStoryboard(input, options = {}) {
               errors.push(`${ip}.owner: actor "${it.owner}" does not exist in ${p}.actors.`);
             }
           });
+        }
+      }
+
+      if (sb.style === "2din3dland" && shot.focusTarget !== undefined) {
+        const focus = shot.focusTarget;
+        const actorFocus = (focus === "feet" || focus === "face") && shotActorIds.size > 0;
+        const mechanismFocus = isMechanismTarget(focus);
+        if (!isStr(focus) || !(actorFocus || shotActorIds.has(focus) || shotPropTypes.has(focus) || shotItemIds.has(focus) || mechanismFocus)) {
+          errors.push(`${p}.focusTarget: target "${focus}" or its socket does not exist in this shot.`);
         }
       }
 

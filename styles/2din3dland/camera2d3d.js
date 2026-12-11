@@ -6,6 +6,8 @@
  */
 
 import { getStageNavMap } from "../../core/spatial/navmap.mjs";
+import { getMechanismFootprint, getMechanismSockets } from "../3d-diorama/explainer-props.js";
+import { resolveActorIkTarget } from "../3d-diorama/character-ik.js";
 import {
   MACRO_CAMERA_NAMES,
   evaluateMacroCamera,
@@ -26,6 +28,34 @@ const PROP_DEFAULT_BOUNDS = Object.freeze({
   dek_waen_moto: { w: 0.75, h: 1.05, d: 1.85 },
   car: { w: 1.5, h: 1.1, d: 2.6 },
 });
+
+/** Resolve a mechanism or its named socket to a world-space camera target. */
+export function resolveMechanismCameraFocus(shot, focusTarget, progress = 0, stageOrigin = [0, 0, 0]) {
+  if (typeof focusTarget !== "string" || !focusTarget) return null;
+  const [id, socket, ...extra] = focusTarget.split(".");
+  if (extra.length || !id || (socket !== undefined && !socket)) return null;
+  const mechanism = shot?.mechanisms?.find((entry) => entry?.id === id);
+  if (!mechanism) return null;
+  const start = Array.isArray(mechanism.pos) ? mechanism.pos : [0, 0, 0];
+  const movesWithProgress = mechanism.type === "microwave_oven" || mechanism.type === "cut_potato";
+  const end = movesWithProgress && Array.isArray(mechanism.posTo) ? mechanism.posTo : start;
+  const p = Math.max(0, Math.min(1, Number(progress) || 0));
+  const pos = [0, 1, 2].map((i) => Number(start[i] ?? 0) + (Number(end[i] ?? start[i] ?? 0) - Number(start[i] ?? 0)) * p);
+  const current = { ...mechanism, pos };
+  const sockets = getMechanismSockets(current);
+  const knifeTarget = socket === "knife" && mechanism.type === "cut_potato" && mechanism.showKnife === true;
+  if (socket && !knifeTarget && !Object.hasOwn(sockets, socket)) return null;
+  const footprint = getMechanismFootprint(current);
+  const target = knifeTarget
+    ? resolveActorIkTarget({ activeAction: "grab_hold", activeTarget: focusTarget }, shot, p, 0).targetPos
+    : sockets[socket || "center"];
+  return {
+    point: target.map((v, i) => v + Number(stageOrigin[i] ?? 0)),
+    halfWidth: footprint.halfW + Math.abs(target[0] - footprint.x),
+    halfHeight: Math.max(0.05, Math.abs(footprint.maxY - target[1]), Math.abs(target[1] - footprint.minY)),
+    halfDepth: footprint.halfD,
+  };
+}
 
 /**
  * Compute world-space bounding box and centroid from active subject entries.
@@ -757,10 +787,14 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
 
   if (cameraType === "insert" && Array.isArray(opts.insertPoint)) {
     const [ix, iy, iz] = opts.insertPoint;
-    const insertDist = Math.max(2.75, Math.min(3.35, 3.25 - ease * 0.40));
+    const hasFocusSize = Number(opts.insertHalfWidth) > 0 && Number(opts.insertHalfHeight) > 0;
+    const tangent = Math.tan((effectiveFov * Math.PI) / 360);
+    const insertDist = hasFocusSize
+      ? Math.max(0.6, Number(opts.insertHalfWidth) / (tangent * aspect * 0.72), Number(opts.insertHalfHeight) / (tangent * 0.72)) + Math.max(0, Number(opts.insertHalfDepth) || 0)
+      : Math.max(2.75, Math.min(3.35, 3.25 - ease * 0.40));
     const raw = {
-      position: [ix + 0.35 * (1 - ease), Math.max(0.55, iy + 0.45), iz + insertDist],
-      target: [ix, Math.max(0.25, iy), iz],
+      position: hasFocusSize ? [ix, iy, iz + insertDist] : [ix + 0.35 * (1 - ease), Math.max(0.55, iy + 0.45), iz + insertDist],
+      target: hasFocusSize ? [ix, iy, iz] : [ix, Math.max(0.25, iy), iz],
     };
     return finalize(raw);
   }

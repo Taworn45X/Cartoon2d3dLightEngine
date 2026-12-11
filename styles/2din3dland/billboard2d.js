@@ -426,7 +426,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const qp = Math.round(progress * 120) / 120;
     const qap = Math.round(actionProgress * 120) / 120;
     const qIk = ik
-      ? `${ik.mode}:${ik.side}:${Math.round(Number(ik.aimAngle2D ?? 0) * 60)}:${Math.round(Number(ik.crankPhase ?? 0) * 30)}`
+      ? `${ik.mode}:${ik.side}:${Math.round(Number(ik.aimAngle2D ?? 0) * 60)}:${Math.round(Number(ik.crankPhase ?? 0) * 30)}:${ik.handCardPosition?.map((n) => Math.round(n * 100)).join(",") ?? ""}`
       : "none";
     const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}`;
 

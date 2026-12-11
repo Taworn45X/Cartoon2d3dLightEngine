@@ -84,6 +84,31 @@ function smoothstep(v) {
   return c * c * (3 - 2 * c);
 }
 
+/** Smooth 0 -> 1 -> 0 envelope peaking at `transferProgress` inside an interaction step. */
+export function computeTransferReachWeight(actionProgress, transferProgress = 0.5) {
+  const u = clamp01(actionProgress);
+  const tu = clamp01(transferProgress);
+  if (u <= tu) {
+    return smoothstep(u / Math.max(0.02, tu));
+  }
+  return smoothstep((1 - u) / Math.max(0.02, 1 - tu));
+}
+
+function resolvePutDownTargetPos(step, actorAtEv, propPlacements) {
+  if (step.onProp && propPlacements.has(step.onProp)) {
+    const pl = propPlacements.get(step.onProp);
+    const surf = getPropSurfacePoint(pl, pl.rendererType);
+    return [surf.x, surf.y, surf.z];
+  }
+  if (step.placePos) {
+    return [Number(step.placePos[0]), Number(step.placePos[1] ?? 0), Number(step.placePos[2])];
+  }
+  const ax = actorAtEv ? actorAtEv.x : 0;
+  const az = actorAtEv ? actorAtEv.z : 0;
+  const yaw = actorAtEv ? actorAtEv.rotationY : 0;
+  return [+(ax + Math.sin(yaw) * 0.35).toFixed(4), 0, +(az + Math.cos(yaw) * 0.35).toFixed(4)];
+}
+
 /** Normalized action progress where a thrown object strikes its target. */
 export const THROW_IMPACT_U = 0.82;
 /** Normalized action progress where a cast_spell beam reaches its target. */
@@ -425,6 +450,7 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
   let isWalking = false;
   let activeAction = null;
   let actionProgress = 0;
+  let actionTransferProgress = 0.5;
   let activePose = actor.pose || shot?.pose || init.pose || "idle";
   let activeTarget = null;
   let activeObject = null;
@@ -995,8 +1021,10 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
 
     // pick_up / hand_over / put_down / hold / look_at / point_at / grab_hold / crank_target / drop_spill / throw_at / splash_throw / sword_clash / staff_strike / cast_spell / lift_heavy / shove
     if (evalP >= st.start && evalP <= st.end) {
+      const dur = Math.max(0.001, st.end - st.start);
       activeAction = st.type;
-      actionProgress = clamp01((evalP - st.start) / (st.end - st.start));
+      actionProgress = clamp01((evalP - st.start) / dur);
+      actionTransferProgress = clamp01((st.transferAt - st.start) / dur);
       activeTarget = st.target;
       activeObject = st.object;
       activeTargetPos = Array.isArray(st.target) && st.target.length >= 3
@@ -1010,6 +1038,47 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
       else if (st.type === "lift_heavy") activePose = "lift_heavy";
     } else if (evalP > st.end && st.type === "lift_heavy") {
       activePose = st.pose || "lift_heavy";
+    } else if (evalP > st.end && (st.type === "pick_up" || st.type === "put_down") && sitBlend < 0.2) {
+      let fx = null;
+      let fz = null;
+      if (st.type === "pick_up" && st.object) {
+        const carried = carryOver?.items?.get(st.object);
+        const itemSpec = shot?.items?.find((it) => it && it.id === st.object);
+        if (itemSpec && itemSpec.reset === true) {
+          if (itemSpec.onProp && propPlacements.has(itemSpec.onProp)) {
+            const pl = propPlacements.get(itemSpec.onProp);
+            fx = itemSpec.x !== undefined ? Number(itemSpec.x) : pl.x;
+            fz = itemSpec.z !== undefined ? Number(itemSpec.z) : pl.z;
+          } else {
+            fx = Number(itemSpec.x ?? 0);
+            fz = Number(itemSpec.z ?? 0);
+          }
+        } else if (carried?.restPos) {
+          fx = carried.restPos[0];
+          fz = carried.restPos[2];
+        } else if (itemSpec) {
+          if (itemSpec.onProp && propPlacements.has(itemSpec.onProp)) {
+            const pl = propPlacements.get(itemSpec.onProp);
+            fx = itemSpec.x !== undefined ? Number(itemSpec.x) : pl.x;
+            fz = itemSpec.z !== undefined ? Number(itemSpec.z) : pl.z;
+          } else {
+            fx = Number(itemSpec.x ?? 0);
+            fz = Number(itemSpec.z ?? 0);
+          }
+        }
+      } else if (st.type === "put_down") {
+        if (st.onProp && propPlacements.has(st.onProp)) {
+          const pl = propPlacements.get(st.onProp);
+          fx = pl.x;
+          fz = pl.z;
+        } else if (st.placePos) {
+          fx = Number(st.placePos[0]);
+          fz = Number(st.placePos[2]);
+        }
+      }
+      if (fx !== null && fz !== null && Math.hypot(fx - x, fz - z) > 1e-4) {
+        rotationY = Math.atan2(fx - x, fz - z);
+      }
     }
   }
 
@@ -1023,6 +1092,7 @@ function evaluateActorAt(actorId, base, steps, shot, propPlacements, actorBasePl
     isWalking,
     activeAction,
     actionProgress,
+    actionTransferProgress,
     pose: activePose,
     sitBlend,
     seatHeight,
@@ -1176,9 +1246,20 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
 
   events.sort((a, b) => a.at - b.at);
   for (const ev of events) {
-    if (p < ev.at) continue;
     const it = itemStates.get(ev.itemId);
     if (!it) continue;
+    if (p >= ev.step.start && p <= ev.step.end) {
+      const stActor = actorStates.get(ev.actorId);
+      if (stActor) {
+        if (ev.kind === "pick_up") {
+          stActor.activeTargetPos = [...it.restPos];
+        } else if (ev.kind === "put_down") {
+          const actorAtEv = getActorPoseAt(ev.actorId, ev.at);
+          stActor.activeTargetPos = resolvePutDownTargetPos(ev.step, actorAtEv, propPlacements);
+        }
+      }
+    }
+    if (p < ev.at) continue;
 
     if (ev.kind === "pick_up") {
       if (it.owner !== null && it.owner !== ev.actorId) {
@@ -1259,19 +1340,7 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
         continue;
       }
       const actorAtEv = getActorPoseAt(ev.actorId, ev.at);
-      let targetPos = null;
-      if (ev.step.onProp && propPlacements.has(ev.step.onProp)) {
-        const pl = propPlacements.get(ev.step.onProp);
-        const surf = getPropSurfacePoint(pl, pl.rendererType);
-        targetPos = [surf.x, surf.y, surf.z];
-      } else if (ev.step.placePos) {
-        targetPos = [Number(ev.step.placePos[0]), Number(ev.step.placePos[1] ?? 0), Number(ev.step.placePos[2])];
-      } else {
-        const ax = actorAtEv ? actorAtEv.x : 0;
-        const az = actorAtEv ? actorAtEv.z : 0;
-        const yaw = actorAtEv ? actorAtEv.rotationY : 0;
-        targetPos = [+(ax + Math.sin(yaw) * 0.35).toFixed(4), 0, +(az + Math.cos(yaw) * 0.35).toFixed(4)];
-      }
+      const targetPos = resolvePutDownTargetPos(ev.step, actorAtEv, propPlacements);
       if (actorAtEv) {
         const dist = Math.hypot(actorAtEv.x - targetPos[0], actorAtEv.z - targetPos[2]);
         if (dist > REACH_LIMITS.put_down) {
@@ -1422,6 +1491,27 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
     st.z = +(st.z + (dz / sep) * close * w).toFixed(4);
   }
 
+  // 4b1. pick_up / put_down reach weight & smooth step-in so hand socket reaches target without gap
+  for (const [actorId, st] of actorStates.entries()) {
+    if (st.activeAction !== "pick_up" && st.activeAction !== "put_down") continue;
+    const rw = computeTransferReachWeight(st.actionProgress, st.actionTransferProgress);
+    st.reachWeight = rw;
+    if (rw <= 0 || st.sitBlend >= 0.2 || st.ridingVehicle || !st.activeTargetPos) continue;
+    const dx = st.activeTargetPos[0] - st.x;
+    const dz = st.activeTargetPos[2] - st.z;
+    const horizD = Math.hypot(dx, dz);
+    const maxReach = REACH_LIMITS[st.activeAction] ?? 1.5;
+    if (horizD < 1e-4 || horizD > maxReach + 0.01) continue;
+    const base = actorBasePlacements.get(actorId);
+    const bodyH = (base?.height ?? 1.0) * (base?.scale ?? 1.0);
+    const desiredHoriz = 0.46 * bodyH;
+    const stepDist = Math.max(0, horizD - desiredHoriz) * rw;
+    if (stepDist > 0) {
+      st.x = +(st.x + (dx / horizD) * stepDist).toFixed(4);
+      st.z = +(st.z + (dz / horizD) * stepDist).toFixed(4);
+    }
+  }
+
   // 4b2. dragged trailing behind dragger when dragged has no explicit from/to/waypoints
   const DRAG_OVERRIDDEN_TYPES = new Set([
     "walk", "run", "walk_in", "approach_walk", "approach_run", "sit_talk", "stand_up",
@@ -1533,7 +1623,6 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       (isIkAction ? st.activeTarget : null) ||
       (st.activeAction === "hand_over" ? st.activeTarget : null) ||
       (st.activeAction === "pick_up" ? st.activeObject : null) ||
-      (st.activeAction === "put_down" ? st.activeTarget : null) ||
       (TARGETED_LOOK_ACTIONS.includes(st.activeAction) ? st.activeTarget : null);
 
     let targetPos = null;
@@ -1550,8 +1639,26 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       } else {
         targetPos = resolveMechanismTargetPos(shot?.mechanisms, targetId);
       }
-    } else if (st.activeTargetPos && (TARGETED_LOOK_ACTIONS.includes(st.activeAction) || isIkAction)) {
+    } else if (st.activeTargetPos && (TARGETED_LOOK_ACTIONS.includes(st.activeAction) || isIkAction || st.activeAction === "put_down")) {
       targetPos = [st.activeTargetPos[0], st.activeTargetPos[2]];
+    }
+
+    const faceTargetPos =
+      (st.activeAction === "pick_up" || st.activeAction === "put_down") && st.activeTargetPos
+        ? [st.activeTargetPos[0], st.activeTargetPos[2]]
+        : targetPos;
+
+    if (faceTargetPos && ["hand_over", "pick_up", "put_down", ...TARGETED_LOOK_ACTIONS].includes(st.activeAction) && st.sitBlend < 0.2) {
+      const faceWorldYaw = Math.atan2(faceTargetPos[0] - st.x, faceTargetPos[1] - st.z);
+      let faceRelYaw = faceWorldYaw - st.rotationY;
+      while (faceRelYaw > Math.PI) faceRelYaw -= Math.PI * 2;
+      while (faceRelYaw < -Math.PI) faceRelYaw += Math.PI * 2;
+      if (Math.abs(faceRelYaw) > 0.02) {
+        const turnWindow = st.activeAction === "pick_up" || st.activeAction === "put_down"
+          ? Math.max(0.08, Math.min(0.35, (st.actionTransferProgress ?? 0.5) * 0.7))
+          : 1 / 3;
+        st.rotationY = lerpAngle(st.rotationY, faceWorldYaw, smoothstep(clamp01(st.actionProgress / turnWindow)));
+      }
     }
 
     if (targetPos) {
@@ -1560,9 +1667,8 @@ export function evaluateShotInteractions(shot, propPlacements, actorBasePlacemen
       while (relYaw > Math.PI) relYaw -= Math.PI * 2;
       while (relYaw < -Math.PI) relYaw += Math.PI * 2;
       st.lookAtYaw = Math.max(-0.85, Math.min(0.85, relYaw));
-      if (["hand_over", "pick_up", ...TARGETED_LOOK_ACTIONS].includes(st.activeAction) && Math.abs(relYaw) > 0.2 && st.sitBlend < 0.2) {
-        st.rotationY = lerpAngle(st.rotationY, worldYaw, smoothstep(clamp01(st.actionProgress * 3)));
-        st.lookAtYaw = Math.max(-0.6, Math.min(0.6, worldYaw - st.rotationY));
+      if (["hand_over", "pick_up", "put_down", ...TARGETED_LOOK_ACTIONS].includes(st.activeAction)) {
+        st.lookAtYaw = Math.max(-0.6, Math.min(0.6, relYaw));
       }
     } else if (actor.lookAt === "left") {
       st.lookAtYaw = -0.45;

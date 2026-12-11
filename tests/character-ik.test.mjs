@@ -4,6 +4,7 @@ import { evaluateRotatorAngle } from "../styles/3d-diorama/explainer-props.js";
 import {
   IK_ACTION_NAMES,
   solveTwoBoneArmIK,
+  solveTorsoLocalReachIK,
   resolveActorIkTarget,
   applyArmIkToRig3D,
 } from "../styles/3d-diorama/character-ik.js";
@@ -113,6 +114,24 @@ test("resolveActorIkTarget supports point_at, grab_hold, and mechanism.socket ta
   assert.deepEqual(grabIk.targetPos, [-0.2, 0.9, 0.25]);
 });
 
+test("grab_hold follows a moving mechanism throughout the shot", () => {
+  const shot = { mechanisms: [{ id: "food", type: "cut_potato", pos: [0, 1, 0], posTo: [0.6, 1, 0] }] };
+  const actor = { x: -0.4, y: 0, z: 0, activeAction: "grab_hold", activeTarget: "food" };
+  const start = resolveActorIkTarget(actor, shot, 0, 0);
+  const middle = resolveActorIkTarget(actor, shot, 0.5, 1);
+  const end = resolveActorIkTarget(actor, shot, 1, 2);
+  assert.ok(Math.abs(middle.targetPos[0] - start.targetPos[0] - 0.3) < 1e-6);
+  assert.ok(Math.abs(end.targetPos[0] - start.targetPos[0] - 0.6) < 1e-6);
+});
+
+test("grab_hold follows the descending potato knife grip", () => {
+  const shot = { mechanisms: [{ id: "food", type: "cut_potato", pos: [0, 0.5, 0], scale: 1, showKnife: true }] };
+  const actor = { x: -0.4, y: 0, z: 0, activeAction: "grab_hold", activeTarget: "food.knife" };
+  const start = resolveActorIkTarget(actor, shot, 0, 0);
+  const end = resolveActorIkTarget(actor, shot, 1, 2);
+  assert.ok(Math.abs(end.targetPos[1] - start.targetPos[1] + 0.48) < 1e-6);
+});
+
 test("resolveActorIkTarget crank_target orbits crank handle synced with evaluateRotatorAngle", () => {
   const shot = {
     durationSec: 3,
@@ -156,4 +175,47 @@ test("applyArmIkToRig3D applies rotations to both rig.rightArm and rig.rightShou
   assert.equal(applyArmIkToRig3D(rigChar3dStyle, { ...sol, active: true, blend: 0.5 }, "left"), true);
   assert.ok(Math.abs(rigChar3dStyle.leftShoulder.rotation.x - sol.shoulderRotX * 0.5) < 1e-6);
   assert.ok(Math.abs(rigChar3dStyle.leftElbow.rotation.x - sol.elbowRotX * 0.5) < 1e-6);
+});
+
+test("solveTorsoLocalReachIK accounts for elbow and forward handSocket offset via FK", () => {
+  const rotX = (v, a) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c];
+  };
+  const rotY = (v, a) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+  };
+  const rotZ = (v, a) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]];
+  };
+
+  const elbowPos = [0, -0.21, 0];
+  const socketPos = [0, -0.238, 0.051212];
+  for (const [side, shoulderPos, target] of [
+    ["right", [0.264, 0.415, 0], [0.05, 0.17, 0.25]],
+    ["left", [-0.264, 0.415, 0], [-0.04, 0.16, 0.24]],
+  ]) {
+    const sol = solveTorsoLocalReachIK(shoulderPos, elbowPos, socketPos, target, side, 1);
+    assert.equal(sol.active, true);
+    assert.equal(sol.clamped, false);
+    const forearmInShoulder = rotX(socketPos, sol.elbowRotX);
+    const sumInShoulder = [
+      elbowPos[0] + forearmInShoulder[0],
+      elbowPos[1] + forearmInShoulder[1],
+      elbowPos[2] + forearmInShoulder[2],
+    ];
+    const fkShoulder = rotX(rotY(rotZ(sumInShoulder, sol.shoulderRotZ), sol.shoulderRotY), sol.shoulderRotX);
+    const handInTorso = [
+      shoulderPos[0] + fkShoulder[0],
+      shoulderPos[1] + fkShoulder[1],
+      shoulderPos[2] + fkShoulder[2],
+    ];
+    const err = Math.hypot(handInTorso[0] - target[0], handInTorso[1] - target[1], handInTorso[2] - target[2]);
+    assert.ok(err < 1e-4, `${side} hand FK error ${err}: got ${handInTorso}, expected ${target}`);
+  }
 });

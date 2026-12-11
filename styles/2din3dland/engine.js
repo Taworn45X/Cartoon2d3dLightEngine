@@ -63,6 +63,7 @@ import {
   trackActiveSubjectBounds,
   evaluate2d3dCamera,
   evaluateCameraBeats,
+  resolveMechanismCameraFocus,
 } from "./camera2d3d.js";
 import { collectActiveFxCards, updateFxCardMeshes } from "./fxCards.js";
 import {
@@ -84,6 +85,7 @@ import {
   interpolateCameraGlide,
 } from "../3d-diorama/stages-macro.js";
 import { resolveActorIkTarget } from "../3d-diorama/character-ik.js";
+import { projectContactToCard } from "./interaction-contact.js";
 import {
   resolvePropGlbUrl,
   preloadPropGlb,
@@ -1372,9 +1374,13 @@ export function seek(t, shot, ctx = {}) {
     const evalDuration = durFromCtx || durFromShot || 3.0;
 
     let insertPoint = null;
+    let mechanismFocus = null;
     const focusTgt = shotObj?.focusTarget;
     if (focusTgt && solved) {
-      if (focusTgt === "feet" || focusTgt === "face") {
+      mechanismFocus = resolveMechanismCameraFocus(shotObj, focusTgt, evalProgress, itemStageCfg.subjectOrigin);
+      if (mechanismFocus) {
+        insertPoint = mechanismFocus.point;
+      } else if (focusTgt === "feet" || focusTgt === "face") {
         const firstSt = [...solved.actorStates.values()][0];
         if (firstSt) insertPoint = [firstSt.x, firstSt.y + (focusTgt === "face" ? 1.55 : 0.22), firstSt.z];
       } else if (solved.actorStates.has(focusTgt)) {
@@ -1445,6 +1451,9 @@ export function seek(t, shot, ctx = {}) {
       shotDuration: evalDuration,
       kickAt: shotObj?.kickAt,
       insertPoint,
+      insertHalfWidth: mechanismFocus?.halfWidth,
+      insertHalfHeight: mechanismFocus?.halfHeight,
+      insertHalfDepth: mechanismFocus?.halfDepth,
       punchPush: hasAccentWords && evalCtx.phase === "speech",
     };
     const evaluated = evaluateCameraBeats(
@@ -2109,6 +2118,11 @@ export function seek(t, shot, ctx = {}) {
           ...ikRaw,
           aimAngle2D: Math.atan2(ikScreenDy, ikScreenDx),
         };
+        if (ikRaw.mode === "grab_hold") {
+          rig.faceCamera(camera.position);
+          const contact = projectContactToCard(THREE, camera, item.group, rig.cardMesh, ikRaw.targetPos);
+          if (contact) effectiveIk.handCardPosition = contact;
+        }
         if (!actorBase?.facing && Math.abs(dotRight) <= 0.35) {
           effectiveFacingDir = ikScreenDx < -0.05 ? -1 : 1;
         }
