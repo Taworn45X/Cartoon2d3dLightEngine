@@ -20,10 +20,10 @@ description: Use when authoring storyboard.json, running validate, synthesizing 
 | :--- | :--- |
 | Doctor | `<cli> doctor` |
 | Init Starter | `<cli> init <slug> [--style 2d-sketch\|2d-atmos\|3d-diorama\|2din3dland] [--template comedy\|horror\|action\|explainer\|street_race] [--force]` *(beat blueprint — always replace plot/scenes/outfits/dialogue for each new story)* |
-| Validate | `<cli> validate <storyboard.json\|dir> [--fix]` *(`--fix` auto-snaps enum typos, strips forbidden architecture props on prebuilt stages, upgrades static `running`/`walking` poses, fills missing `id`/`key`, and spreads overlapping `at` slots)* |
+| Validate | `<cli> validate <storyboard.json\|dir> [--fix] [--strict]` *(`--fix` auto-snaps enum typos, strips forbidden architecture props on prebuilt stages, upgrades static `running`/`walking` poses, fills missing `id`/`key`, and spreads overlapping `at` slots; `--strict` fails on any anti-slop warning)* |
 | Lock Assets | `<cli> lock <storyboard.json\|dir> [--seed <int>]` |
-| Voice | `<cli> voice <storyboard.json\|dir> [--force] [--tempo <n>]` |
-| One-Cmd Make | `<cli> make <storyboard.json\|dir> [--draft] [--force] [--max-duration <sec>]` *(use `--draft` for fast 540×960 @ 15fps QA)* |
+| Voice | `<cli> voice <storyboard.json\|dir> [--force] [--tempo <n>] [--strict]` |
+| One-Cmd Make | `<cli> make <storyboard.json\|dir> [--draft] [--force] [--strict] [--max-duration <sec>]` *(use `--draft` for fast 540×960 @ 15fps QA)* |
 | Render / Frames | `<cli> render <storyboard.json\|dir> [--draft] [--out <mp4>] [--max-duration <sec>]` / `<cli> frames <storyboard.json\|dir>` |
 | 2D Rust Binary | `engine-2d --storyboard <path> --timing <path> --out <out.mp4\|.svg> [--frame <n>]` *(Docker: `--entrypoint engine-2d lightengine ...`)* |
 | Safe-Area QA | `node core/qa/safe-area.mjs --storyboard <path> [--timing <path>] [--style <name>]` |
@@ -70,6 +70,7 @@ Load ONLY the reference needed for the current step (each <700 tokens):
 - **Directing Plan:** `skills/lightengine-core/references/directing-plan.md` (World Rule -> Per-Beat Table -> Living Places -> 4-Question Actor Check -> Opening Proof Gate)
 - **Story & Hook:** `skills/lightengine-core/references/script-and-hook.md` (3s hook, <=55 Thai chars/shot, `t`/`say`/gender match, natural closing)
 - **Genre Craft:** `skills/lightengine-core/references/genre-craft.md` (`2d-sketch` explainer arc, `2d-atmos` horror "tell don't show" + safeguards, `3d-diorama` landmarks & continuity)
+- **Anti-Slop & Scope Control:** `skills/lightengine-core/references/anti-slop-and-scope-control.md` *(READ BEFORE AUTHORING: Verb-to-Visual Binding, Scope Lock, Named Thai Speakers, Math/Clock Audit & all 11 `validate --strict` guardrails)*
 - **QA & Fixes:** `skills/lightengine-core/references/qa-and-troubleshooting.md` (mandatory 6-point `sheet.jpg` gate + fast error table)
 - **Full Brain SOP:** `LightEngineBrain/05_Procedural_Memory/SOP_Medium_Model_Short_Video_Playbook.md`
 
@@ -92,5 +93,5 @@ Load ONLY the reference needed for the current step (each <700 tokens):
 - **`[accent]` / `[!red pill!]`**: Wrap keyword in `[...]` for gold `#ffd23f` (Tier 1), or `[!...!]` for white bold inside `#dc2626` red pill (Tier 2); both markers are stripped before TTS & length checks.
 - **`say`**: Spoken Thai phonetic override for digits/English/abbreviations; LCS maps timings back to `t`.
 - **`pause`**: Pre-speech silence (`0..30`s). `pause >= music.hushPauseSec` (default `1.5`) creates `hushWindows` ducking music to `0.12`.
-- **Anti-Slop Guardrails**: Always set `"speaker": "narrator"` on narration shots (`[missing-speaker]`), move/pose characters across shots instead of leaving them motionless (`[static-actors-all-shots]`), avoid `pause > 0.4` on >2 shots (reserve long pauses for intentional silent beats), alternate `camera`/`scene` (never 3+ identical `scene+camera` shots in a row), and default locally to `provider: "omnivoice"`.
+- **Anti-Slop Guardrails (`validate --strict`):** Always run `validate <path> --strict` before rendering (read `references/anti-slop-and-scope-control.md`). Enforces: `"speaker": "narrator"` on narration shots (`[missing-speaker]`), closed-mouth expressions on narrator shots (`[narrator-open-mouth-expression]`), real Thai `speakerLabel` names not `"เธอ"/"เขา"/"hero"` (`[generic-speaker-label]`), real `action`/`pose` variety (`[static-actors-all-shots]`), Verb-to-Visual binding for phone/walk/door/sleep (`[verb-visual-mismatch]`), monotonic HUD clocks (`[hud-time-regression]`), both `[gold]` and `[!red pill!]` emphasis (`[missing-caption-emphasis]`), `pause <= 0.4` on normal beats (`[excessive-pauses]`), alternating `camera`/`scene` (`[repetitive-framing]`), numeric visual proof (`[missing-visual-proof]`), and default locally to `provider: "omnivoice"`.
 - **`sfx`**: String or string[] from `tick, pop, blip, ding, chime, whoosh, knock, thud, footstep, coin, sparkle, stamp, reveal`. Syntax: `"<name>[@w:<word>|<offsetSec>][|<pan>*<gain>]"` (`pan`: `L`, `R`, or `-1..1`). Scene cuts auto-add `whoosh`.

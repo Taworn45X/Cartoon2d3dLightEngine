@@ -71,6 +71,12 @@ async function cmdValidate(args) {
     }
     process.exit(1);
   }
+  if (flags.strict && res.warnings.length > 0) {
+    console.error(
+      `STRICT FAILED (${res.warnings.length} warning(s)): resolve all warnings above before rendering ${sbPath}`
+    );
+    process.exit(1);
+  }
   console.log(
     `OK (${res.elapsedMs} ms): ${sbPath} [${res.storyboard.style}/${res.storyboard.mood}, ${res.storyboard.shots.length} shot(s)]`
   );
@@ -83,6 +89,13 @@ async function cmdVoice(args) {
   if (!res.ok) {
     console.error(`Validation failed for ${sbPath}:`);
     for (const err of res.errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+  if (flags.strict && res.warnings.length > 0) {
+    for (const w of res.warnings) console.warn(`WARN: ${w}`);
+    console.error(
+      `STRICT FAILED (${res.warnings.length} warning(s)): resolve all warnings above before rendering ${sbPath}`
+    );
     process.exit(1);
   }
 
@@ -355,11 +368,11 @@ function printHelp() {
 
 Usage:
   node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama|2din3dland] [--template comedy|horror|action|explainer|street_race] [--force]
-  node core/cli.mjs validate <storyboard.json> [--fix]
+  node core/cli.mjs validate <storyboard.json> [--fix] [--strict]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
-  node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>]
+  node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict]
   node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft] [--2k]
-  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k]
+  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k] [--strict]
   node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
   node core/cli.mjs doctor`);
 }

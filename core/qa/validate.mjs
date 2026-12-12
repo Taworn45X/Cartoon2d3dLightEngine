@@ -1955,10 +1955,17 @@ export function validateStoryboard(input, options = {}) {
 
     const isThaiStoryboard = sb.shots.some((s) => isObj(s) && isStr(s.t) && /[\u0E00-\u0E7F]/u.test(s.t));
     const hasCaptionEmphasis = sb.shots.some((s) => isObj(s) && isStr(s.t) && /\[[^\]]+\]/.test(s.t));
-    if (isThaiStoryboard && sb.shots.length >= 6 && usesStoryHud && !hasCaptionEmphasis) {
-      warnings.push(
-        `shots: [missing-caption-emphasis] Thai Story HUD storyboard (${sb.shots.length} shots) has zero [...] or [!...!] caption highlight markers in shot.t.`
-      );
+    const hasRedPillEmphasis = sb.shots.some((s) => isObj(s) && isStr(s.t) && /\[![^!\]]+!\]/.test(s.t));
+    if (isThaiStoryboard && sb.shots.length >= 6 && usesStoryHud) {
+      if (!hasCaptionEmphasis) {
+        warnings.push(
+          `shots: [missing-caption-emphasis] Thai Story HUD storyboard (${sb.shots.length} shots) has zero [...] or [!...!] caption highlight markers in shot.t.`
+        );
+      } else if (!hasRedPillEmphasis) {
+        warnings.push(
+          `shots: [missing-caption-emphasis] Thai Story HUD storyboard (${sb.shots.length} shots) uses [gold] but has zero Tier-2 [!red pill!] punchline markers in shot.t.`
+        );
+      }
     }
 
     const hasVoiceCast = isObj(sb.voice?.cast) && Object.keys(sb.voice.cast).length > 0;
@@ -1984,10 +1991,133 @@ export function validateStoryboard(input, options = {}) {
         const hasAnyAction = allActors.some((a) => isStr(a.action));
         const hasAnySequence = allActors.some((a) => Array.isArray(a.sequence) && a.sequence.length > 0);
         const distinctPoses = new Set(allActors.map((a) => (isStr(a.pose) ? a.pose.trim() : "idle")));
-        if (!hasAnyAction && !hasAnySequence && distinctPoses.size <= 1) {
+        if ((!hasAnyAction && !hasAnySequence) || distinctPoses.size <= 1) {
           warnings.push(
-            `shots: [static-actors-all-shots] ${sb.shots.length} shots include ${allActors.length} actor placement(s) with zero actor.action, zero actor.sequence, and <= 1 distinct pose; add actions, sequences, or varied poses so characters feel alive.`
+            `shots: [static-actors-all-shots] ${sb.shots.length} shots include ${allActors.length} actor placement(s) with no actions/sequences or <= 1 distinct pose; add actions (walk/run/sit_talk/point_at/hold) and varied poses so characters feel alive.`
           );
+        }
+      }
+    }
+
+    const GENERIC_SPEAKER_LABELS = new Set([
+      "เธอ", "เขา", "ฉัน", "ผม", "คุณ", "ผู้ชาย", "ผู้หญิง", "คนพากย์",
+      "hero", "narrator", "character", "actor", "he", "she", "you", "me",
+    ]);
+    const PHONE_VERB_RE = /(?:เลื่อนจอ|ไถจอ|ดูมือถือ|เล่นมือถือ|กดมือถือ|โทร\s*\d+)/u;
+    const MOVE_VERB_RE = /(?:วิ่ง|พุ่งเข้า|เดินไป|เดินชน|เดินเข้า|เดินออก)/u;
+    const DOOR_VERB_RE = /(?:เปิดประตู|ประตูเปิด)/u;
+    const SLEEP_VERB_RE = /(?:นอนหลับ|นอนไป|เข้านอน|นอนชด|นอนอยู่)/u;
+    const MOVE_ACTIONS = new Set(["walk", "run", "walk_in", "approach_walk", "approach_run", "knockback", "fall_down"]);
+    const RESTING_POSES = new Set(["sitting", "fall_down", "crouch", "kneel", "knockback"]);
+    const OPEN_MOUTH_NARRATOR_EXPRS = new Set(["shock", "sleepy"]);
+
+    const clockEntries = [];
+    for (let i = 0; i < sb.shots.length; i++) {
+      const s = sb.shots[i];
+      if (!isObj(s)) continue;
+      const sid = s.id || s.key || `#${i}`;
+      const shotActors = Array.isArray(s.actors) ? s.actors.filter(isObj) : [];
+      const shotProps = Array.isArray(s.props) ? s.props.filter(isObj) : [];
+
+      if (isStr(s.speakerLabel) && GENERIC_SPEAKER_LABELS.has(s.speakerLabel.trim().toLowerCase())) {
+        warnings.push(
+          `shots[${i}] (${sid}): [generic-speaker-label] speakerLabel "${s.speakerLabel.trim()}" is a generic pronoun/placeholder; use a real Thai character name (e.g. "แก่น", "มิ้นท์", "ต้น").`
+        );
+      }
+
+      const isNarratorShot =
+        (isStr(s.speaker) && s.speaker.trim().toLowerCase() === "narrator") ||
+        (!isStr(s.speaker) && storyboardHasCastOrSpeakers);
+      if (isNarratorShot && shotActors.length > 0) {
+        const gaping = shotActors.find(
+          (a) => a.talking !== true && isStr(a.expression) && OPEN_MOUTH_NARRATOR_EXPRS.has(a.expression.trim().toLowerCase())
+        );
+        if (gaping) {
+          warnings.push(
+            `shots[${i}] (${sid}): [narrator-open-mouth-expression] actor "${gaping.id || gaping.cast || "?"}" uses open-mouth expression "${gaping.expression}" on a narrator shot; use a closed-mouth expression ("serious", "scared", "tired", "sad", "surprised") unless talking: true.`
+          );
+        }
+      }
+
+      if (isStr(s.t) && shotActors.length > 0) {
+        const plainT = stripAccentMarkers(s.t);
+        const actorActions = new Set();
+        for (const a of shotActors) {
+          if (isStr(a.action)) actorActions.add(a.action.trim());
+          if (Array.isArray(a.sequence)) {
+            for (const step of a.sequence) {
+              if (isObj(step) && isStr(step.action)) actorActions.add(step.action.trim());
+            }
+          }
+        }
+        if (PHONE_VERB_RE.test(plainT)) {
+          const hasPhone =
+            shotActors.some((a) => isStr(a.hold) && /phone/i.test(a.hold)) ||
+            shotProps.some((pr) => isStr(pr.type) && /phone/i.test(pr.type));
+          if (!hasPhone) {
+            warnings.push(
+              `shots[${i}] (${sid}): [verb-visual-mismatch] narration mentions phone/scrolling/calling without an actor holding "phone" (add hold: "phone" or a phone prop).`
+            );
+          }
+        }
+        if (MOVE_VERB_RE.test(plainT)) {
+          const hasMove =
+            [...actorActions].some((act) => MOVE_ACTIONS.has(act)) ||
+            shotActors.some((a) => isStr(a.pose) && (a.pose === "walking" || a.pose === "running"));
+          if (!hasMove) {
+            warnings.push(
+              `shots[${i}] (${sid}): [verb-visual-mismatch] narration describes walking/running/bumping without a movement action (walk/run/walk_in) on any actor.`
+            );
+          }
+        }
+        if (DOOR_VERB_RE.test(plainT) && !actorActions.has("open_door")) {
+          warnings.push(
+            `shots[${i}] (${sid}): [verb-visual-mismatch] narration mentions opening a door without action: "open_door".`
+          );
+        }
+        if (SLEEP_VERB_RE.test(plainT)) {
+          const anyResting = shotActors.some(
+            (a) =>
+              (isStr(a.pose) && RESTING_POSES.has(a.pose.trim())) ||
+              a.action === "sit_talk" ||
+              a.action === "fall_down" ||
+              isStr(a.seatOn)
+          );
+          if (!anyResting) {
+            warnings.push(
+              `shots[${i}] (${sid}): [verb-visual-mismatch] narration describes sleeping/resting while all actors are standing upright; use pose: "sitting"/"fall_down" or seatOn.`
+            );
+          }
+        }
+      }
+
+      if (isObj(s.contextHud) && isStr(s.contextHud.time)) {
+        const m = s.contextHud.time.trim().match(/^(\d{1,2}):(\d{2})$/);
+        if (m) {
+          const hh = Number(m[1]);
+          const mm = Number(m[2]);
+          if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+            clockEntries.push({ shotIdx: i, sid, raw: s.contextHud.time.trim(), mins: hh * 60 + mm });
+          }
+        }
+      }
+    }
+
+    if (clockEntries.length >= 3) {
+      let forwardSteps = 0;
+      for (let k = 1; k < clockEntries.length; k++) {
+        if (clockEntries[k].mins > clockEntries[k - 1].mins) forwardSteps += 1;
+      }
+      if (forwardSteps > 0) {
+        for (let k = 1; k < clockEntries.length; k++) {
+          const prev = clockEntries[k - 1];
+          const curr = clockEntries[k];
+          const isMidnightRollover = prev.mins >= 22 * 60 && curr.mins <= 5 * 60;
+          if (prev.mins - curr.mins > 60 && !isMidnightRollover) {
+            warnings.push(
+              `shots[${curr.shotIdx}] (${curr.sid}): [hud-time-regression] contextHud.time jumped backward from "${prev.raw}" to "${curr.raw}" without crossing midnight.`
+            );
+          }
         }
       }
     }
