@@ -7,7 +7,7 @@ const OFFICE = {
 const AMBIENCE = new Map([
   ["alley", {
     signal: `0.5*${fanNoise}*(0.68+0.18*sin(2*PI*0.47*t)+0.14*sin(2*PI*2.33*t))`,
-    filter: "highpass=f=500,lowpass=f=4400",
+    filter: "highpass=f=220,lowpass=f=1800",
   }],
   ["office", OFFICE],
   ["detective_office", OFFICE],
@@ -17,7 +17,7 @@ const AMBIENCE = new Map([
   }],
   ["thai_market", {
     signal: `0.36*${fanNoise}*(0.62+0.20*sin(2*PI*0.61*t)+0.18*sin(2*PI*1.73*t))+0.018*sin(2*PI*100*t)`,
-    filter: "highpass=f=180,lowpass=f=2200",
+    filter: "highpass=f=120,lowpass=f=1100",
   }],
 ]);
 
@@ -37,7 +37,7 @@ export function resolveAmbienceSpans(windows) {
   return spans;
 }
 
-/** Prepare a delayed -20 LUFS ambience source with short fades at scene boundaries. */
+/** Prepare a delayed -32 LUFS ambience source with short fades at scene boundaries. */
 export function ambienceTrack({ start, end, profile }, index, inputIndex) {
   const duration = end - start;
   const fade = Math.min(0.12, duration / 3);
@@ -48,7 +48,7 @@ export function ambienceTrack({ start, end, profile }, index, inputIndex) {
   const filters = [
     profile.filter,
     "aformat=channel_layouts=stereo",
-    "loudnorm=I=-20:TP=-7:LRA=7",
+    "loudnorm=I=-32:TP=-9:LRA=7",
     "aresample=44100",
     `atrim=duration=${duration}`,
     `afade=t=in:d=${fade}`,

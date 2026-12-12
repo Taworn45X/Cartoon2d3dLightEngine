@@ -1975,6 +1975,31 @@ function updateFootDust(rig, step, effort) {
   dust.material.opacity = 0.42 * (1 - dustAge) ** 2 * effort;
 }
 
+function applyAliveIdlePose(rig, t, ph, breath, holdingSomething, lockHead) {
+  const { hips, torso, head, leftShoulder, leftElbow, rightShoulder, rightElbow } = rig;
+  const shift = Math.sin(t * 0.9 + ph);
+  const armSway = Math.sin(t * 1.4 + ph) * 0.045;
+  hips.position.x = shift * 0.015;
+  torso.rotation.x = breath;
+  torso.rotation.z = shift * 0.025;
+  if (!lockHead) {
+    head.rotation.set(
+      Math.sin(t * 1.1 + ph) * 0.022,
+      Math.sin(t * 0.8 + ph) * 0.08,
+      Math.sin(t * 0.6 + ph) * 0.025
+    );
+  }
+  leftShoulder.rotation.set(armSway, 0, -0.09);
+  leftElbow.rotation.set(-0.22, 0, 0);
+  if (holdingSomething) {
+    rightShoulder.rotation.set(-0.98, -0.12, 0.12);
+    rightElbow.rotation.set(-0.72, 0, 0);
+  } else {
+    rightShoulder.rotation.set(-armSway, 0, 0.09);
+    rightElbow.rotation.set(-0.22, 0, 0);
+  }
+}
+
 /**
  * Deterministic pose + action + interaction animator (pure function of t & progress).
  */
@@ -2019,7 +2044,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   // Reset rig transforms
   scaleRoot.position.set(0, 0, 0);
   scaleRoot.rotation.set(0, 0, 0);
-  hips.position.y = 0.62;
+  hips.position.set(0, 0.62, 0);
   hips.rotation.set(0, 0, 0);
   torso.rotation.set(0, 0, 0);
   torso.scale.set(1 - stretch * 0.48, 1 + stretch, 1 - stretch * 0.48);
@@ -2040,7 +2065,11 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   let swordBladeAngle = null;
   let strikeWeaponAngle = null;
 
-  const breath = Math.sin(t * 2.1 + ph) * 0.02;
+  const breath = Math.sin(t * 2.1 + ph) * 0.032;
+  const talking = Boolean(opts.talking);
+  const hasSpeechAmp = typeof opts.speechAmp === "number" && Number.isFinite(opts.speechAmp);
+  const speechAmp = hasSpeechAmp ? Math.max(0, Math.min(1, opts.speechAmp)) : null;
+  const hasLookAtLock = Boolean((evalState && evalState.lookAtYaw) || group.userData.lookAt);
 
   // 1. Action-driven motion takes priority over static pose
   if (action === "walk" || action === "walk_in") {
@@ -2068,18 +2097,17 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
           applyDrinkingPose(rig, 0.85 + 0.15 * Math.sin(t * 2.8 + ph));
         }
       } else {
-        torso.rotation.x = breath;
-        if (holdingSomething) {
-          rightShoulder.rotation.set(-0.95, -0.1, 0.12);
-          rightElbow.rotation.set(-0.7, 0, 0);
-        }
         if (pose === "carry_backpack") {
           torso.rotation.x = 0.06 + breath;
           applyCarryBackpackArms(rig, Math.sin(t * 2.4 + ph) * 0.03);
         } else if (pose === "hold_hands") {
+          torso.rotation.x = breath;
           applyHoldHandsArms(rig, evalState.holdHandSide || "right", Math.sin(t * 2.2 + ph) * 0.03, holdingSomething, group.userData.holdHand, 0);
         } else if (pose === "drinking" || pose === "drink") {
+          torso.rotation.x = breath;
           applyDrinkingPose(rig, 0.85 + 0.15 * Math.sin(t * 2.8 + ph));
+        } else {
+          applyAliveIdlePose(rig, t, ph, breath, holdingSomething, hasLookAtLock);
         }
       }
     } else {
@@ -2174,11 +2202,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
       rightElbow.rotation.set(-0.72, 0, 0);
     }
   } else if (action === "turn_to") {
-    torso.rotation.x = breath;
-    if (holdingSomething) {
-      rightShoulder.rotation.set(-0.98, -0.12, 0.12);
-      rightElbow.rotation.set(-0.72, 0, 0);
-    }
+    applyAliveIdlePose(rig, t, ph, breath, holdingSomething, hasLookAtLock);
   } else if (action === "sit_talk") {
     const gest = Math.sin(t * 4.2 + ph);
     torso.rotation.x = breath;
@@ -2188,11 +2212,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     leftShoulder.rotation.set(-0.55 - gest * 0.14, 0, -0.14);
     leftElbow.rotation.set(-0.72, 0, 0);
   } else if (action === "look_at") {
-    torso.rotation.x = breath;
-    if (holdingSomething) {
-      rightShoulder.rotation.set(-0.98, -0.12, 0.12);
-      rightElbow.rotation.set(-0.72, 0, 0);
-    }
+    applyAliveIdlePose(rig, t, ph, breath, holdingSomething, true);
   } else if (action === "punch_flurry" || (!action && pose === "punch_flurry")) {
     // Rapid alternating boxing flurry ("huss huss huss!")
     const punch = Math.sin(t * 16.5 + ph);
@@ -2279,20 +2299,20 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
     const bounceY = bounceU < 1 ? Math.sin(bounceU * Math.PI) * (isLaunch ? 0.07 : 0.03) : 0;
     const impactShake = isActive && p >= 0.52 && p < 0.76 ? Math.sin(t * 58 + ph) * 0.055 * (1 - (p - 0.52) / 0.24) : 0;
 
-    scaleRoot.position.y = arcY + bounceY;
-    scaleRoot.rotation.x = -1.44 * fallT;
+    scaleRoot.position.y = arcY + bounceY + 0.06 * fallT;
+    scaleRoot.rotation.x = (-Math.PI / 2) * fallT;
     scaleRoot.rotation.z = impactShake + (isLaunch ? 0.06 * fallT : -0.05 * fallT);
-    hips.position.y = 0.62 - 0.42 * fallT;
+    hips.position.y = 0.62 - 0.50 * fallT;
     torso.rotation.x = -0.18 * (1 - 0.5 * fallT);
     head.rotation.set(-0.28 * (1 - 0.45 * fallT), isActive ? impactShake * 2 : Math.sin(t * 2.2 + ph) * 0.1, impactShake);
-    leftShoulder.rotation.set(-1.35 * fallT, 0.15 * fallT, -0.82 * fallT);
-    rightShoulder.rotation.set(-1.28 * fallT, -0.15 * fallT, 0.88 * fallT);
-    leftElbow.rotation.set(-0.55 * fallT, 0, 0);
-    rightElbow.rotation.set(-0.62 * fallT, 0, 0);
-    leftHip.rotation.set(-0.34 * fallT, 0, -0.14 * fallT);
-    rightHip.rotation.set(-0.22 * fallT, 0, 0.16 * fallT);
-    leftKnee.rotation.x = 0.46 * fallT;
-    rightKnee.rotation.x = 0.34 * fallT;
+    leftShoulder.rotation.set(0.18 * fallT, 0, -0.42 * fallT);
+    rightShoulder.rotation.set(0.14 * fallT, 0, 0.48 * fallT);
+    leftElbow.rotation.set(-0.22 * fallT, 0, 0);
+    rightElbow.rotation.set(-0.24 * fallT, 0, 0);
+    leftHip.rotation.set(0.06 * fallT, 0, -0.10 * fallT);
+    rightHip.rotation.set(0.08 * fallT, 0, 0.12 * fallT);
+    leftKnee.rotation.x = 0.12 * fallT;
+    rightKnee.rotation.x = 0.10 * fallT;
   } else if (action === "ride_moto" || (!action && pose === "ride_moto")) {
     const vib = Math.sin(t * 28 + ph) * 0.012;
     const steer = Math.sin(t * 2.6 + ph) * 0.06;
@@ -2904,13 +2924,9 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
         leftShoulder.rotation.set(0.05, 0, -0.1);
         break;
       case "idle":
+      case "standing":
       default:
-        torso.rotation.x = breath;
-        head.rotation.set(0, Math.sin(t * 0.8 + ph) * 0.08, Math.sin(t * 0.6 + ph) * 0.02);
-        if (holdingSomething) {
-          rightShoulder.rotation.set(-0.98, -0.12, 0.12);
-          rightElbow.rotation.set(-0.72, 0, 0);
-        }
+        applyAliveIdlePose(rig, t, ph, breath, holdingSomething, hasLookAtLock);
         break;
     }
   }
@@ -2921,7 +2937,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   // across the sagittal plane when the selected socket is on the left.
   const itemAction = ["pick_up", "put_down", "hold", "drink", "drinking", "hand_over", "receive", "drop_spill", "throw_at", "splash_throw", "sword_clash", "staff_strike"].includes(action);
   const carryPose = holdingSomething && pose !== "carry_backpack" && pose !== "hold_hands" && (
-    (!action && (pose === "idle" || pose === "drinking" || pose === "drink")) ||
+    (!action && (pose === "idle" || pose === "standing" || pose === "drinking" || pose === "drink")) ||
     ["walk", "walk_in", "turn_to", "look_at", "sit_talk", "stand_up", "zombie_walk", "sneak"].includes(action)
   );
   if (group.userData.holdHand === "left" && (itemAction || carryPose)) {
@@ -2929,6 +2945,58 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
       const { x, y, z } = left.rotation;
       left.rotation.set(right.rotation.x, -right.rotation.y, -right.rotation.z);
       right.rotation.set(x, -y, -z);
+    }
+  }
+
+  // Expressive speech-driven talking gestures in conversational poses (avoiding locomotion, combat, vehicles, held props, and IK overrides)
+  const hitAmount = evalState?.hitReact && evalState.sitBlend < 0.5
+    ? Math.max(0, Math.min(1, Number(evalState.hitReact.amount) || 0))
+    : 0;
+  const isWalkingLocomotion =
+    ((action === "walk" || action === "walk_in") && (!evalState || evalState.isWalking)) ||
+    running ||
+    (!action && pose === "walking") ||
+    action === "zombie_walk" || (!action && pose === "zombie_walk") ||
+    action === "sneak" || (!action && pose === "sneak");
+  const isNonConversationalAction = [
+    "fall_down", "knockback", "hit_launch", "pushed", "dragged", "drag_actor",
+    "punch_flurry", "sword_clash", "staff_strike", "throw_at", "splash_throw",
+    "shove", "drop_spill", "cast_spell", "lift_heavy", "mor_lam_dance", "fon_dance",
+    "scared", "shocked", "ride_moto", "drive_car", "pick_up", "put_down",
+    "hand_over", "receive", "open_door", "stand_up", "drink", "drinking",
+  ].includes(action);
+  const isNonConversationalPose = !action && [
+    "fall_down", "knockback", "hit_launch", "pushed", "dragged",
+    "punch_flurry", "mor_lam_dance", "fon_dance", "scared", "shocked",
+    "ride_moto", "drive_car", "zombie_walk", "sneak", "lift_heavy",
+    "drinking", "drink",
+  ].includes(pose);
+  if (talking && !isWalkingLocomotion && !isNonConversationalAction && !isNonConversationalPose && hitAmount <= 0.001) {
+    const amp = speechAmp !== null ? speechAmp : 0.5;
+    head.rotation.x += -0.04 + Math.sin(t * 6.2 + ph) * 0.09 * amp;
+    head.rotation.z += Math.sin(t * 3.1 + ph) * 0.07 * amp;
+    torso.rotation.x += 0.04 + 0.04 * amp;
+    torso.rotation.y += Math.sin(t * 2.8 + ph) * 0.07 * amp;
+
+    const holdActive = Boolean(holdingSomething || (rig.heldProp && rig.heldProp.visible));
+    const heldOnLeft = holdActive && group.userData.holdHand === "left";
+    const heldOnRight = holdActive && !heldOnLeft;
+    const ikActiveAction = ["point_at", "grab_hold", "crank_target"].includes(action);
+    const holdHandSide = (pose === "hold_hands" || action === "hold_hands") ? (evalState?.holdHandSide || "right") : null;
+    const armLockedPoses = ["thinking", "cheering", "arms_crossed", "shrug", "hide_behind", "carry_backpack"];
+    const sharedArmLock = pose === "carry_backpack" || action === "carry_backpack" || (!action && armLockedPoses.includes(pose));
+    const rightPoseLocked = !action && (pose === "pointing" || pose === "waving" || pose === "facepalm");
+    const rightArmLocked = heldOnRight || sharedArmLock || rightPoseLocked || action === "hold" || action === "sit_talk" || holdHandSide === "right" || ikActiveAction;
+    const leftArmLocked = heldOnLeft || sharedArmLock || action === "sit_talk" || holdHandSide === "left" || ikActiveAction;
+
+    if (!rightArmLocked) {
+      rightShoulder.rotation.x = -0.45 - 0.35 * amp * (0.5 + 0.5 * Math.sin(t * 4.8 + ph));
+      rightShoulder.rotation.z = 0.16 + 0.12 * amp;
+      rightElbow.rotation.x = -0.65 - 0.25 * amp;
+    }
+    if (!leftArmLocked) {
+      leftShoulder.rotation.x = -0.24 - 0.22 * amp * (0.5 + 0.5 * Math.cos(t * 4.1 + ph));
+      leftElbow.rotation.x = -0.48 - 0.18 * amp;
     }
   }
   // Let the wrist counter the elbow bend to keep cups and other upright items readable,
@@ -2956,7 +3024,7 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
   }
 
   // Hit reaction overlay (thrown object / spell impact): flinch back, head snap, arms jerk up, body shudder
-  const hit = evalState?.hitReact && evalState.sitBlend < 0.5 ? Math.max(0, Math.min(1, Number(evalState.hitReact.amount) || 0)) : 0;
+  const hit = hitAmount;
   if (hit > 0.001) {
     const shudder = Math.sin(t * 62 + ph) * 0.075 * hit;
     scaleRoot.position.x += Math.sin(t * 71 + ph) * 0.045 * hit;
@@ -3003,9 +3071,6 @@ export function animateCharacter3D(group, pose = "idle", t = 0, opts = {}) {
 
   // Deterministic blink + expressive emotion eyes, brows & mouth
   const blinkCycle = (t + seed * 0.77) % 3.4;
-  const talking = Boolean(opts.talking);
-  const hasSpeechAmp = typeof opts.speechAmp === "number" && Number.isFinite(opts.speechAmp);
-  const speechAmp = hasSpeechAmp ? Math.max(0, Math.min(1, opts.speechAmp)) : null;
   const explicitExpr = opts.expression || rig.expression || group.userData.expression || null;
   const expr = explicitExpr || (
     hit > 0.2 ? "surprised"

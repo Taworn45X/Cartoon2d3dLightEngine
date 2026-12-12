@@ -117,6 +117,7 @@ let viewportHeight = 1920;
 let defaultMoodName = "calm";
 let defaultLightingName = null;
 let storyboardSeed = 1;
+let storyboardHasCastOrSpeakers = false;
 let speechEnvelope = null;
 let speechEnvelopeFps = 30;
 let gradeOverlay = null;
@@ -1649,6 +1650,10 @@ export async function init(root, storyboard, timing, opts = {}) {
   loopMode = Boolean(storyboard?.loop);
   defaultMoodName = storyboard?.mood || "calm";
   storyboardSeed = Number(storyboard?.seed ?? 1);
+  storyboardHasCastOrSpeakers = Boolean(
+    (storyboard?.voice?.cast && Object.keys(storyboard.voice.cast).length > 0) ||
+    (Array.isArray(storyboard?.shots) && storyboard.shots.some((s) => typeof s?.speaker === "string" && s.speaker.trim()))
+  );
   speechEnvelope = Array.isArray(timing?.speechEnvelope) && timing.speechEnvelope.length > 0
     ? timing.speechEnvelope
     : null;
@@ -1992,6 +1997,7 @@ export function seek(t, shot, ctx = {}) {
           actor: actorBase?.actor,
           talkingOverride: actorObj.userData.talkingOverride,
           isSpeech,
+          hasCastOrSpeakers: storyboardHasCastOrSpeakers,
         });
         const sh = actorObj.getObjectByName("contact-shadow");
         if (sh && actorBase) {
@@ -2104,6 +2110,7 @@ export function seek(t, shot, ctx = {}) {
             actor: null,
             talkingOverride: child.userData.talkingOverride,
             isSpeech,
+            hasCastOrSpeakers: storyboardHasCastOrSpeakers,
           });
           animateCharacterPose(child, pose, t, { talking, speechAmp, progress });
         }
@@ -2244,6 +2251,25 @@ export function seek(t, shot, ctx = {}) {
     t,
     { impactActions }
   );
+  if (camName === "static" && shot?.slowPush !== false && activeItem?.shot?.slowPush !== false) {
+    const clampedP = Math.max(0, Math.min(1, progress));
+    const ease = clampedP * clampedP * (3 - 2 * clampedP);
+    const dx = camState.target[0] - camState.position[0];
+    const dy = camState.target[1] - camState.position[1];
+    const dz = camState.target[2] - camState.position[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-4) {
+      const drift = 0.18 * ease;
+      camState = {
+        ...camState,
+        position: [
+          camState.position[0] + (dx / len) * drift,
+          camState.position[1] + (dy / len) * drift,
+          camState.position[2] + (dz / len) * drift,
+        ],
+      };
+    }
+  }
 
   const continuityMode = shot?.cameraContinuity || activeItem?.shot?.cameraContinuity;
   if (continuityMode === "glide" && activeIdx > 0) {
@@ -2582,9 +2608,17 @@ export function dispose() {
   scene = null;
   camera = null;
   atmosphereRig = null;
+  storyboardHasCastOrSpeakers = false;
 }
 
-export function resolveActorTalking3D({ shot, actorId, actor, talkingOverride, isSpeech }) {
+export function resolveActorTalking3D({
+  shot,
+  actorId,
+  actor,
+  talkingOverride,
+  isSpeech,
+  hasCastOrSpeakers = false,
+}) {
   if (!isSpeech) return false;
   const rawSpeaker = typeof shot?.speaker === "string" ? shot.speaker.trim() : "";
   const explicitTalking = actor?.talking !== undefined ? actor.talking : talkingOverride;
@@ -2594,6 +2628,9 @@ export function resolveActorTalking3D({ shot, actorId, actor, talkingOverride, i
     }
     const matchesActor = actorId === rawSpeaker || actor?.id === rawSpeaker;
     return matchesActor || explicitTalking === true;
+  }
+  if (hasCastOrSpeakers) {
+    return explicitTalking === true;
   }
   return explicitTalking !== undefined ? Boolean(explicitTalking) : true;
 }

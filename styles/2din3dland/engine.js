@@ -161,6 +161,7 @@ let activeShotId = null;
 let defaultMoodName = "calm";
 let defaultLightingName = null;
 let storyboardSeed = 1;
+let storyboardHasCastOrSpeakers = false;
 let viewportWidth = 1080;
 let viewportHeight = 1920;
 let speechEnvelope = null;
@@ -979,6 +980,10 @@ export async function init(root, storyboard, timing, opts = {}) {
 
   defaultMoodName = storyboard?.mood || "calm";
   storyboardSeed = Number(storyboard?.seed ?? 1);
+  storyboardHasCastOrSpeakers = Boolean(
+    (storyboard?.voice?.cast && Object.keys(storyboard.voice.cast).length > 0) ||
+    (Array.isArray(storyboard?.shots) && storyboard.shots.some((s) => typeof s?.speaker === "string" && s.speaker.trim()))
+  );
   isLoopEnabled = Boolean(storyboard?.loop);
   speechEnvelope = Array.isArray(timing?.speechEnvelope) && timing.speechEnvelope.length > 0
     ? timing.speechEnvelope
@@ -1928,6 +1933,7 @@ export function seek(t, shot, ctx = {}) {
         actor: ab,
         talkingOverride: r.group.userData.talkingOverride,
         hasExplicitSpeaker,
+        hasCastOrSpeakers: storyboardHasCastOrSpeakers,
         actorCount: actorEntries.length,
         index: si,
       });
@@ -1980,6 +1986,7 @@ export function seek(t, shot, ctx = {}) {
         actor: actorBase,
         talkingOverride: rig.group.userData.talkingOverride,
         hasExplicitSpeaker,
+        hasCastOrSpeakers: storyboardHasCastOrSpeakers,
         actorCount: actorEntries.length,
         index: idx,
       });
@@ -2663,6 +2670,7 @@ export function dispose() {
   scene = null;
   camera = null;
   atmosphereRig = null;
+  storyboardHasCastOrSpeakers = false;
 }
 
 export function resolveActorDesignatedSpeaker({
@@ -2671,6 +2679,7 @@ export function resolveActorDesignatedSpeaker({
   actor,
   talkingOverride,
   hasExplicitSpeaker = false,
+  hasCastOrSpeakers = false,
   actorCount = 1,
   index = 0,
 }) {
@@ -2682,6 +2691,9 @@ export function resolveActorDesignatedSpeaker({
     }
     const matchesActor = actorId === rawSpeaker || actor?.id === rawSpeaker;
     return matchesActor || explicitTalking === true;
+  }
+  if (hasCastOrSpeakers) {
+    return explicitTalking === true;
   }
   return explicitTalking !== undefined
     ? Boolean(explicitTalking)

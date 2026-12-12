@@ -1960,6 +1960,37 @@ export function validateStoryboard(input, options = {}) {
         `shots: [missing-caption-emphasis] Thai Story HUD storyboard (${sb.shots.length} shots) has zero [...] or [!...!] caption highlight markers in shot.t.`
       );
     }
+
+    const hasVoiceCast = isObj(sb.voice?.cast) && Object.keys(sb.voice.cast).length > 0;
+    const hasAnyShotSpeaker = sb.shots.some((s) => isObj(s) && isStr(s.speaker));
+    const storyboardHasCastOrSpeakers = hasVoiceCast || hasAnyShotSpeaker;
+    if (storyboardHasCastOrSpeakers) {
+      const missingSpeakerShots = sb.shots.filter((s) => isObj(s) && !isStr(s.speaker));
+      if (missingSpeakerShots.length > 0) {
+        const sampleIds = missingSpeakerShots
+          .slice(0, 5)
+          .map((s) => s.id || s.key || "?")
+          .join(", ");
+        const more = missingSpeakerShots.length > 5 ? ` (+${missingSpeakerShots.length - 5} more)` : "";
+        warnings.push(
+          `shots: [missing-speaker] ${missingSpeakerShots.length} shot(s) omit shot.speaker (${sampleIds}${more}) while voice.cast or other speakers are configured; explicitly set "speaker": "narrator" on narration shots so actors do not lip-sync to narrator lines.`
+        );
+      }
+    }
+
+    if (sb.shots.length >= 6) {
+      const allActors = sb.shots.flatMap((s) => (isObj(s) && Array.isArray(s.actors) ? s.actors.filter(isObj) : []));
+      if (allActors.length > 0) {
+        const hasAnyAction = allActors.some((a) => isStr(a.action));
+        const hasAnySequence = allActors.some((a) => Array.isArray(a.sequence) && a.sequence.length > 0);
+        const distinctPoses = new Set(allActors.map((a) => (isStr(a.pose) ? a.pose.trim() : "idle")));
+        if (!hasAnyAction && !hasAnySequence && distinctPoses.size <= 1) {
+          warnings.push(
+            `shots: [static-actors-all-shots] ${sb.shots.length} shots include ${allActors.length} actor placement(s) with zero actor.action, zero actor.sequence, and <= 1 distinct pose; add actions, sequences, or varied poses so characters feel alive.`
+          );
+        }
+      }
+    }
   }
 
   return {
