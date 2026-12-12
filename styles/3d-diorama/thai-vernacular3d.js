@@ -1070,18 +1070,41 @@ export function addScarecrow(K, g, x, z, ry = 0, scale = 1) {
   return gr;
 }
 
-/** Bamboo fish trap (ลอบ/ไซ) — lattice cylinder on a stake. */
+/** Bamboo fish trap (ลอบ/ไซ) — solid low-poly bamboo hoops + slats on a stake. */
 export function addFishTrap(K, g, x, z, ry = 0) {
   const { THREE } = K;
   const gr = group(K, g, x, 0, z, ry);
-  const lattice = new THREE.MeshStandardMaterial({ color: 0xb38a4c, roughness: 0.8, wireframe: true });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.9, 10, 4, true), lattice);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, 0.2, 0);
-  gr.add(body);
-  cyl(K, gr, 0.16, 0.16, 0.03, 10, K.mat("bamboo", { color: 0xa98a4f, roughness: 0.7 }), 0.45, 0.2, 0, 0, 0, Math.PI / 2);
-  cyl(K, gr, 0.24, 0.24, 0.03, 10, K.mat("bamboo", { color: 0xa98a4f, roughness: 0.7 }), -0.45, 0.2, 0, 0, 0, Math.PI / 2);
-  cyl(K, gr, 0.02, 0.02, 1.0, 5, K.mat("bambooDark", { color: 0x7a6236, roughness: 0.75 }), 0.1, 0.45, 0.08);
+  const bambooMat = K.mat("bamboo", { color: 0xa98a4f, roughness: 0.7 });
+  const slatMat = K.mat("bambooWeave", { color: 0xb38a4c, roughness: 0.78 });
+  const stakeMat = K.mat("bambooDark", { color: 0x7a6236, roughness: 0.75 });
+
+  // 3 bamboo hoop rings tapering from wide mouth (x = -0.44) to narrow tail (x = +0.44)
+  for (const [hx, r] of [[-0.44, 0.24], [0, 0.2], [0.44, 0.16]]) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.016, 6, 14), bambooMat);
+    hoop.position.set(hx, 0.2, 0);
+    hoop.rotation.y = Math.PI / 2;
+    gr.add(hoop);
+  }
+
+  // 6 thin solid longitudinal bamboo slats around the perimeter
+  const span = 0.9;
+  const rBack = 0.24;
+  const rFront = 0.16;
+  const rMid = (rBack + rFront) * 0.5;
+  const slatLen = Math.hypot(span, rFront - rBack);
+  const slatGeo = new THREE.BoxGeometry(slatLen, 0.016, 0.022);
+  const slatTilt = Math.atan2(rFront - rBack, span);
+  for (let i = 0; i < 6; i++) {
+    const pivot = group(K, gr, 0, 0.2, 0);
+    pivot.rotation.x = (i / 6) * Math.PI * 2;
+    const slat = new THREE.Mesh(slatGeo, slatMat);
+    slat.position.set(0, rMid, 0);
+    slat.rotation.z = slatTilt;
+    pivot.add(slat);
+  }
+
+  // Vertical anchoring bamboo stake
+  cyl(K, gr, 0.02, 0.02, 1.0, 5, stakeMat, 0.1, 0.45, 0.08);
   return gr;
 }
 

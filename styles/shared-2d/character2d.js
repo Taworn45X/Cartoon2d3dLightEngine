@@ -4465,7 +4465,21 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const cheerBob = pose === "cheering" ? -Math.abs(Math.sin(t * 5.2 + ph)) * 22 : 0;
   const runningAction = !isSitting && isRunAction(action);
   const runMotion = runningAction ? getRunMotion(opts.actionProgress ?? p) : { effort: 1, stretch: 0 };
-  const runStep = isRunning ? getRunStep(t) : null;
+  const hasDistanceStride = Number.isFinite(opts.strideDist) && opts.strideDist > 0 && (isWalking || isRunning) && !isApproach;
+  let runStep = null;
+  if (isRunning) {
+    if (hasDistanceStride) {
+      const stepCount = opts.strideDist / 1.05;
+      const stepIndex = Math.floor(stepCount + 1e-9);
+      runStep = {
+        angle: stepCount * Math.PI,
+        side: stepIndex % 2 === 0 ? -1 : 1,
+        dustAge: Math.max(0, Math.min(1, (stepCount - stepIndex) / 0.58)),
+      };
+    } else {
+      runStep = getRunStep(t);
+    }
+  }
   const runAngle = (runStep?.angle ?? 0) + Math.PI / 2;
   const swing = useDepthArmSwing
     ? isRunning ? Math.sin(runStep.angle) * runMotion.effort : Math.sin(t * 6.8 + ph)
@@ -4474,7 +4488,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const rArmZ = -swing;
   const lLegZ = -swing;
   const rLegZ = swing;
-  const walkAngle = t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : isDragActor ? 5.6 : 9.0) + ph;
+  const walkAngle = hasDistanceStride
+    ? (opts.strideDist / 0.68) * Math.PI + ph
+    : t * (isApproachWalk ? 6.8 : isZombieWalk || isSneak ? 4.2 : isDragActor ? 5.6 : 9.0) + ph;
   const strideAngle = isRunning ? runAngle : walkAngle;
   const walkPhase = isWalking || isZombieWalk || isSneak ? Math.sin(walkAngle) : 0;
   const runPhase = isRunning ? Math.sin(runAngle) * runMotion.effort : 0;
@@ -5185,6 +5201,27 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         };
       }
       const theta = side < 0 ? strideAngle : strideAngle + Math.PI;
+      if (isBackView && (isWalking || isRunning)) {
+        const hipX = side * legSpread * 0.85;
+        const footX = hipX + side * 3;
+        const liftPhase = Math.max(0, Math.sin(theta));
+        const maxLift = isRunning ? 34 : 20;
+        const footLift = liftPhase * maxLift;
+        const ankleY = -14 - footLift;
+        const knee = [hipX + side * 4, hipY + (ankleY - hipY) * 0.54 - footLift * 0.3];
+        const shoeScale = 1 - 0.14 * liftPhase;
+        return {
+          hipX,
+          footX,
+          ankleY,
+          footLift,
+          tilt: 0,
+          shoeScale,
+          knee,
+          legZ: 0,
+          order: -liftPhase + side * 0.01,
+        };
+      }
       if ((isWalking && !isRunning) || (isSneak && isSideView)) {
         const hipX = isSideView ? side * 2 : side * legSpread * 0.85;
         const strideX = isSneak ? 32 : (isSideView ? 34 : 28);
@@ -5411,6 +5448,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     let rElbowOverride = null;
     let deferRightArm = false;
     let holdAngle = 0;
+    let backDepthArmPump = null;
 
     const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
 
@@ -5719,7 +5757,18 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     } else if (isRunning) {
       const lPump = -runPhase;
       const rPump = runPhase;
-      if (isSideView) {
+      if (isBackView) {
+        lHand = [shL - 5 + lPump * 4, shoulderY + 62 - Math.max(0, lPump) * 16 - Math.max(0, -lPump) * 12];
+        lBend = 1;
+        if (hold) {
+          rHand = [shR + 18, shoulderY + 48 - rPump * 6];
+          rBend = -1;
+        } else {
+          rHand = [shR + 5 - rPump * 4, shoulderY + 62 - Math.max(0, rPump) * 16 - Math.max(0, -rPump) * 12];
+          rBend = -1;
+        }
+        backDepthArmPump = { l: lPump, r: hold ? null : rPump, running: true };
+      } else if (isSideView) {
         lHand = [shL + 2 + lPump * 38, shoulderY + 56 - Math.max(0, lPump) * 14 + Math.max(0, -lPump) * 4];
         lBend = 1;
         if (hold) {
@@ -5740,6 +5789,19 @@ export function drawCharacter2D(ctx, look, opts = {}) {
           rBend = rHand[0] >= shR ? 1 : -1;
         }
       }
+    } else if (isBackView && isWalking) {
+      const lPump = -walkPhase;
+      const rPump = walkPhase;
+      lHand = [shL - 5 + lPump * 3, shoulderY + 90 - Math.max(0, lPump) * 14 - Math.max(0, -lPump) * 10];
+      lBend = 1;
+      if (hold) {
+        rHand = [shR + 18, shoulderY + 52 - rPump * 4];
+        rBend = -1;
+      } else {
+        rHand = [shR + 5 - rPump * 3, shoulderY + 90 - Math.max(0, rPump) * 14 - Math.max(0, -rPump) * 10];
+        rBend = -1;
+      }
+      backDepthArmPump = { l: lPump, r: hold ? null : rPump, running: false };
     } else if (pose === "waving") {
       const w = Math.sin(t * 7.5 + ph) * 22;
       rShY = shoulderY + 5;
@@ -5819,7 +5881,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       rBend = 1;
       lHand = [shL - 12, shoulderY + 92 + gest2];
       lBend = 1;
-    } else if (isStandingPose && !hold && !isSideView) {
+    } else if (isStandingPose && !hold && !isSideView && !isWalking) {
       lHand = [shL - 10, shoulderY + 93 + Math.sin(t * 1.8 + ph) * 2.5];
       lBend = 1;
       rHand = [shR + 14, shoulderY + 91 + Math.cos(t * 1.6 + ph) * 2.5];
@@ -5878,19 +5940,30 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         rElbowOverride = null;
         rBend = bend;
         deferRightArm = false;
+        if (backDepthArmPump) backDepthArmPump.r = null;
       } else {
         lHand = [hx, hy];
         lElbowOverride = null;
         lBend = bend;
+        if (backDepthArmPump) backDepthArmPump.l = null;
       }
     }
 
     const showHeldItem = Boolean(hold) && !(isDropSpill && ap >= 0.18) && !(isThrowAt && ap >= 0.5);
-    const lElbow = lElbowOverride || computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen, lowerLen);
-    const rElbow = rElbowOverride || computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen, lowerLen);
+    const lArmScale = backDepthArmPump && backDepthArmPump.l !== null
+      ? (backDepthArmPump.running ? 0.60 - 0.16 * Math.abs(backDepthArmPump.l) : 0.84 - 0.14 * Math.abs(backDepthArmPump.l))
+      : 1;
+    const rArmScale = backDepthArmPump && backDepthArmPump.r !== null
+      ? (backDepthArmPump.running ? 0.60 - 0.16 * Math.abs(backDepthArmPump.r) : 0.84 - 0.14 * Math.abs(backDepthArmPump.r))
+      : 1;
+    const lElbow = lElbowOverride || computeElbow2D(shL, lShY, lHand[0], lHand[1], lBend, upperLen * lArmScale, lowerLen * lArmScale);
+    const rElbow = rElbowOverride || computeElbow2D(shR, rShY, rHand[0], rHand[1], rBend, upperLen * rArmScale, lowerLen * rArmScale);
     const sideBackArm = isSideView && !(isHoldHands && opts.holdHandsSide === "left");
+    const leftInFrontChestBackView = Boolean(backDepthArmPump && backDepthArmPump.l !== null && backDepthArmPump.l > 0.15);
+    const rightInFrontChestBackView = Boolean(backDepthArmPump && backDepthArmPump.r !== null && backDepthArmPump.r > 0.15);
     const leftBehindTorso =
       sideBackArm ||
+      leftInFrontChestBackView ||
       isSneak ||
       isZombieWalk ||
       (isRideMoto && !opts.frontView) ||
@@ -5923,10 +5996,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         hand: rHand,
         limbW: drawProf.limbW,
         handRadius: drawProf.limbW * 0.52,
-        darkenAmount: 0,
-        shadow: shadowAlpha,
-        rim: effectiveRim,
-        layer: deferRightArm ? "after_head" : "after_torso",
+        darkenAmount: rightInFrontChestBackView ? 0.14 : 0,
+        shadow: rightInFrontChestBackView ? shadowAlpha + 0.12 : shadowAlpha,
+        rim: rightInFrontChestBackView ? null : effectiveRim,
+        layer: deferRightArm ? "after_head" : (rightInFrontChestBackView ? "before_torso" : "after_torso"),
         hasHold: showHeldItem,
         holdAngle,
         ikHandMode: ikArmSide === "right" ? ikHandMode : null,

@@ -34,7 +34,7 @@ export const THEMED_STAGE_CONFIGS = Object.freeze({
   haunted_house_isaan: { fov: 44, basePos: [0, 1.72, 7.6], baseTarget: [0, 0.85, -1.5], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
 
   // Isaan / Rural Thailand
-  isaan_rice_field: { fov: 45, basePos: [0, 1.82, 7.8], baseTarget: [0, 0.75, -1.8], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
+  isaan_rice_field: { fov: 45, basePos: [0, 2.05, 9.6], baseTarget: [0, 0.75, -1.8], widePullback: 7.2, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
   isaan_road: { fov: 45, basePos: [0, 1.8, 7.8], baseTarget: [0, 0.78, -2.5], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
   isaan_welcome_sign: { fov: 46, basePos: [0, 1.95, 8.6], baseTarget: [0, 1.35, -3.0], subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
   isaan_village: { fov: 45, basePos: [0, 1.82, 7.8], baseTarget: [0, 0.82, -2.2], widePullback: 5.6, subjectOrigin: [0, 0, 0], grounded: true, outdoor: true },
@@ -572,67 +572,67 @@ export function buildThemedStageGeometry(THREE, stageGroup, name) {
     const strawMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.92 });
     const jarMat = new THREE.MeshStandardMaterial({ color: 0xa84e18, roughness: 0.72 });
 
-    // Wide multi-patch rice paddies + distant rolling Isaan hills
-    box(THREE, stageGroup, 48, 0.4, 48, paddyGreen, 0, -0.22, -10);
-    addDistantHills(THREE, stageGroup, -26, 0x3b6e5c, 7);
-    box(THREE, stageGroup, 12, 0.08, 9, paddyGold, -6.5, 0.03, -6.5);
-    box(THREE, stageGroup, 12, 0.08, 9, paddyLush, 6.2, 0.03, -7.2);
-    box(THREE, stageGroup, 14, 0.08, 8, paddyGold, 0, 0.03, -15.5);
+    // Wide multi-patch rice paddies (76m x 76m) + deeper distant rolling Isaan hills
+    box(THREE, stageGroup, 76, 0.4, 76, paddyGreen, 0, -0.22, -16);
+    addDistantHills(THREE, stageGroup, -34, 0x3b6e5c, 9);
+    box(THREE, stageGroup, 18, 0.08, 12, paddyGold, -12.5, 0.03, -8.5);
+    box(THREE, stageGroup, 18, 0.08, 12, paddyLush, 12.2, 0.03, -9.2);
+    box(THREE, stageGroup, 24, 0.08, 10, paddyGold, 0, 0.03, -22.0);
 
-    // Shimmering irrigation canal + wooden plank bridge
-    box(THREE, stageGroup, 42, 0.06, 1.35, waterMat, 0, 0.02, -1.7);
-    box(THREE, stageGroup, 1.65, 0.12, 1.85, woodMat, 0.1, 0.11, -1.7);
+    // Shimmering irrigation canal + wide wooden plank bridge
+    box(THREE, stageGroup, 68, 0.06, 1.55, waterMat, 0, 0.02, -2.0);
+    box(THREE, stageGroup, 2.1, 0.12, 2.05, woodMat, 0.0, 0.11, -2.0);
 
-    // Raised earthen bund walkways (คันนา) + bamboo fence posts
-    box(THREE, stageGroup, 36, 0.18, 1.55, bundMat, 0, 0.06, 0.55);
-    box(THREE, stageGroup, 0.75, 0.16, 20, bundMat, -2.2, 0.06, -9.5);
-    box(THREE, stageGroup, 0.75, 0.16, 20, bundMat, 2.6, 0.06, -9.5);
-    for (let fx = -4.5; fx <= -1.4; fx += 0.9) {
-      box(THREE, stageGroup, 0.08, 0.8, 0.08, woodMat, fx, 0.44, -0.35);
+    // Longer, clearer foreground earthen bund walkways (คันนา) + outer side bunds & bamboo fence
+    box(THREE, stageGroup, 56, 0.18, 1.75, bundMat, 0, 0.06, 0.75);
+    box(THREE, stageGroup, 0.85, 0.16, 28, bundMat, -5.8, 0.06, -13.0);
+    box(THREE, stageGroup, 0.85, 0.16, 28, bundMat, 6.4, 0.06, -13.0);
+    for (let fx = -6.8; fx <= -3.6; fx += 0.9) {
+      box(THREE, stageGroup, 0.08, 0.8, 0.08, woodMat, fx, 0.44, -0.2);
     }
-    box(THREE, stageGroup, 3.4, 0.06, 0.06, woodMat, -2.95, 0.65, -0.35);
+    box(THREE, stageGroup, 3.6, 0.06, 0.06, woodMat, -5.2, 0.65, -0.2);
 
-    // Rice stalk tufts across the paddies
+    // Rice stalk tufts across the outer paddies (keeping center sightlines & bridge-to-hut path clear)
     for (const [rx, rz, col] of [
-      [-3.5, -3.5, 0x65a30d], [-2.8, -4.6, 0xca8a04], [-4.2, -5.8, 0x84cc16],
-      [-1.0, -4.2, 0x65a30d], [0.8, -4.8, 0x84cc16], [1.4, -3.4, 0x65a30d],
-      [3.5, -4.4, 0x65a30d], [4.6, -6.2, 0xca8a04], [-1.5, -8.5, 0xca8a04],
+      [-6.2, -4.4, 0x65a30d], [-5.2, -6.0, 0xca8a04], [-7.4, -7.2, 0x84cc16],
+      [-3.8, -5.6, 0x65a30d], [-4.6, -9.2, 0x84cc16], [5.8, -6.2, 0x65a30d],
+      [6.8, -7.8, 0xca8a04], [7.6, -5.4, 0x84cc16], [-2.6, -11.5, 0xca8a04],
     ]) {
       addGrassTuft(THREE, stageGroup, rx, rz, 1.35, col);
     }
 
-    // Golden straw haystacks (กองฟาง)
-    for (const [hx, hz, s] of [[-3.6, -5.2, 1.1], [-4.8, -6.8, 0.85]]) {
+    // Golden straw haystacks (กองฟาง) spread wide on left & right paddies
+    for (const [hx, hz, s] of [[-6.8, -6.6, 1.1], [-7.4, -9.4, 0.88], [7.8, -8.2, 0.96]]) {
       const hay = new THREE.Mesh(new THREE.ConeGeometry(0.85 * s, 1.45 * s, 8), strawMat);
       hay.position.set(hx, 0.72 * s, hz);
       stageGroup.add(hay);
     }
 
-    // Detailed Isaan field hut (เถียงนา) with ladder, railing, lantern & water jar
-    const hx = 2.85;
-    const hz = -4.2;
-    for (const dx of [-0.95, 0.95]) {
-      for (const dz of [-0.85, 0.85]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.6, 7), woodMat);
-        post.position.set(hx + dx, 1.3, hz + dz);
+    // Open ground-level Isaan pavilion (ศาลาโล่งกลางนา) at (3.9, -5.2) so actors stand/sit cleanly inside under the roof
+    const hx = 3.9;
+    const hz = -5.2;
+    box(THREE, stageGroup, 2.7, 0.14, 2.5, woodMat, hx, 0.07, hz);
+    for (const dx of [-1.18, 1.18]) {
+      for (const dz of [-1.08, 1.08]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 3.1, 7), woodMat);
+        post.position.set(hx + dx, 1.55, hz + dz);
         stageGroup.add(post);
       }
     }
-    box(THREE, stageGroup, 2.2, 0.14, 2.0, woodMat, hx, 1.0, hz);
-    box(THREE, stageGroup, 2.2, 0.07, 0.07, woodMat, hx, 1.55, hz + 0.92);
-    box(THREE, stageGroup, 2.9, 0.16, 2.6, thatchMat, hx, 2.62, hz, 0.24, 0, 0);
+    box(THREE, stageGroup, 3.35, 0.18, 2.95, thatchMat, hx, 3.15, hz, 0.18, 0, 0);
     const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.56, 9), jarMat);
-    jar.position.set(hx - 0.65, 0.28, hz + 0.75);
+    jar.position.set(hx - 1.52, 0.28, hz + 0.72);
     stageGroup.add(jar);
 
-    // Distant village stilt house on horizon + sugar palms + mango & banana trees
-    addIsaanStiltHouse(THREE, stageGroup, -5.5, -13.5, 0.95, false, 0.25);
-    addSugarPalm(THREE, stageGroup, -3.6, -5.6, 1.12, -0.06);
-    addSugarPalm(THREE, stageGroup, -1.8, -8.5, 1.25, 0.05);
-    addSugarPalm(THREE, stageGroup, 4.2, -6.5, 1.15, 0.08);
-    addSugarPalm(THREE, stageGroup, 0.6, -12.8, 1.3, -0.04);
-    addMangoTree(THREE, stageGroup, 5.4, -10.5, 1.15);
-    addBananaCluster(THREE, stageGroup, -3.2, -2.8, false);
+    // Distant village stilt house on horizon + wider sugar palms, mango & banana clusters
+    addIsaanStiltHouse(THREE, stageGroup, -7.2, -16.5, 0.95, false, 0.25);
+    addSugarPalm(THREE, stageGroup, -6.6, -7.4, 1.12, -0.06);
+    addSugarPalm(THREE, stageGroup, -4.8, -11.5, 1.25, 0.05);
+    addSugarPalm(THREE, stageGroup, 7.2, -7.8, 1.15, 0.08);
+    addSugarPalm(THREE, stageGroup, 8.4, -14.2, 1.3, -0.04);
+    addMangoTree(THREE, stageGroup, 9.0, -10.8, 1.15);
+    addBananaCluster(THREE, stageGroup, -5.4, -6.2, false);
+    addBananaCluster(THREE, stageGroup, 6.8, -6.4, false);
     return true;
   }
 

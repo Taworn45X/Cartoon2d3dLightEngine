@@ -322,15 +322,9 @@ function easeOutBack(x) {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
-function resolveSpeakerLabel(shot) {
+export function resolveSpeakerLabel(shot) {
   if (typeof shot?.speakerLabel === "string" && shot.speakerLabel.trim()) {
     return shot.speakerLabel.trim();
-  }
-  if (typeof shot?.speaker === "string") {
-    const s = shot.speaker.trim();
-    if (s && s.toLowerCase() !== "narrator") {
-      return s;
-    }
   }
   return "";
 }
@@ -438,16 +432,22 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
 
     for (const word of entry.words) {
       const dt = t - word.t0;
-      const popP = clamp01(dt / 0.14);
-      const eased = easeOutBack(popP);
-      const ty = 14 * (1 - eased);
-      const sc = 0.9 + 0.1 * eased;
-      word.el.style.opacity = String(clamp01(popP * 1.4));
+      const isActiveWindow = dt >= -0.02 && dt < 0.36;
+      let popAmount = 0;
+      if (isActiveWindow) {
+        const u = clamp01((dt + 0.02) / 0.38);
+        popAmount = u < 0.4 ? easeOutBack(u / 0.4) : 1 - clamp01((u - 0.4) / 0.6);
+      }
+      const ty = -4 * popAmount;
+      const sc = 1 + 0.08 * popAmount;
+      word.el.style.opacity = "1";
       word.el.style.transform = `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
       if (word.tier === 2 || word.highlightTier === "red-pill") {
         word.el.style.color = "#ffffff";
+      } else if (word.tier === 1 || word.isHighlight || isActiveWindow) {
+        word.el.style.color = accentColor;
       } else {
-        word.el.style.color = word.isHighlight || dt < 0.32 ? accentColor : baseColor;
+        word.el.style.color = baseColor;
       }
     }
   }

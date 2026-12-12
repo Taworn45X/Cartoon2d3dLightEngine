@@ -1,6 +1,8 @@
 # Dependencies & build artifacts
 node_modules/
 .venv-tts/
+__pycache__/
+**/__pycache__/
 engine-2d/target/
 *.log
 .DS_Store

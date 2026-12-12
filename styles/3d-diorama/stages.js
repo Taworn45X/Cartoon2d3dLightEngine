@@ -491,19 +491,54 @@ export const LIGHTING_PRESETS = Object.freeze({
     accentIntensity: 2.6,
     accentPos: [0, 2.4, -3.2],
   },
+  storm: {
+    skyOverride: { skyTop: "#070b14", skyMid: "#131c2e", skyHorizon: "#243044", fog: 0x162032 },
+    fogDensity: 0.036,
+    ambientColor: 0x2c3a52,
+    ambientMul: 0.68,
+    hemiSky: 0x475569,
+    hemiGround: 0x0b1120,
+    hemiIntensity: 0.34,
+    keyColor: 0x94a3b8,
+    keyIntensity: 1.55,
+    keyPos: [-3.2, 6.8, 4.0],
+    rimColor: 0x38bdf8,
+    rimIntensity: 1.75,
+    accentColor: 0x7dd3fc,
+    accentIntensity: 1.6,
+  },
   studio_soft: null,
   noir_rim: null,
   warm_desk: null,
   cold_corridor: null,
 });
 
-function resolveLightingPreset(name) {
-  if (!name) return null;
-  if (name === "studio_soft") return LIGHTING_PRESETS["studio-key"];
-  if (name === "noir_rim") return LIGHTING_PRESETS["neon-rim"];
-  if (name === "warm_desk") return LIGHTING_PRESETS.candle;
-  if (name === "cold_corridor") return LIGHTING_PRESETS.moonlight;
-  return LIGHTING_PRESETS[name] || null;
+function resolveLightingPreset(name, moodName = null, effects = []) {
+  const fx = Array.isArray(effects) ? effects : [];
+  const normMood = typeof moodName === "string" ? moodName.toLowerCase() : "";
+  const norm = typeof name === "string" ? name.toLowerCase() : "";
+  const hasLightning = fx.includes("lightning");
+  const hasRain = fx.includes("rain");
+  if (norm === "overcast" && (hasLightning || DARK_SKY_MOODS.has(normMood) || (normMood === "tense" && hasRain))) {
+    return LIGHTING_PRESETS.storm;
+  }
+  if ((!norm || norm === "studio-key" || norm === "studio_soft") && hasLightning) {
+    return LIGHTING_PRESETS.storm;
+  }
+  if (!norm) return null;
+  if (norm === "studio_soft") return LIGHTING_PRESETS["studio-key"];
+  if (norm === "noir_rim") return LIGHTING_PRESETS["neon-rim"];
+  if (norm === "warm_desk") return LIGHTING_PRESETS.candle;
+  if (norm === "cold_corridor" || norm === "night" || norm === "dark" || norm === "midnight") {
+    return LIGHTING_PRESETS.moonlight;
+  }
+  if (norm === "storm" || norm === "thunder" || norm === "thunderstorm" || norm === "rainstorm") {
+    return LIGHTING_PRESETS.storm;
+  }
+  if (norm === "horror" || norm === "dread" || norm === "hollow") {
+    return { ...LIGHTING_PRESETS.flicker, animate: null };
+  }
+  return LIGHTING_PRESETS[name] || LIGHTING_PRESETS[norm] || null;
 }
 
 export function resolveMoodPreset(moodName) {
@@ -523,6 +558,14 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   const vignetteColor = mood.vignetteColor || "#0b0f1c";
 
   let atmosphereWash = null;
+  const isNightMood = moodName === "horror" || moodName === "dread" || moodName === "hollow";
+  const isDramaticMood = moodName === "warm" || moodName === "urgent" || moodName === "tense";
+  const isStormGrade =
+    lightingName === "storm" ||
+    lightingName === "thunderstorm" ||
+    (lightingName === "overcast" && (fx.includes("lightning") || isNightMood || (moodName === "tense" && fx.includes("rain")))) ||
+    ((!lightingName || lightingName === "studio-key" || lightingName === "studio_soft") && fx.includes("lightning"));
+
   if (lightingName === "candle" || lightingName === "warm_desk") {
     exposure -= 0.01;
     vignetteStrength += 0.08;
@@ -531,11 +574,15 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
     exposure -= 0.02;
     vignetteStrength += 0.08;
     atmosphereWash = "linear-gradient(180deg, rgba(255, 134, 62, 0.16) 0%, rgba(188, 64, 96, 0.07) 48%, rgba(24, 10, 26, 0.24) 100%)";
-  } else if (lightingName === "moonlight" || lightingName === "cold_corridor") {
+  } else if (isStormGrade) {
+    exposure -= 0.04;
+    vignetteStrength += 0.08;
+    atmosphereWash = "linear-gradient(180deg, rgba(24, 38, 64, 0.20) 0%, rgba(12, 20, 38, 0.08) 54%, rgba(5, 8, 18, 0.28) 100%)";
+  } else if (lightingName === "moonlight" || lightingName === "cold_corridor" || lightingName === "night") {
     exposure -= 0.03;
     vignetteStrength += 0.06;
     atmosphereWash = "linear-gradient(180deg, rgba(56, 128, 224, 0.14) 0%, rgba(16, 36, 74, 0.06) 55%, rgba(6, 10, 22, 0.24) 100%)";
-  } else if (lightingName === "flicker") {
+  } else if (lightingName === "flicker" || lightingName === "horror" || lightingName === "dread") {
     vignetteStrength += 0.06;
     atmosphereWash = "linear-gradient(180deg, rgba(24, 34, 58, 0.14) 0%, rgba(0, 0, 0, 0) 50%, rgba(6, 8, 16, 0.26) 100%)";
   } else if (lightingName === "neon-rim" || lightingName === "noir_rim") {
@@ -561,18 +608,20 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
   let bloomThreshold = 1.58;
   const bloomRadius = 0.85;
   const isNightLighting =
+    isStormGrade ||
     lightingName === "moonlight" ||
     lightingName === "cold_corridor" ||
+    lightingName === "night" ||
     lightingName === "neon-rim" ||
     lightingName === "noir_rim" ||
     lightingName === "flicker" ||
+    lightingName === "horror" ||
+    lightingName === "dread" ||
     lightingName === "dim-backlit";
   const isDramaticLighting =
     lightingName === "sunset" ||
     lightingName === "candle" ||
     lightingName === "warm_desk";
-  const isNightMood = moodName === "horror" || moodName === "dread" || moodName === "hollow";
-  const isDramaticMood = moodName === "warm" || moodName === "urgent" || moodName === "tense";
 
   if (isNightLighting || (!isDramaticLighting && isNightMood)) {
     bloomStrength = 0.36;
@@ -705,28 +754,84 @@ const SKY_4STOP_PRESETS = Object.freeze({
     showClouds: false,
     showSunGlow: false,
   }),
+  storm: Object.freeze({
+    stops: ["#243044", "#1b2436", "#111827", "#070b14"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    cloudTheme: "storm",
+    stars: 0,
+    showClouds: true,
+    showSunGlow: false,
+  }),
 });
 
 /**
- * Resolve 4-stop elevation sky palette and cloud/sun-glow flags from `{ moodName, lightingName }`.
+ * Deterministic double-pulse lightning flash timing shared by 3D atmosphere and 2din3dland overlay.
  */
-export function resolveSkyStops(moodName = "calm", lightingName = null) {
-  let canonicalLighting = lightingName || null;
+export function evaluateLightningFlash(t = 0, seed = 1) {
+  const time = Number(t) || 0;
+  const s = Number(seed) || 1;
+  const period = 2.2;
+  const raw = time * 1.15 + s * 0.37;
+  const cycle = ((raw % period) + period) % period;
+  const primary = cycle > 0.7 && cycle < 0.84;
+  const secondary = cycle > 0.92 && cycle < 1.04;
+  return {
+    active: primary || secondary,
+    primary,
+    secondary,
+    intensity: primary ? 1.0 : secondary ? 0.65 : 0,
+    strikeIndex: Math.floor(raw / period),
+  };
+}
+
+/**
+ * Resolve 4-stop elevation sky palette and cloud/sun-glow flags from `{ moodName, lightingName, effects }`.
+ */
+export function resolveSkyStops(moodName = "calm", lightingName = null, effects = []) {
+  const fx = Array.isArray(effects) ? effects : [];
+  const hasLightning = fx.includes("lightning");
+  const hasRain = fx.includes("rain");
+  const normMood = typeof moodName === "string" ? moodName.toLowerCase() : "calm";
+  let canonicalLighting = typeof lightingName === "string" ? lightingName.toLowerCase() : null;
   if (canonicalLighting === "studio_soft") canonicalLighting = "studio-key";
   else if (canonicalLighting === "noir_rim") canonicalLighting = "neon-rim";
   else if (canonicalLighting === "warm_desk") canonicalLighting = "candle";
   else if (canonicalLighting === "cold_corridor") canonicalLighting = "moonlight";
+  else if (canonicalLighting === "night" || canonicalLighting === "dark" || canonicalLighting === "midnight") {
+    canonicalLighting = "moonlight";
+  } else if (
+    canonicalLighting === "storm" ||
+    canonicalLighting === "thunder" ||
+    canonicalLighting === "thunderstorm" ||
+    canonicalLighting === "rainstorm"
+  ) {
+    canonicalLighting = "storm";
+  }
 
   let key = "day";
-  if (canonicalLighting && canonicalLighting !== "studio-key") {
-    key = SKY_4STOP_PRESETS[canonicalLighting] ? canonicalLighting : "day";
-  } else if (DARK_SKY_MOODS.has(moodName)) {
-    key = moodName;
-  } else if (!canonicalLighting && SKY_4STOP_PRESETS[moodName]) {
-    key = moodName;
-  } else if (!canonicalLighting && moodName === "warm") {
+  if (
+    canonicalLighting === "overcast" &&
+    (hasLightning || DARK_SKY_MOODS.has(normMood) || (normMood === "tense" && hasRain))
+  ) {
+    key = "storm";
+  } else if ((!canonicalLighting || canonicalLighting === "studio-key") && hasLightning) {
+    key = DARK_SKY_MOODS.has(normMood) ? normMood : "storm";
+  } else if (canonicalLighting && canonicalLighting !== "studio-key") {
+    if (SKY_4STOP_PRESETS[canonicalLighting]) {
+      key = canonicalLighting;
+    } else if (DARK_SKY_MOODS.has(normMood)) {
+      key = normMood;
+    } else {
+      key = "day";
+    }
+  } else if (DARK_SKY_MOODS.has(normMood)) {
+    key = normMood;
+  } else if (!canonicalLighting && SKY_4STOP_PRESETS[normMood]) {
+    key = normMood;
+  } else if (!canonicalLighting && normMood === "warm") {
     key = "sunset";
-  } else if (canonicalLighting === "studio-key" && moodName === "tense") {
+  } else if (canonicalLighting === "studio-key" && normMood === "tense") {
     key = "tense";
   }
 
@@ -737,6 +842,7 @@ export function resolveSkyStops(moodName = "calm", lightingName = null) {
     elevDeg: preset.elevDeg,
     horizonHex: preset.stops[0],
     theme: preset.theme,
+    cloudTheme: preset.cloudTheme || null,
     stars: preset.stars,
     showClouds: preset.showClouds,
     showSunGlow: preset.showSunGlow,
@@ -799,6 +905,7 @@ const CLOUD_PALETTES = Object.freeze({
   day: { mid: "#edf5fc", shade: "#b3d2ef", hi: "#ffffff" },
   sunset: { mid: "#f7b2a6", shade: "#9575b4", hi: "#ffe4bc" },
   overcast: { mid: "#d2dce7", shade: "#9eb1c5", hi: "#eef3f8" },
+  storm: { mid: "#334155", shade: "#1e293b", hi: "#475569" },
 });
 const CLOUD_LOBES = Object.freeze([
   [
@@ -1528,7 +1635,8 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
       skyDome.add(sunGlow);
     }
 
-    const initCloudTextures = getCloudTextures(THREE, initSky.theme === "sunset" || initSky.theme === "overcast" ? initSky.theme : "day");
+    const initCloudTheme = initSky.cloudTheme || (initSky.theme === "sunset" || initSky.theme === "overcast" ? initSky.theme : "day");
+    const initCloudTextures = getCloudTextures(THREE, initCloudTheme);
     if (initCloudTextures) {
       cloudGroup = new THREE.Group();
       cloudGroup.name = "atmosphere-clouds";
@@ -1623,20 +1731,114 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   }
 
   // Dedicated diagonal LineSegments pool for crisp rain streaks (instead of round dots)
-  const rainCount = 75;
+  const rainCount = 110;
   const rainGeo = new THREE.BufferGeometry();
   const rainPositions = new Float32Array(rainCount * 2 * 3);
   rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
   const rainMat = new THREE.LineBasicMaterial({
     color: 0xbae6fd,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.68,
     depthWrite: false,
+    fog: false,
+    toneMapped: false,
   });
   const rainLines = new THREE.LineSegments(rainGeo, rainMat);
   rainLines.visible = false;
   rainLines.name = "atmosphere-rain-streaks";
+  rainLines.userData.noInk = true;
+  rainLines.layers?.set?.(NOINK_LAYER);
   rigGroup.add(rainLines);
+
+  // 3D jagged branching lightning bolt in upper sky backdrop (y ~ 1.5..8.5, z ~ -5.5)
+  let lightningBolt = null;
+  if (
+    typeof THREE.Mesh === "function" &&
+    typeof THREE.BoxGeometry === "function" &&
+    typeof THREE.MeshBasicMaterial === "function"
+  ) {
+    lightningBolt = new THREE.Group();
+    lightningBolt.name = "atmosphere-lightning-bolt";
+    lightningBolt.visible = false;
+    lightningBolt.userData.noInk = true;
+    lightningBolt.layers?.set?.(NOINK_LAYER);
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xf0f9ff,
+      fog: false,
+      toneMapped: false,
+    });
+    coreMat.userData = { ...(coreMat.userData || {}), noInk: true };
+
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    glowMat.userData = { ...(glowMat.userData || {}), noInk: true };
+
+    const addBoltSegment = (a, b, coreW, glowW) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const dz = b[2] - a[2];
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 1e-4) return;
+      const mx = (a[0] + b[0]) * 0.5;
+      const my = (a[1] + b[1]) * 0.5;
+      const mz = (a[2] + b[2]) * 0.5;
+      const rz = -Math.atan2(dx, dy);
+
+      const glowMesh = new THREE.Mesh(new THREE.BoxGeometry(glowW, len + glowW * 0.3, glowW), glowMat);
+      glowMesh.position.set(mx, my, mz);
+      glowMesh.rotation.z = rz;
+      glowMesh.userData.noInk = true;
+      glowMesh.layers?.set?.(NOINK_LAYER);
+      glowMesh.castShadow = false;
+      glowMesh.receiveShadow = false;
+      glowMesh.renderOrder = -2;
+      lightningBolt.add(glowMesh);
+
+      const coreMesh = new THREE.Mesh(new THREE.BoxGeometry(coreW, len + coreW * 0.4, coreW), coreMat);
+      coreMesh.position.set(mx, my, mz);
+      coreMesh.rotation.z = rz;
+      coreMesh.userData.noInk = true;
+      coreMesh.layers?.set?.(NOINK_LAYER);
+      coreMesh.castShadow = false;
+      coreMesh.receiveShadow = false;
+      coreMesh.renderOrder = -1;
+      lightningBolt.add(coreMesh);
+    };
+
+    const mainTrunk = [
+      [-0.45, 8.5, -5.5],
+      [-0.95, 7.2, -5.5],
+      [-0.25, 6.0, -5.5],
+      [-1.05, 4.7, -5.5],
+      [-0.15, 3.6, -5.5],
+      [-0.75, 2.5, -5.5],
+      [-0.35, 1.5, -5.5],
+    ];
+    for (let i = 0; i < mainTrunk.length - 1; i++) {
+      addBoltSegment(mainTrunk[i], mainTrunk[i + 1], 0.065, 0.22);
+    }
+
+    const branches = [
+      [[-0.25, 6.0, -5.5], [0.45, 5.1, -5.5], [0.95, 4.1, -5.5], [1.35, 3.3, -5.5]],
+      [[-1.05, 4.7, -5.5], [-1.65, 3.8, -5.5], [-2.05, 2.9, -5.5]],
+      [[-0.15, 3.6, -5.5], [0.45, 2.8, -5.5], [0.75, 2.0, -5.5]],
+    ];
+    for (const branch of branches) {
+      for (let i = 0; i < branch.length - 1; i++) {
+        addBoltSegment(branch[i], branch[i + 1], 0.04, 0.14);
+      }
+    }
+
+    rigGroup.add(lightningBolt);
+  }
 
   // Story-metaphor 3D mesh pools (coins_rain, bills_drain, coins_rise)
   let metaphorGroup = null;
@@ -1727,6 +1929,7 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
     particlePools,
     rainLines,
     rainPositions,
+    lightningBolt,
     metaphorGroup,
     metaphorEffects,
     lights: { ambient, hemi, keyLight, rimLight, accentLight },
@@ -1982,10 +2185,10 @@ export function updateAtmosphere(rig, opts = {}) {
   const effMood = opts.moodName || rig.defaultMood;
   const effLighting = opts.lightingName !== undefined ? opts.lightingName : rig.defaultLighting;
   const mood = resolveMoodPreset(effMood);
-  const preset = resolveLightingPreset(effLighting);
   const effects = Array.isArray(opts.effects) ? opts.effects : [];
+  const preset = resolveLightingPreset(effLighting, effMood, effects);
 
-  const skyInfo = resolveSkyStops(effMood, effLighting);
+  const skyInfo = resolveSkyStops(effMood, effLighting, effects);
   rig.resolvedSky = skyInfo;
 
   if (rig.lastSkyKey !== skyInfo.key) {
@@ -2025,7 +2228,7 @@ export function updateAtmosphere(rig, opts = {}) {
     const showClouds = isOutdoor && skyInfo.showClouds;
     rig.cloudGroup.visible = showClouds;
     if (showClouds) {
-      const cloudTheme = skyInfo.theme === "sunset" || skyInfo.theme === "overcast" ? skyInfo.theme : "day";
+      const cloudTheme = skyInfo.cloudTheme || (skyInfo.theme === "sunset" || skyInfo.theme === "overcast" ? skyInfo.theme : "day");
       if (rig.lastCloudTheme !== cloudTheme) {
         const textures = getCloudTextures(THREE, cloudTheme);
         if (textures) {
@@ -2118,14 +2321,20 @@ export function updateAtmosphere(rig, opts = {}) {
     accentLight.intensity = 2.4 + Math.cos(t * 8) * 0.6;
     accentLight.position.x = Math.sin(t * 3.2) * 3.0;
   }
-  if (effects.includes("lightning")) {
-    const cycle = (t * 1.1 + seed * 0.37) % 3.2;
-    const flash = (cycle > 1.8 && cycle < 1.92) || (cycle > 2.02 && cycle < 2.12);
-    if (flash) {
-      keyLight.color.setHex(0xe0f2fe);
-      keyLight.intensity = 6.5;
-      ambient.intensity = 2.6;
+  const hasLightning = effects.includes("lightning");
+  const boltState = hasLightning ? evaluateLightningFlash(t, seed) : null;
+  if (rig.lightningBolt) {
+    rig.lightningBolt.visible = Boolean(boltState?.active);
+    if (boltState?.active) {
+      const idx = Math.abs(boltState.strikeIndex);
+      rig.lightningBolt.position.x = ((idx % 3) - 1) * 1.05;
+      rig.lightningBolt.scale.x = idx % 2 === 0 ? 1 : -1;
     }
+  }
+  if (boltState?.active) {
+    keyLight.color.setHex(0xe0f2fe);
+    keyLight.intensity = boltState.primary ? 7.2 : 5.4;
+    ambient.intensity = boltState.primary ? 2.8 : 2.1;
   }
   if (effects.includes("vignette-pulse")) {
     const pulse = 0.86 + 0.14 * Math.sin(t * 5.0);
@@ -2147,14 +2356,14 @@ export function updateAtmosphere(rig, opts = {}) {
         const h1 = ((i * 73 + seed * 17) % 100) / 100;
         const h2 = ((i * 37 + seed * 29) % 100) / 100;
         const h3 = ((i * 53 + seed * 13) % 100) / 100;
-        const rx = (h1 - 0.5) * 5.6;
-        const ry = ((h2 * 5.2 - t * 5.8) % 5.2 + 5.2) % 5.2;
-        const rz = (h3 - 0.5) * 4.5 + 0.5;
+        const rx = (h1 - 0.5) * 6.4;
+        const ry = ((h2 * 6.2 - t * 6.8) % 6.2 + 6.2) % 6.2;
+        const rz = (h3 - 0.5) * 5.5 + 0.75;
         rPos[i * 6] = rx;
         rPos[i * 6 + 1] = ry;
         rPos[i * 6 + 2] = rz;
-        rPos[i * 6 + 3] = rx - 0.05;
-        rPos[i * 6 + 4] = ry - 0.34;
+        rPos[i * 6 + 3] = rx - 0.09;
+        rPos[i * 6 + 4] = ry - 0.56;
         rPos[i * 6 + 5] = rz;
       }
       rig.rainLines.geometry.attributes.position.needsUpdate = true;
@@ -2294,8 +2503,8 @@ export function evaluateCameraRail(cameraType = "slow-push", railConfig, progres
     case "wide-establish": {
       // Wide establishing shot showing lived-in place + furniture + full cast
       x = bx + (ease - 0.5) * 0.45;
-      y = by + 0.42;
-      z = bz + (railConfig.widePullback ?? 1.95) - ease * 0.35;
+      y = by + (railConfig?.outdoor ? 0.65 : 0.42);
+      z = bz + (railConfig?.widePullback ?? (railConfig?.outdoor ? 4.8 : 1.95)) - ease * 0.35;
       return finalize(
         [x, y, z],
         [tx, ty + 0.25, tz - 0.8]

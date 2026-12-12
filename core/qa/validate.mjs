@@ -1904,6 +1904,62 @@ export function validateStoryboard(input, options = {}) {
         );
       }
     }
+
+    // Anti-slop guardrails (non-breaking warnings)
+    let sameFramingRun = 0;
+    let prevScene = null;
+    let prevCam = null;
+    for (let i = 0; i < sb.shots.length; i++) {
+      const s = sb.shots[i];
+      if (!isObj(s) || !isStr(s.scene)) {
+        sameFramingRun = 0;
+        prevScene = null;
+        prevCam = null;
+        continue;
+      }
+      const scene = s.scene.trim();
+      const cam = isStr(s.camera) ? s.camera.trim() : "static";
+      if (scene === prevScene && cam === prevCam) {
+        sameFramingRun += 1;
+        if (sameFramingRun === 3) {
+          warnings.push(
+            `shots[${i}] (${s.id || "?"}): [repetitive-framing] 3+ consecutive shots reuse identical scene "${scene}" and camera "${cam}". Vary camera or scene.`
+          );
+        }
+      } else {
+        sameFramingRun = 1;
+        prevScene = scene;
+        prevCam = cam;
+      }
+    }
+
+    const longPauseShots = sb.shots.filter((s) => isObj(s) && s.pause !== undefined && Number(s.pause) > 0.4);
+    if (longPauseShots.length > 2) {
+      warnings.push(
+        `shots: [excessive-pauses] ${longPauseShots.length} shots have pause > 0.4s (${longPauseShots.map((s) => s.id || "?").join(", ")}); reserve long pauses for intentional silent beats.`
+      );
+    }
+
+    const NUMERIC_STAT_RE = /(?:\d[\d.,]*\s*(?:°C|องศา|%|บาท|เท่า|อันดับ|นาที|วินาที|ก้าว|ครั้ง)|อันดับ\s*\d+)/iu;
+    const numericStatShots = sb.shots.filter(
+      (s) => isObj(s) && isStr(s.t) && NUMERIC_STAT_RE.test(stripAccentMarkers(s.t))
+    );
+    const hasVisualProof = sb.shots.some(
+      (s) => isObj(s) && (s.statCard || s.rankCard || s.compareCard || s.factToast || s.counter || (Array.isArray(s.mechanisms) && s.mechanisms.length > 0))
+    );
+    if (numericStatShots.length >= 3 && !hasVisualProof) {
+      warnings.push(
+        `shots: [missing-visual-proof] ${numericStatShots.length} shots cite numeric stats/units without visual proof (statCard, rankCard, compareCard, factToast, counter, or mechanisms).`
+      );
+    }
+
+    const isThaiStoryboard = sb.shots.some((s) => isObj(s) && isStr(s.t) && /[\u0E00-\u0E7F]/u.test(s.t));
+    const hasCaptionEmphasis = sb.shots.some((s) => isObj(s) && isStr(s.t) && /\[[^\]]+\]/.test(s.t));
+    if (isThaiStoryboard && sb.shots.length >= 6 && usesStoryHud && !hasCaptionEmphasis) {
+      warnings.push(
+        `shots: [missing-caption-emphasis] Thai Story HUD storyboard (${sb.shots.length} shots) has zero [...] or [!...!] caption highlight markers in shot.t.`
+      );
+    }
   }
 
   return {

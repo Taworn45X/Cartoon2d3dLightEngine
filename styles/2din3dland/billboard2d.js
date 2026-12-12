@@ -357,6 +357,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const sideView = Boolean(drawOpts.sideView);
     const facingDir = drawOpts.facingDir !== undefined ? (drawOpts.facingDir < 0 ? -1 : 1) : 1;
     const isMoving = Boolean(drawOpts.isMoving);
+    const strideDist = Number.isFinite(Number(drawOpts.strideDist)) ? Number(drawOpts.strideDist) : 0;
     const noSlide = drawOpts.noSlide !== undefined ? Boolean(drawOpts.noSlide) : true;
     const silhouette = Boolean(drawOpts.silhouette);
     const indicator = drawOpts.indicator || null;
@@ -425,10 +426,11 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const qink = inkScale === null ? "null" : inkScale.toFixed(2);
     const qp = Math.round(progress * 120) / 120;
     const qap = Math.round(actionProgress * 120) / 120;
+    const qStride = isMoving ? Math.round(strideDist * 60) : 0;
     const qIk = ik
       ? `${ik.mode}:${ik.side}:${Math.round(Number(ik.aimAngle2D ?? 0) * 60)}:${Math.round(Number(ik.crankPhase ?? 0) * 30)}:${ik.handCardPosition?.map((n) => Math.round(n * 100)).join(",") ?? ""}`
       : "none";
-    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}`;
+    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${qStride}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}`;
 
     if (sig !== lastDrawSig) {
       lastDrawSig = sig;
@@ -458,6 +460,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
         sideView,
         facingDir,
         isMoving,
+        strideDist,
         noSlide,
         silhouette,
         indicator,

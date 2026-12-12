@@ -1168,13 +1168,13 @@ function decorateIsaanRoad(THREE, stageGroup) {
 
 function decorateIsaanRiceField(THREE, stageGroup) {
   const K = makeKit(THREE, 203);
-  addMeanderBund(K, stageGroup, [[-4.8, -2.8], [-2.2, -3.1], [0.2, -2.9], [3.6, -3.2]], { width: 0.52, height: 0.18, grass: true });
+  addMeanderBund(K, stageGroup, [[-4.8, -2.8], [-2.2, -3.1], [0.2, -2.9], [2.2, -3.2]], { width: 0.52, height: 0.18, grass: true });
   addRicePlot(K, stageGroup, -5.2, -1.4, -7.8, -3.4, { spacing: 0.55, height: 0.48, color: 0x65a30d });
-  addRicePlot(K, stageGroup, 1.4, 5.2, -8.2, -5.4, { spacing: 0.58, height: 0.5, color: 0x84cc16 });
+  addRicePlot(K, stageGroup, 5.7, 9.2, -8.2, -5.4, { spacing: 0.58, height: 0.5, color: 0x84cc16 });
   addScarecrow(K, stageGroup, -1.95, -3.8, 0.25, 1.0);
   addFishTrap(K, stageGroup, -1.15, -1.65, 0.4);
   addFishingRods(K, stageGroup, 1.35, -1.55, 2, -1);
-  scatterGrass(K, stageGroup, -5.2, 5.2, -3.2, -2.5, 18, { h: 0.32, color: 0x4d7c0f });
+  scatterGrass(K, stageGroup, -5.2, 2.0, -3.2, -2.5, 12, { h: 0.32, color: 0x4d7c0f });
 }
 
 function decorateHauntedHouseIsaan(THREE, stageGroup) {

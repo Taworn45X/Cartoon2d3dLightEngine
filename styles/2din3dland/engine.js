@@ -18,6 +18,7 @@ import {
   NOINK_LAYER,
   CUTOUT_INK_LAYER,
   resolveSkyStops,
+  evaluateLightningFlash,
   buildStageGeometry,
   createAtmosphereRig,
   updateAtmosphere,
@@ -253,6 +254,7 @@ function applyNoInkLayerRecursive(node, force = false) {
     name === "atmosphere-sun-glow" ||
     name === "atmosphere-clouds" ||
     name === "atmosphere-rain-streaks" ||
+    name === "atmosphere-lightning-bolt" ||
     name.startsWith("atmosphere-particles") ||
     Boolean(node.isPoints || node.isSprite || node.isLine || node.isLineSegments);
 
@@ -318,6 +320,7 @@ function applyTwoToneToSubtree(node, opts = {}) {
 
 let gradeOverlay = null;
 let speedLinesOverlay = null;
+let lightningFlashOverlay = null;
 let foregroundOverlay = null;
 let transitionOverlay = null;
 let fgFramingRig = null;
@@ -692,7 +695,7 @@ function updateShotVfx(item, solved, progress, t, shot = null) {
   }
 }
 
-function updateGradeOverlay(grade, effects = [], t = 0) {
+function updateGradeOverlay(grade, effects = [], t = 0, seed = storyboardSeed) {
   if (!gradeOverlay) return;
   if (postPipeline?.active) {
     // WebGL GradePass handles tone mapping, tint, and radial vignette without CSS double-darkening
@@ -711,6 +714,20 @@ function updateGradeOverlay(grade, effects = [], t = 0) {
     if (hasSpeed) {
       const angle = (t * 240) % 360;
       speedLinesOverlay.style.background = `repeating-conic-gradient(from ${angle}deg at 50% 48%, rgba(255,255,255,0.14) 0deg 0.35deg, transparent 0.35deg 9deg)`;
+    }
+  }
+
+  if (lightningFlashOverlay) {
+    const hasLightning = effects.includes("lightning");
+    const flash = hasLightning ? evaluateLightningFlash(t, seed) : null;
+    if (flash?.active) {
+      lightningFlashOverlay.style.display = "block";
+      lightningFlashOverlay.style.backgroundColor = flash.primary
+        ? "rgba(224, 242, 254, 0.38)"
+        : "rgba(224, 242, 254, 0.24)";
+    } else {
+      lightningFlashOverlay.style.display = "none";
+      lightningFlashOverlay.style.backgroundColor = "transparent";
     }
   }
 }
@@ -1033,6 +1050,16 @@ export async function init(root, storyboard, timing, opts = {}) {
     foregroundOverlay.style.position = "absolute";
     foregroundOverlay.style.display = "none";
 
+    lightningFlashOverlay = document.createElement("div");
+    lightningFlashOverlay.id = "lightning-flash";
+    lightningFlashOverlay.setAttribute("data-le-lightning", "1");
+    lightningFlashOverlay.style.position = "absolute";
+    lightningFlashOverlay.style.inset = "0";
+    lightningFlashOverlay.style.pointerEvents = "none";
+    lightningFlashOverlay.style.display = "none";
+    lightningFlashOverlay.style.backgroundColor = "transparent";
+    lightningFlashOverlay.style.zIndex = "3";
+
     transitionOverlay = document.createElement("div");
     transitionOverlay.setAttribute("data-le-transition", "1");
     transitionOverlay.style.position = "absolute";
@@ -1041,7 +1068,7 @@ export async function init(root, storyboard, timing, opts = {}) {
     transitionOverlay.style.display = "none";
     transitionOverlay.style.zIndex = "5";
 
-    gradeOverlay.append(foregroundOverlay, speedLinesOverlay, transitionOverlay);
+    gradeOverlay.append(foregroundOverlay, speedLinesOverlay, lightningFlashOverlay, transitionOverlay);
     root.appendChild(gradeOverlay);
   }
 
@@ -1071,6 +1098,7 @@ export async function init(root, storyboard, timing, opts = {}) {
       applyNoInkLayerRecursive(pool?.points, true);
     }
     applyNoInkLayerRecursive(atmosphereRig.rainLines, true);
+    applyNoInkLayerRecursive(atmosphereRig.lightningBolt, true);
     applyNoInkLayerRecursive(atmosphereRig.metaphorGroup, true);
   }
 
@@ -1293,7 +1321,15 @@ export function seek(t, shot, ctx = {}) {
   // Update mood, lighting, and atmosphere first so camera direction is fresh
   const effects = Array.isArray(shot?.effects) ? shot.effects : [];
   const isOutdoorStage = Boolean(activeStage?.config?.outdoor);
-  const skyInfo = resolveSkyStops(moodName, lightingName);
+  const skyInfo = resolveSkyStops(moodName, lightingName, effects);
+  const effectiveWorldLighting =
+    skyInfo?.key === "storm"
+      ? "moonlight"
+      : lightingName === "night"
+        ? "moonlight"
+        : lightingName === "horror" || lightingName === "dread"
+          ? "flicker"
+          : lightingName;
   const horizonHex = skyInfo?.horizonHex || MOOD_PRESETS[moodName]?.skyHorizon || "#d8ecf7";
   if (isOutdoorStage && (!scene.fog || !scene.fog.isFog)) {
     scene.fog = new THREE.Fog(horizonHex, 24, 185);
@@ -1311,10 +1347,10 @@ export function seek(t, shot, ctx = {}) {
     outdoor: isOutdoorStage,
   });
 
-  const twoToneKey = `${moodName}|${lightingName ?? ""}`;
+  const twoToneKey = `${moodName}|${lightingName ?? ""}|${skyInfo?.key ?? ""}`;
   if (twoToneKey !== lastTwoToneKey) {
     for (const mat of twoToneWorldMaterials) {
-      updateTwoToneUniforms(mat, { lighting: lightingName, mood: moodName });
+      updateTwoToneUniforms(mat, { lighting: effectiveWorldLighting, mood: moodName });
     }
     const winTheme = skyInfo?.theme || "day";
     const winColor = winTheme === "night" ? 0x0f172a : winTheme === "sunset" ? 0xfdba74 : winTheme === "overcast" ? 0x94a3b8 : 0x7dd3fc;
@@ -1352,7 +1388,7 @@ export function seek(t, shot, ctx = {}) {
 
   const grade = getMoodPostGrade(moodName, lightingName, effects);
   renderer.toneMappingExposure = grade.exposure;
-  updateGradeOverlay(grade, effects, t);
+  updateGradeOverlay(grade, effects, t, storyboardSeed);
 
   // Solve active shot interactions BEFORE camera evaluation so camera tracks live actors & vehicles
   const activeIdx = activeObjects.findIndex((item) => item.shotId === targetId);
@@ -1958,7 +1994,8 @@ export function seek(t, shot, ctx = {}) {
       actorForward.set(Math.sin(st.rotationY), 0, Math.cos(st.rotationY));
       const dotRight = actorForward.dot(camRight);
       const dotForward = actorForward.dot(camForward);
-      const facingDir = Math.abs(dotRight) <= 0.35 ? 1 : dotRight < 0 ? -1 : 1;
+      const dead = st.isWalking ? 0.14 : 0.35;
+      const facingDir = Math.abs(dotRight) <= dead ? 1 : dotRight < 0 ? -1 : 1;
       const inVehicle =
         st.activeAction === "ride_moto" || st.pose === "ride_moto"
           ? "moto"
@@ -2112,7 +2149,7 @@ export function seek(t, shot, ctx = {}) {
         animAction === "knockback" ||
         animAction === "fall_down" ||
         animAction === "hit_launch";
-      let pose = dotForward > 0.55 && !inVehicle && !st.ridingVehicle && !isFallOrLaunch ? "back-view" : st.pose;
+      let pose = dotForward > (Math.abs(dotRight) > 0.42 ? 0.76 : 0.58) && !inVehicle && !st.ridingVehicle && !isFallOrLaunch ? "back-view" : st.pose;
       if (!st.isWalking) {
         if (pose === "walking" || pose === "running") {
           pose = "idle";
@@ -2190,6 +2227,7 @@ export function seek(t, shot, ctx = {}) {
         sideView,
         facingDir: effectiveFacingDir,
         isMoving: Boolean(st.isWalking),
+        strideDist: Number(st.strideDist ?? 0),
         indicator: actorBase?.indicator || null,
         silhouette: Boolean(actorBase?.silhouette),
         holdHandsSide: st.holdHandSide || null,
@@ -2373,7 +2411,7 @@ export function seek(t, shot, ctx = {}) {
       cameraType: camName,
       focusDist,
       mood: moodName,
-      lighting: lightingName,
+      lighting: effectiveWorldLighting,
       effects,
       exposure: grade?.exposure ?? renderer.toneMappingExposure,
       vignetteStrength: grade?.vignetteStrength,
@@ -2538,6 +2576,7 @@ export function dispose() {
     gradeOverlay.remove();
     gradeOverlay = null;
     speedLinesOverlay = null;
+    lightningFlashOverlay = null;
     foregroundOverlay = null;
     transitionOverlay = null;
   }
