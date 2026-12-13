@@ -25,6 +25,12 @@ import {
   preloadPropGlb,
   clearPropGlbCache,
 } from "../2din3dland/glbProps.js";
+import {
+  preloadSvgPropResolved,
+  buildSvgPropBillboard,
+  updateSvgBillboardFacing,
+  clearSvgPropCache,
+} from "../2din3dland/svgPropBillboard.js";
 import { buildPresetProp, animateCharacterPose } from "./props3d.js";
 import { buildExplainerMechanism, updateExplainerMechanism } from "./explainer-props.js";
 import {
@@ -1452,6 +1458,12 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       obj.userData.baseScale = placement.scale;
       obj.userData.showAt = prop.showAt;
       obj.userData.hideAt = prop.hideAt;
+    } else if (typeof prop?.svg === "string" && prop.svg.trim()) {
+      obj = buildSvgPropBillboard(THREE, prop, {
+        baseDir: activeBaseDir,
+        lighting: shot?.lighting || defaultLightingName,
+        mood: shot?.mood || defaultMoodName,
+      });
     } else {
       const propOpts = {
         ...prop,
@@ -1804,10 +1816,8 @@ export async function init(root, storyboard, timing, opts = {}) {
     0.1,
     hasMacroWorld ? 280 : 120
   );
-  if (isToonExplainer) {
-    camera.layers?.enable?.(NOINK_LAYER);
-    camera.layers?.enable?.(CUTOUT_INK_LAYER);
-  }
+  camera.layers?.enable?.(NOINK_LAYER);
+  camera.layers?.enable?.(CUTOUT_INK_LAYER);
   camera.position.set(...activeStage.config.basePos);
   camera.lookAt(...activeStage.config.baseTarget);
 
@@ -1817,6 +1827,7 @@ export async function init(root, storyboard, timing, opts = {}) {
   const assetRoot = typeof opts.assetRoot === "string" ? opts.assetRoot.replace(/\/+$/, "") : "";
   activeBaseDir = baseDir;
   activeAssetRoot = assetRoot;
+  const preloadJobs = [];
   const hairGlbUrls = new Set();
   const holdGlbUrls = new Set();
   const seenMechGlbUrls = new Set();
@@ -1832,9 +1843,11 @@ export async function init(root, storyboard, timing, opts = {}) {
     }
     for (const prop of shot.props || []) {
       if (typeof prop?.hair?.glb === "string" && prop.hair.glb.trim()) hairGlbUrls.add(prop.hair.glb.trim());
+      if (typeof prop?.svg === "string" && prop.svg.trim()) {
+        preloadJobs.push(preloadSvgPropResolved(prop.svg.trim(), { baseDir }));
+      }
     }
   }
-  const preloadJobs = [];
   if (baseDir) {
     const ids = new Set();
     for (const shot of shots) {
@@ -2346,6 +2359,12 @@ export function seek(t, shot, ctx = {}) {
   camera.lookAt(...camState.target);
   camera.updateMatrixWorld(true);
 
+  if (activeItem?.propObjects) {
+    for (const propObj of activeItem.propObjects.values()) {
+      updateSvgBillboardFacing(propObj, camera, THREE);
+    }
+  }
+
   if (foregroundOverlay) {
     const edge = shot?.camera === "close-up" && shot.foregroundEdge !== false
       ? getForegroundEdge(shot.foregroundEdge, getSubjectBounds(), viewportWidth, viewportHeight)
@@ -2580,6 +2599,7 @@ export function dispose() {
   disposeVfxResources();
   clearHairGlbCache();
   clearPropGlbCache();
+  clearSvgPropCache();
   activeBaseDir = "";
   activeAssetRoot = "";
   environmentTarget = shadowGeometry = shadowMaterial = null;

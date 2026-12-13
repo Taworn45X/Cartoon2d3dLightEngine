@@ -8,6 +8,10 @@ import { getRunMotion, isRunAction, RUN_STEP_SECONDS } from "../../styles/shared
 
 const sine = (f) => `sin(2*PI*(${f})*t)`;
 const slide = (f0, f1, d) => `sin(2*PI*(${f0}*t+(${f1 - f0})*t*t/(2*${d})))`;
+const slideAt = (f0, f1, d, t0 = 0) =>
+  t0 === 0
+    ? slide(f0, f1, d)
+    : `sin(2*PI*(${f0}*(t-${t0})+(${f1 - f0})*(t-${t0})*(t-${t0})/(2*${d})))`;
 const steps = (notes, len) =>
   notes.reduceRight(
     (acc, f, i) => (i === notes.length - 1 ? `${f}` : `if(lt(t,${((i + 1) * len).toFixed(3)}),${f},${acc})`),
@@ -30,7 +34,37 @@ export const SOUNDS = {
   sparkle: { d: 0.48, e: `(${sine(steps([1568, 2093, 2637, 3136], 0.08))}+0.25*${sine(steps([3136, 4186, 5274, 6272], 0.08))})*${decay(6)}`, gain: 0.19, use: "magic / insight shimmer" },
   stamp:  { d: 0.18, e: `(0.75*${slide(190, 62, 0.14)}+0.45*${noise}*${decay(45)})*${decay(24)}`, af: "lowpass=f=1800", gain: 0.34, use: "stamp slam / approval mark" },
   reveal: { d: 0.55, e: `(${slide(440, 880, 0.32)}+0.35*${sine(1319)}+0.2*${sine(1760)})*sin(PI*t/0.55)*${decay(3.5)}`, gain: 0.21, use: "stat card / fact reveal" },
+  heart:  {
+    d: 0.65,
+    e: `(${slide(68, 36, 0.16)}*${decay(18)}+if(gte(t,0.24),0.78*${slideAt(58, 34, 0.16, 0.24)}*exp(-20*(t-0.24)),0))`,
+    af: "lowpass=f=240",
+    gain: 0.36,
+    use: "heartbeat lub-dub pulse",
+  },
+  creak:  {
+    d: 0.85,
+    e: `(0.65*sin(2*PI*((380-150*t/0.85)*t+0.025*sin(2*PI*17*t)))+0.35*sin(2*PI*(760*t+0.04*sin(2*PI*23*t))))*sin(PI*t/0.85)*${decay(1.6)}`,
+    af: "highpass=f=180,lowpass=f=2400",
+    gain: 0.24,
+    use: "eerie door or floorboard creak",
+  },
+  sting:  {
+    d: 1.10,
+    e: `(0.45*${sine(587.33)}+0.42*${sine(622.25)}+0.35*${sine(830.61)}+0.22*${sine(1661.22)})*${decay(3.2)}`,
+    af: "highpass=f=260,lowpass=f=5200",
+    gain: 0.28,
+    use: "horror / twist shock sting",
+  },
+  boom:   {
+    d: 1.20,
+    e: `(0.80*${slide(110, 32, 0.45)}*${decay(2.8)}+0.55*${sine(42)}*${decay(2.2)}+0.45*${noise}*${decay(18)})`,
+    af: "lowpass=f=320",
+    gain: 0.40,
+    use: "cinematic sub-bass impact / twist boom",
+  },
 };
+
+export const VALID_SFX = Object.keys(SOUNDS);
 
 function peakDb(ffmpeg, wavPath) {
   const r = execFileSync(ffmpeg, ["-i", wavPath, "-af", "volumedetect", "-f", "null", "-"], {
@@ -159,43 +193,103 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
     });
   });
 
-  for (const shot of storyboard.shots) {
-    if (!shot.sfx) continue;
-    const chunk = chunkByKey.get(shot.key);
-    if (!chunk) continue;
+  const windowByKey = new Map(windows.map((w) => [w.shot.key, w]));
 
-    const specs = Array.isArray(shot.sfx) ? shot.sfx : [shot.sfx];
-    for (const rawSpec of specs) {
-      const [head, panSpec = ""] = String(rawSpec).split("|");
-      const [name, off = ""] = head.split("@");
-      if (!SOUNDS[name]) {
-        throw new Error(`Shot "${shot.key}": unknown sfx "${name}". Allowed: ${Object.keys(SOUNDS).join(", ")}`);
-      }
+  storyboard.shots.forEach((shot, idx) => {
+    const win = windowByKey.get(shot.key) || windows[idx] || null;
+    const chunk = chunkByKey.get(shot.key) || win?.chunk || null;
+    const explicitNames = new Set();
 
-      let t = chunk.start;
-      if (off.startsWith("w:")) {
-        const targetWord = off.slice(2).trim();
-        const match = (chunk.words || []).find((w) => w.w.includes(targetWord) || targetWord.includes(w.w));
-        if (match) {
-          t = match.s;
+    if (shot.sfx) {
+      const specs = Array.isArray(shot.sfx) ? shot.sfx : [shot.sfx];
+      for (const rawSpec of specs) {
+        const [head, panSpec = ""] = String(rawSpec).split("|");
+        const [name, off = ""] = head.split("@");
+        if (!SOUNDS[name]) {
+          throw new Error(`Shot "${shot.key}": unknown sfx "${name}". Allowed: ${Object.keys(SOUNDS).join(", ")}`);
         }
-      } else if (off !== "") {
-        t = chunk.start + Number(off || 0);
+        explicitNames.add(name);
+        if (!chunk) continue;
+
+        let t = chunk.start;
+        if (off.startsWith("w:")) {
+          const targetWord = off.slice(2).trim();
+          const match = (chunk.words || []).find((w) => w.w.includes(targetWord) || targetWord.includes(w.w));
+          if (match) {
+            t = match.s;
+          }
+        } else if (off !== "") {
+          t = chunk.start + Number(off || 0);
+        }
+
+        const [panStr, gainStr] = panSpec.split("*");
+        const pan = !panStr ? 0 : panStr === "L" ? -0.7 : panStr === "R" ? 0.7 : Math.max(-1, Math.min(1, Number(panStr) || 0));
+        const gainMul = gainStr !== undefined ? Number(gainStr) || 1 : 1;
+
+        cues.push({
+          t: +Math.max(0, t).toFixed(3),
+          name,
+          pan,
+          gain: +(SOUNDS[name].gain * gainMul).toFixed(3),
+          why: `${shot.key} (${rawSpec})`,
+        });
       }
+    }
 
-      const [panStr, gainStr] = panSpec.split("*");
-      const pan = !panStr ? 0 : panStr === "L" ? -0.7 : panStr === "R" ? 0.7 : Math.max(-1, Math.min(1, Number(panStr) || 0));
-      const gainMul = gainStr !== undefined ? Number(gainStr) || 1 : 1;
+    // Semantic auto-cue hooks (deduplicated against explicit shot.sfx)
+    const windowStart = win ? win.windowStart : (chunk ? chunk.start : 0);
+    const windowEnd = win ? win.windowEnd : (chunk ? chunk.end : windowStart + 3);
+    const shotDuration = Math.max(0.05, windowEnd - windowStart);
+    const clampCueTime = (val) => +Math.max(0, Math.min(windowEnd, val)).toFixed(3);
 
+    const hudCards = [shot.statCard, shot.rankCard, shot.factToast].filter(
+      (c) => c && typeof c === "object" && !Array.isArray(c)
+    );
+    if (hudCards.length > 0 && !explicitNames.has("reveal") && !explicitNames.has("pop")) {
+      const cardAt = Math.min(...hudCards.map((c) => Math.max(0, Math.min(1, Number(c.at ?? 0) || 0))));
       cues.push({
-        t: +Math.max(0, t).toFixed(3),
-        name,
-        pan,
-        gain: +(SOUNDS[name].gain * gainMul).toFixed(3),
-        why: `${shot.key} (${rawSpec})`,
+        t: clampCueTime(windowStart + cardAt * shotDuration),
+        name: "reveal",
+        pan: 0,
+        gain: +(SOUNDS.reveal.gain * 0.9).toFixed(3),
+        why: `${shot.key} (auto:hud-card)`,
       });
     }
-  }
+
+    if (shot.contextHud && typeof shot.contextHud.time === "string" && shot.contextHud.time.trim().length > 0) {
+      if (!explicitNames.has("tick")) {
+        cues.push({
+          t: clampCueTime(windowStart),
+          name: "tick",
+          pan: 0,
+          gain: +(SOUNDS.tick.gain * 0.85).toFixed(3),
+          why: `${shot.key} (auto:contextHud.time)`,
+        });
+      }
+    }
+
+    if (shot.twist === true) {
+      const twistBase = chunk ? chunk.start : windowStart;
+      if (!explicitNames.has("boom")) {
+        cues.push({
+          t: clampCueTime(twistBase),
+          name: "boom",
+          pan: 0,
+          gain: SOUNDS.boom.gain,
+          why: `${shot.key} (auto:twist)`,
+        });
+      }
+      if (!explicitNames.has("sting")) {
+        cues.push({
+          t: clampCueTime(twistBase + 0.06),
+          name: "sting",
+          pan: 0,
+          gain: SOUNDS.sting.gain,
+          why: `${shot.key} (auto:twist)`,
+        });
+      }
+    }
+  });
 
   return cues.sort((a, b) => a.t - b.t);
 }

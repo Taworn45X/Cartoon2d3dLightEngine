@@ -198,7 +198,7 @@ test("Stage & LLM Guardrails: narrow corridor clamp, living_room sofa sit_talk, 
     mood: "warm",
     voice: { provider: "edge", id: "th-TH-NiwatNeural" },
     cast: { mint: { character: "char_mint@1.0.0", faceStyle: "bean" } },
-    shots: [{ id: "s1", key: "b1", t: "ทดสอบเสียง", scene: "living_room", sfx: "boom", actors: [{ id: "mint", cast: "mint" }] }],
+    shots: [{ id: "s1", key: "b1", t: "ทดสอบเสียง", scene: "living_room", sfx: "bang", actors: [{ id: "mint", cast: "mint" }] }],
   };
   const vBad = validateStoryboard(badSb);
   assert.equal(vBad.ok, false);

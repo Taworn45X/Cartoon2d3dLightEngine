@@ -628,20 +628,54 @@ export function resolveShotVoice(
 }
 
 /**
+ * Resolve a human voiceover override file under `<projectDir>/assets/voice/own/<shotKey>.(wav|mp3)`.
+ * @param {string} projectDir
+ * @param {object} shot
+ * @param {boolean|string} [ownOption]
+ * @returns {{ audioPath: string, jsonPath: string|null, ownDir: string } | null}
+ */
+export function resolveOwnVoiceFile(projectDir, shot, ownOption = true) {
+  const ownDir =
+    typeof ownOption === "string" && ownOption.trim()
+      ? path.resolve(projectDir, ownOption.trim())
+      : path.join(projectDir, "assets", "voice", "own");
+  const candidates = [shot?.key, shot?.id]
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .filter((v, i, arr) => v && arr.indexOf(v) === i);
+
+  for (const name of candidates) {
+    for (const ext of [".wav", ".mp3"]) {
+      const audioPath = path.join(ownDir, `${name}${ext}`);
+      if (fs.existsSync(audioPath)) {
+        const companionJson = path.join(ownDir, `${name}.json`);
+        return {
+          audioPath,
+          jsonPath: fs.existsSync(companionJson) ? companionJson : null,
+          ownDir,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Synthesize all storyboard shots into cached MP3 + WordBoundary JSON files.
+ * Supports `--own` human voiceover override (`assets/voice/own/<shotKey>.wav` or `.mp3`).
  * @param {object} storyboard
  * @param {string} projectDir
- * @param {{ force?: boolean }} [options]
+ * @param {{ force?: boolean, own?: boolean|string }} [options]
  */
 export async function synthesizeShots(storyboard, projectDir, options = {}) {
   const force = Boolean(options.force);
+  const useOwn = Boolean(options.own);
   const voiceDir = path.join(projectDir, "assets", "voice");
   fs.mkdirSync(voiceDir, { recursive: true });
 
   const eff = resolveEffectiveVoiceConfig(storyboard);
   const speakerIndexMap = new Map();
 
-  if (eff.fallbackUsed) {
+  if (eff.fallbackUsed && !useOwn) {
     console.warn("[TTS] ElevenLabs disabled or ELEVENLABS_API_KEY missing -> falling back to edge-tts");
   }
 
@@ -669,11 +703,52 @@ export async function synthesizeShots(storyboard, projectDir, options = {}) {
       .digest("hex")
       .slice(0, 10);
     const base = path.join(voiceDir, `line-${String(idx).padStart(2, "0")}-${hash}`);
+
+    if (useOwn) {
+      const ownMatch = resolveOwnVoiceFile(projectDir, shot, options.own);
+      if (ownMatch) {
+        let jsonPath = ownMatch.jsonPath;
+        if (!jsonPath) {
+          jsonPath = `${base}.json`;
+          if (!fs.existsSync(jsonPath)) {
+            fs.writeFileSync(jsonPath, "[]", "utf8");
+          }
+        }
+        return {
+          shot,
+          idx,
+          speaker: resolved.speaker,
+          provider: "own",
+          isOwn: true,
+          ownPath: ownMatch.audioPath,
+          spokenText,
+          displayText,
+          voice: "own",
+          rate: resolved.rate,
+          pitch: resolved.pitch,
+          refAudio: resolved.refAudio,
+          refText: resolved.refText,
+          instruct: resolved.instruct || "",
+          modelId: resolved.modelId || eff.modelId,
+          mp3: ownMatch.audioPath,
+          json: jsonPath,
+        };
+      }
+      const expectedDir =
+        typeof options.own === "string" && options.own.trim()
+          ? path.resolve(projectDir, options.own.trim())
+          : path.join(projectDir, "assets", "voice", "own");
+      console.warn(
+        `[TTS --own] No own voice file found for shot "${shot.key}" in ${expectedDir}; falling back to ${resolved.provider}`
+      );
+    }
+
     return {
       shot,
       idx,
       speaker: resolved.speaker,
       provider: resolved.provider,
+      isOwn: false,
       spokenText,
       displayText,
       voice: resolved.voice,
@@ -688,7 +763,7 @@ export async function synthesizeShots(storyboard, projectDir, options = {}) {
     };
   });
 
-  const todo = lines.filter((l) => force || !fs.existsSync(l.mp3) || !fs.existsSync(l.json));
+  const todo = lines.filter((l) => !l.isOwn && (force || !fs.existsSync(l.mp3) || !fs.existsSync(l.json)));
 
   if (todo.length > 0) {
     const todoByProvider = new Map();
@@ -841,5 +916,12 @@ export async function synthesizeShots(storyboard, projectDir, options = {}) {
     }
   }
 
-  return { lines, voiceDir, cachedCount: lines.length - todo.length, synthCount: todo.length };
+  const ownCount = lines.filter((l) => l.isOwn).length;
+  return {
+    lines,
+    voiceDir,
+    cachedCount: lines.length - todo.length - ownCount,
+    synthCount: todo.length,
+    ownCount,
+  };
 }

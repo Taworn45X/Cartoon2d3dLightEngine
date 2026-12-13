@@ -24,6 +24,16 @@ import {
 } from "../spatial/staging.mjs";
 import { getMechanismFootprint } from "../../styles/3d-diorama/explainer-props.js";
 import { applyExplainerLayout, VALID_EXPLAINER_LAYOUTS } from "../spatial/explainer-layout.mjs";
+import {
+  resolveProjectSvgPath,
+  validateSvgFile,
+  SUBTITLE_LANE_TOP_Y,
+} from "./svg-guard.mjs";
+import {
+  VALID_SVG_OVERLAY_SLOTS,
+  VALID_SVG_OVERLAY_MOTIONS,
+  evaluateStoryHudState,
+} from "../render/story-hud.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
@@ -114,9 +124,8 @@ const VALID_SEAT_SLOTS = ["left", "center", "right"];
 const VALID_FACE_STYLES = ["3d", "decal", "bean"];
 const VALID_WHIP_PAN_DIRS = ["left", "right", "up", "down"];
 const VALID_POV_FRAMES = ["window_home", "window_train", "window_plane"];
-const VALID_SFX = ["tick", "pop", "blip", "ding", "chime", "whoosh", "knock", "thud", "footstep", "coin", "sparkle", "stamp", "reveal"];
+const VALID_SFX = ["tick", "pop", "blip", "ding", "chime", "whoosh", "knock", "thud", "footstep", "coin", "sparkle", "stamp", "reveal", "heart", "creak", "sting", "boom"];
 const SFX_ALIAS_MAP = {
-  boom: "thud",
   bang: "thud",
   slam: "thud",
   crash: "thud",
@@ -247,12 +256,16 @@ export function loadStyleManifest(style, engineRoot = ENGINE_ROOT) {
 export function validateStoryboard(input, options = {}) {
   const t0 = performance.now();
   const engineRoot = options.engineRoot || ENGINE_ROOT;
+  let projectDir = typeof options.projectDir === "string" && options.projectDir.trim()
+    ? path.resolve(options.projectDir)
+    : null;
   const errors = [];
   const warnings = [];
   let sb = input;
 
   if (typeof input === "string") {
     const abs = path.resolve(input);
+    projectDir = projectDir || path.dirname(abs);
     if (!fs.existsSync(abs)) {
       return {
         ok: false,
@@ -536,6 +549,9 @@ export function validateStoryboard(input, options = {}) {
 
       if (shot.slowPush !== undefined && typeof shot.slowPush !== "boolean") {
         errors.push(`${p}.slowPush: must be a boolean.`);
+      }
+      if (shot.twist !== undefined && typeof shot.twist !== "boolean") {
+        errors.push(`${p}.twist: must be a boolean.`);
       }
 
       if (shot.cameraContinuity !== undefined && !VALID_CAMERA_CONTINUITY.includes(shot.cameraContinuity)) {
@@ -1031,6 +1047,108 @@ export function validateStoryboard(input, options = {}) {
         }
       }
 
+      if (shot.svgOverlays !== undefined) {
+        if (!Array.isArray(shot.svgOverlays)) {
+          errors.push(`${p}.svgOverlays: must be an array.`);
+        } else {
+          const CARD_ZONE_SLOTS = new Set(["top-card", "center-insert", "phone-screen"]);
+          const windowsOverlap = (aAt, aDur, bAt, bDur) => {
+            const sA = Math.max(0, Math.min(1, Number(aAt ?? 0)));
+            const eA = Math.min(1, sA + Math.max(0, Math.min(1, Number(aDur ?? 1))));
+            const sB = Math.max(0, Math.min(1, Number(bAt ?? 0)));
+            const eB = Math.min(1, sB + Math.max(0, Math.min(1, Number(bDur ?? 1))));
+            return Math.min(eA, eB) - Math.max(sA, sB) > 1e-6;
+          };
+          const seenSlotWindows = [];
+
+          shot.svgOverlays.forEach((ov, oi) => {
+            const ovp = `${p}.svgOverlays[${oi}]`;
+            if (!isObj(ov)) {
+              errors.push(`${ovp}: must be an object.`);
+              return;
+            }
+            if (ov.id !== undefined && !isStr(ov.id)) {
+              errors.push(`${ovp}.id: must be a non-empty string.`);
+            }
+            if (!isStr(ov.svg)) {
+              errors.push(`${ovp}.svg: must be a non-empty relative .svg path.`);
+            } else {
+              const pathCheck = resolveProjectSvgPath(ov.svg, projectDir || engineRoot);
+              if (!pathCheck.ok) {
+                errors.push(`${ovp}.svg: ${pathCheck.error}`);
+              } else if (projectDir) {
+                const fileRes = validateSvgFile(ov.svg, projectDir, `${ovp}.svg`);
+                for (const err of fileRes.errors) errors.push(err);
+                for (const w of fileRes.warnings) warnings.push(w);
+              }
+            }
+            const slot = ov.slot !== undefined ? ov.slot : "center-insert";
+            if (ov.slot !== undefined && (!isStr(ov.slot) || !VALID_SVG_OVERLAY_SLOTS.includes(ov.slot))) {
+              errors.push(`${ovp}.slot: invalid "${ov.slot}".${closestMatch(ov.slot, VALID_SVG_OVERLAY_SLOTS)} Allowed: ${VALID_SVG_OVERLAY_SLOTS.join(", ")}`);
+            }
+            if (ov.motion !== undefined && (!isStr(ov.motion) || !VALID_SVG_OVERLAY_MOTIONS.includes(ov.motion))) {
+              errors.push(`${ovp}.motion: invalid "${ov.motion}".${closestMatch(ov.motion, VALID_SVG_OVERLAY_MOTIONS)} Allowed: ${VALID_SVG_OVERLAY_MOTIONS.join(", ")}`);
+            }
+            if (ov.at !== undefined && (!isNum(ov.at) || ov.at < 0 || ov.at > 1)) {
+              errors.push(`${ovp}.at: must be a finite number in [0, 1].`);
+            }
+            if (ov.duration !== undefined && (!isNum(ov.duration) || ov.duration < 0 || ov.duration > 1)) {
+              errors.push(`${ovp}.duration: must be a finite number in [0, 1].`);
+            }
+            if (ov.scale !== undefined && (!isNum(ov.scale) || ov.scale <= 0 || ov.scale > 5)) {
+              errors.push(`${ovp}.scale: must be a finite number > 0 and <= 5.`);
+            }
+            if (ov.dimBg !== undefined && typeof ov.dimBg !== "boolean") {
+              errors.push(`${ovp}.dimBg: must be a boolean.`);
+            }
+            if (ov.width !== undefined && (!isNum(ov.width) || ov.width <= 0)) {
+              errors.push(`${ovp}.width: must be a finite positive number.`);
+            }
+            if (ov.height !== undefined && (!isNum(ov.height) || ov.height <= 0)) {
+              errors.push(`${ovp}.height: must be a finite positive number.`);
+            }
+            if (ov.y !== undefined) {
+              if (!isNum(ov.y)) {
+                errors.push(`${ovp}.y: must be a finite number.`);
+              } else {
+                const sampleP = Math.min(1, Math.max(0, (ov.at ?? 0) + (ov.duration ?? 1) * 0.5));
+                const hudEval = evaluateStoryHudState(shot, sampleP);
+                const ovEval = hudEval.svgOverlays?.find((entry) => entry.index === oi);
+                const estBottom = ov.y + (ovEval?.bounds?.h ?? 0);
+                if (ov.y > SUBTITLE_LANE_TOP_Y || estBottom > SUBTITLE_LANE_TOP_Y) {
+                  warnings.push(
+                    `${ovp}.y: [svg-subtitle-overlap] y=${ov.y} (bottom ~${Math.round(estBottom)}) invades subtitle lane (y > ${SUBTITLE_LANE_TOP_Y}).`
+                  );
+                }
+              }
+            }
+
+            if (VALID_SVG_OVERLAY_SLOTS.includes(slot)) {
+              if (CARD_ZONE_SLOTS.has(slot)) {
+                if (isObj(shot.statCard) && windowsOverlap(ov.at, ov.duration, shot.statCard.at, shot.statCard.duration)) {
+                  warnings.push(
+                    `${ovp}: [svg-hud-collision] slot "${slot}" collides with statCard in overlapping time window.`
+                  );
+                }
+                if (isObj(shot.rankCard) && windowsOverlap(ov.at, ov.duration, shot.rankCard.at, shot.rankCard.duration)) {
+                  warnings.push(
+                    `${ovp}: [svg-hud-collision] slot "${slot}" collides with rankCard in overlapping time window.`
+                  );
+                }
+              }
+              for (const prev of seenSlotWindows) {
+                if (prev.slot === slot && windowsOverlap(ov.at, ov.duration, prev.at, prev.duration)) {
+                  warnings.push(
+                    `${ovp}: [svg-hud-collision] slot "${slot}" collides with svgOverlays[${prev.idx}] in overlapping time window.`
+                  );
+                }
+              }
+              seenSlotWindows.push({ idx: oi, slot, at: ov.at, duration: ov.duration });
+            }
+          });
+        }
+      }
+
       if (shot.explainerLayout !== undefined) {
         if (!isStr(shot.explainerLayout) || !VALID_EXPLAINER_LAYOUTS.includes(shot.explainerLayout)) {
           errors.push(`${p}.explainerLayout: invalid "${shot.explainerLayout}".${closestMatch(shot.explainerLayout, VALID_EXPLAINER_LAYOUTS)} Allowed: ${VALID_EXPLAINER_LAYOUTS.join(", ")}`);
@@ -1427,8 +1545,34 @@ export function validateStoryboard(input, options = {}) {
               errors.push(`${pp}: must be an object.`);
               return;
             }
-            if (!isStr(prop.type) && !isStr(prop.asset)) {
-              errors.push(`${pp}: must have non-empty "type" or "asset".`);
+            if (!isStr(prop.type) && !isStr(prop.asset) && !isStr(prop.svg)) {
+              errors.push(`${pp}: must have non-empty "type", "asset", or "svg".`);
+            }
+            if (prop.svg !== undefined) {
+              if (!isStr(prop.svg)) {
+                errors.push(`${pp}.svg: must be a non-empty relative .svg path.`);
+              } else {
+                const pathCheck = resolveProjectSvgPath(prop.svg, projectDir || engineRoot);
+                if (!pathCheck.ok) {
+                  errors.push(`${pp}.svg: ${pathCheck.error}`);
+                } else if (projectDir) {
+                  const fileRes = validateSvgFile(prop.svg, projectDir, `${pp}.svg`);
+                  for (const err of fileRes.errors) errors.push(err);
+                  for (const w of fileRes.warnings) warnings.push(w);
+                }
+              }
+            }
+            if (prop.framed !== undefined && typeof prop.framed !== "boolean") {
+              errors.push(`${pp}.framed: must be a boolean.`);
+            }
+            if (prop.billboard !== undefined && typeof prop.billboard !== "boolean") {
+              errors.push(`${pp}.billboard: must be a boolean.`);
+            }
+            if (prop.width !== undefined && (!isNum(prop.width) || prop.width <= 0)) {
+              errors.push(`${pp}.width: must be a finite positive number.`);
+            }
+            if (prop.height !== undefined && (!isNum(prop.height) || prop.height <= 0)) {
+              errors.push(`${pp}.height: must be a finite positive number.`);
             }
             if (isStr(prop.type) && manifest && Array.isArray(manifest.props) && !manifest.props.includes(prop.type)) {
               errors.push(`${pp}.type: "${prop.type}" is not valid for style "${sb.style}".${closestMatch(prop.type, manifest.props)} Allowed: ${manifest.props.join(", ")}`);
@@ -2053,7 +2197,8 @@ export function validateStoryboard(input, options = {}) {
         if (PHONE_VERB_RE.test(plainT)) {
           const hasPhone =
             shotActors.some((a) => isStr(a.hold) && /phone/i.test(a.hold)) ||
-            shotProps.some((pr) => isStr(pr.type) && /phone/i.test(pr.type));
+            shotProps.some((pr) => (isStr(pr.type) && /phone/i.test(pr.type)) || (isStr(pr.svg) && /phone/i.test(pr.svg))) ||
+            (Array.isArray(s.svgOverlays) && s.svgOverlays.some((ov) => isObj(ov) && ov.slot === "phone-screen"));
           if (!hasPhone) {
             warnings.push(
               `shots[${i}] (${sid}): [verb-visual-mismatch] narration mentions phone/scrolling/calling without an actor holding "phone" (add hold: "phone" or a phone prop).`

@@ -93,6 +93,12 @@ import {
   buildPropWithGlbFallback,
   clearPropGlbCache,
 } from "./glbProps.js";
+import {
+  preloadSvgPropResolved,
+  buildSvgPropBillboard,
+  updateSvgBillboardFacing,
+  clearSvgPropCache,
+} from "./svgPropBillboard.js";
 
 export { computeActorCentroid, trackActiveSubjectBounds, evaluate2d3dCamera };
 
@@ -830,25 +836,38 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       return;
     }
 
-    const builtProp = buildPropWithGlbFallback(THREE, placement.rendererType, prop, {
-      baseDir: activeBaseDir,
-      assetRoot: activeAssetRoot,
-      fallbackBuilder: (T, rType, pSpec) =>
-        buildPresetProp(T, rType, {
-          ...pSpec,
-          pose: pSpec.pose || shot?.pose,
-          seed: propSeed,
-        }),
-    });
-    const obj = builtProp.object;
+    let obj;
+    let isSvgProp = false;
+    if (typeof prop?.svg === "string" && prop.svg.trim()) {
+      isSvgProp = true;
+      obj = buildSvgPropBillboard(THREE, prop, {
+        baseDir: activeBaseDir,
+        lighting: shot?.lighting || defaultLightingName,
+        mood: shot?.mood || defaultMoodName,
+      });
+    } else {
+      const builtProp = buildPropWithGlbFallback(THREE, placement.rendererType, prop, {
+        baseDir: activeBaseDir,
+        assetRoot: activeAssetRoot,
+        fallbackBuilder: (T, rType, pSpec) =>
+          buildPresetProp(T, rType, {
+            ...pSpec,
+            pose: pSpec.pose || shot?.pose,
+            seed: propSeed,
+          }),
+      });
+      obj = builtProp.object;
+      if (builtProp.source !== "glb") {
+        applyToonInkOutlines(THREE, obj, { skipEdges: Boolean(postPipeline?.active) });
+      }
+    }
     obj.name = propId;
     obj.scale.setScalar(placement.scale);
     obj.position.set(placement.x, placement.y, placement.z);
     obj.rotation.y = placement.rotationY;
-    if (builtProp.source !== "glb") {
-      applyToonInkOutlines(THREE, obj, { skipEdges: Boolean(postPipeline?.active) });
+    if (!isSvgProp || Math.abs(placement.y) < 0.12) {
+      attachPropContactShadow(THREE, obj, placement);
     }
-    attachPropContactShadow(THREE, obj, placement);
     group.add(obj);
 
     propPlacements.set(propId, {
@@ -1182,6 +1201,10 @@ export async function init(root, storyboard, timing, opts = {}) {
     for (const prop of shot.props || []) {
       const isChar = prop?.type === "character" || prop?.type === "person" || Boolean(prop?.cast || prop?.character);
       if (isChar) continue;
+      if (typeof prop?.svg === "string" && prop.svg.trim()) {
+        preloadJobs.push(preloadSvgPropResolved(prop.svg.trim(), { baseDir }));
+        continue;
+      }
       const stageKey = resolveStageKey(shot?.scene);
       const pl = resolvePlacement(catalog, stageKey, prop, false, { style: "2din3dland" });
       if (isArchitecturePropForbiddenOnStage(stageKey, pl.rendererType)) continue;
@@ -2344,6 +2367,7 @@ export function seek(t, shot, ctx = {}) {
           for (const w of propObj.userData.wheels) w.rotation.x = 0;
         }
       }
+      updateSvgBillboardFacing(propObj, camera, THREE);
     }
 
     // Use 2D plum-ink world item cards for unowned items and smooth hand_over bridges
@@ -2637,6 +2661,7 @@ export function dispose() {
   disposeTextures3dCache();
   disposeWorldCaches();
   clearPropGlbCache();
+  clearSvgPropCache();
   isDraftMode = false;
   enableBloomMode = true;
   isLoopEnabled = false;

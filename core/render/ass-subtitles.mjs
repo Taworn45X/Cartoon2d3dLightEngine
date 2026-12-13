@@ -7,6 +7,38 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildCaptionCues, SAFE_SUBTITLE_LANE } from "./subtitles.mjs";
 
+const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
+const VOICE_LOCALE_RE = /^(th|en|ja|zh|ko|fr|de|es|vi|id|ms)(?:[-_]|$)/i;
+const THAI_PROVIDERS = new Set(["makham", "thonburian"]);
+
+/**
+ * Resolve subtitle segmentation language from text script, provider, and locale-prefixed voice IDs.
+ * Avoids slicing offline voice IDs like `narrator_male` or `makham` into invalid 2-letter codes.
+ * @param {object} storyboard
+ * @param {string} [shotText]
+ * @returns {string}
+ */
+export function resolveSubtitleLang(storyboard, shotText = "") {
+  const explicit = storyboard?.voice?.lang || storyboard?.meta?.lang;
+  if (typeof explicit === "string" && explicit.trim()) {
+    return explicit.trim().toLowerCase();
+  }
+  if (THAI_CHAR_RE.test(String(shotText || ""))) return "th";
+
+  const provider = String(storyboard?.voice?.provider || "").trim().toLowerCase();
+  if (THAI_PROVIDERS.has(provider)) return "th";
+
+  const voiceId = String(storyboard?.voice?.id || "").trim();
+  const localeMatch = voiceId.match(VOICE_LOCALE_RE);
+  if (localeMatch) return localeMatch[1].toLowerCase();
+  if (provider === "kokoro" && /^[ab][fm]_/i.test(voiceId)) return "en";
+
+  const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
+  if (shots.some((s) => THAI_CHAR_RE.test(String(s?.t || "")))) return "th";
+  if (voiceId && shots.some((s) => /[A-Za-z]/.test(String(s?.t || "")))) return "en";
+  return "th";
+}
+
 function formatAssTime(sec) {
   const total = Math.max(0, Math.round(Number(sec) * 100));
   const hours = Math.floor(total / 360000);
@@ -88,13 +120,13 @@ export function buildAssSubtitles(storyboard, timing) {
 
   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
   const chunks = Array.isArray(timing?.chunks) ? timing.chunks : [];
-  const lang = (storyboard.voice?.id || "th").slice(0, 2);
 
   const events = [];
   for (let i = 0; i < shots.length; i++) {
     const shot = shots[i];
     const chunk = chunks.find((c) => c.key === shot.key || c.shotId === shot.id) || chunks[i];
     if (!chunk) continue;
+    const lang = resolveSubtitleLang(storyboard, shot.t);
     for (const cue of buildCaptionCues(shot.t, chunk, { lang })) {
       const assembled = cue.words.map((word) => {
         if (word.tier === 2 || word.highlightTier === "red-pill") {

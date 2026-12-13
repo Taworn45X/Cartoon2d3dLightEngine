@@ -21,6 +21,30 @@ export const SAFE_OVERLAY_BOUNDS = Object.freeze({
   frameHeight: 1920,
 });
 
+export const SAFE_SVG_OVERLAY_BOUNDS = Object.freeze({
+  xMin: 96,
+  xMax: 900,
+  yMin: 180,
+  yMax: 1200,
+  frameWidth: 1080,
+  frameHeight: 1920,
+});
+
+export const VALID_SVG_OVERLAY_SLOTS = Object.freeze([
+  "phone-screen",
+  "center-insert",
+  "top-card",
+  "pip-top-right",
+]);
+
+export const VALID_SVG_OVERLAY_MOTIONS = Object.freeze([
+  "pop",
+  "slide-up",
+  "zoom-in",
+  "float",
+  "none",
+]);
+
 export const VALID_POV_FRAMES = Object.freeze([
   "window_home",
   "window_train",
@@ -245,6 +269,166 @@ export function evaluateStoryHudState(shot, progress = 0, opts = {}) {
       reservedTopBottom = Math.max(reservedTopBottom, y + fh + 14);
     }
     return { x, y, w: fw, h: fh, fitScale: +fitScale.toFixed(4) };
+  }
+
+  function evaluateSvgMotion(motion, win, progressNorm) {
+    if (!win.active) {
+      return {
+        scale: 0,
+        opacity: 0,
+        translateY: motion === "slide-up" ? 80 : 0,
+      };
+    }
+    if (motion === "none") {
+      return { scale: 1, opacity: 1, translateY: 0 };
+    }
+    if (motion === "slide-up") {
+      const u = smoothstep(win.popP);
+      return {
+        scale: 1,
+        opacity: +(clamp01(win.popP * 2.8) * win.fadeOut).toFixed(4),
+        translateY: +((1 - u) * 80).toFixed(2),
+      };
+    }
+    if (motion === "zoom-in") {
+      const u = smoothstep(win.popP);
+      return {
+        scale: +(0.55 + 0.45 * u).toFixed(4),
+        opacity: +(clamp01(win.popP * 2.8) * win.fadeOut).toFixed(4),
+        translateY: 0,
+      };
+    }
+    if (motion === "float") {
+      const u = smoothstep(win.popP);
+      return {
+        scale: +(0.9 + 0.1 * u).toFixed(4),
+        opacity: +(clamp01(win.popP * 2.8) * win.fadeOut).toFixed(4),
+        translateY: +(Math.sin(progressNorm * Math.PI * 4) * 8).toFixed(2),
+      };
+    }
+    // default "pop"
+    const eased = easeOutBack(win.popP, 1.9);
+    return {
+      scale: +(0.84 + 0.16 * eased).toFixed(4),
+      opacity: +(clamp01(win.popP * 2.5) * win.fadeOut).toFixed(4),
+      translateY: +((1 - eased) * 18).toFixed(2),
+    };
+  }
+
+  function placeSvgOverlaySlot(ov, slot, userScale, visible) {
+    const svgYMin = SAFE_SVG_OVERLAY_BOUNDS.yMin;
+    const svgYMax = SAFE_SVG_OVERLAY_BOUNDS.yMax;
+    const safeW = xMax - xMin;
+    const explicitY = Number.isFinite(Number(ov?.y)) ? Number(ov.y) : null;
+
+    let baseW = 700;
+    let baseH = 520;
+    if (slot === "phone-screen") {
+      baseW = 420;
+      baseH = 740;
+    } else if (slot === "top-card") {
+      baseW = 680;
+      baseH = 260;
+    } else if (slot === "pip-top-right") {
+      baseW = 240;
+      baseH = 180;
+    }
+    if (Number.isFinite(Number(ov?.width)) && Number(ov.width) > 0) baseW = Number(ov.width);
+    if (Number.isFinite(Number(ov?.height)) && Number(ov.height) > 0) baseH = Number(ov.height);
+
+    const maxSlotW = slot === "pip-top-right" ? 360 : safeW - 16;
+    let targetW = Math.round(baseW * userScale);
+    let targetH = Math.round(baseH * userScale);
+    if (targetW > maxSlotW) {
+      const r = maxSlotW / targetW;
+      targetW = maxSlotW;
+      targetH = Math.max(64, Math.round(targetH * r));
+    }
+
+    if (slot === "pip-top-right") {
+      const maxH = svgYMax - svgYMin - 16;
+      if (targetH > maxH) {
+        const r = maxH / targetH;
+        targetH = maxH;
+        targetW = Math.max(64, Math.round(targetW * r));
+      }
+      const y = clamp(explicitY !== null ? explicitY : svgYMin + 6, svgYMin, svgYMax - targetH);
+      const x = clamp(xMax - targetW, xMin, xMax - targetW);
+      if (visible) {
+        reservedTopBottom = Math.max(reservedTopBottom, y + targetH + 14);
+      }
+      return { x, y, w: targetW, h: targetH, fitScale: 1 };
+    }
+
+    const startMinY = Math.max(svgYMin + 6, reservedTopBottom + 6);
+    const availH = Math.max(120, svgYMax - 8 - startMinY);
+    let fitScale = 1;
+    let fw = targetW;
+    let fh = targetH;
+    if (fh > availH) {
+      fitScale = Math.max(0.42, availH / fh);
+      fw = Math.max(96, Math.round(fw * fitScale));
+      fh = Math.min(availH, Math.round(fh * fitScale));
+    }
+
+    let y;
+    if (explicitY !== null) {
+      y = clamp(explicitY, svgYMin, svgYMax - fh);
+    } else if (slot === "center-insert" || slot === "phone-screen") {
+      const freeSlack = Math.max(0, availH - fh);
+      y = clamp(startMinY + Math.round(freeSlack * 0.5), svgYMin, svgYMax - fh);
+    } else {
+      y = clamp(startMinY, svgYMin, svgYMax - fh);
+    }
+
+    const x = clamp(Math.round(safeCenterX - fw * 0.5), xMin, xMax - fw);
+    if (visible) {
+      reservedTopBottom = Math.max(reservedTopBottom, y + fh + 14);
+    }
+    return { x, y, w: fw, h: fh, fitScale: +fitScale.toFixed(4) };
+  }
+
+  const rawSvgOverlays = Array.isArray(shot?.svgOverlays) ? shot.svgOverlays : [];
+  const svgOverlaySpecs = rawSvgOverlays.map((ov, idx) => {
+    const valid = ov && typeof ov === "object" && typeof ov.svg === "string" && ov.svg.trim().length > 0;
+    const slot = VALID_SVG_OVERLAY_SLOTS.includes(ov?.slot) ? ov.slot : "center-insert";
+    const motion = VALID_SVG_OVERLAY_MOTIONS.includes(ov?.motion) ? ov.motion : "pop";
+    const win = valid ? resolveWindowState(p, ov.at ?? 0, ov.duration ?? 1) : resolveWindowState(p, 1, 0);
+    const userScale = Number.isFinite(Number(ov?.scale)) && Number(ov.scale) > 0
+      ? clamp(Number(ov.scale), 0.2, 3)
+      : 1;
+    return { ov, idx, valid, slot, motion, win, userScale };
+  });
+  const svgOverlays = new Array(svgOverlaySpecs.length).fill(null);
+
+  const evalSvgItem = (spec) => {
+    if (!spec.valid) return;
+    const { ov, idx, slot, motion, win, userScale } = spec;
+    const mState = evaluateSvgMotion(motion, win, p);
+    const bounds = placeSvgOverlaySlot(ov, slot, userScale, win.active);
+    svgOverlays[idx] = {
+      index: idx,
+      id: typeof ov.id === "string" && ov.id.trim() ? ov.id.trim() : `svg-${idx}`,
+      visible: win.active,
+      svg: ov.svg.trim(),
+      slot,
+      motion,
+      dimBg: Boolean(ov.dimBg),
+      at: win.at,
+      duration: win.duration,
+      userScale,
+      scale: mState.scale,
+      opacity: mState.opacity,
+      translateY: mState.translateY,
+      bounds: { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h },
+    };
+  };
+
+  for (const spec of svgOverlaySpecs) {
+    if (spec.slot === "pip-top-right") evalSvgItem(spec);
+  }
+  for (const spec of svgOverlaySpecs) {
+    if (spec.slot === "top-card") evalSvgItem(spec);
   }
 
   // 2. statCard (cream/white hero data card with deterministic count-up)
@@ -479,6 +663,10 @@ export function evaluateStoryHudState(shot, progress = 0, opts = {}) {
     };
   }
 
+  for (const spec of svgOverlaySpecs) {
+    if (spec.slot !== "pip-top-right" && spec.slot !== "top-card") evalSvgItem(spec);
+  }
+
   return {
     progress: p,
     povFrame,
@@ -487,6 +675,7 @@ export function evaluateStoryHudState(shot, progress = 0, opts = {}) {
     statCard,
     rankCard,
     stampGrid,
+    svgOverlays: svgOverlays.filter(Boolean),
     reservedTopBottom,
   };
 }
@@ -878,6 +1067,105 @@ export function ensureStoryHudStyles(doc) {
     #explainer-overlay .le-stamp-card.is-compact .le-stamp-sub {
       font-size: 16px;
     }
+    #explainer-overlay .le-svg-dim-bg {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      background: rgba(8, 10, 18, 0.54);
+      pointer-events: none;
+      z-index: 2;
+      display: none;
+      will-change: opacity;
+    }
+    #explainer-overlay .le-svg-overlay {
+      box-sizing: border-box;
+      position: absolute;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 3;
+      transform-origin: center center;
+      will-change: transform, opacity;
+      pointer-events: none;
+    }
+    #explainer-overlay .le-svg-overlay.le-svg-slot-phone-screen {
+      padding: 26px 14px 18px;
+      border-radius: 42px;
+      background: linear-gradient(165deg, #27272a 0%, #09090b 60%, #18181b 100%);
+      border: 3.5px solid ${OUTLINE_COLOR};
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.14), 0 12px 0 rgba(26, 18, 32, 0.34), 0 24px 44px rgba(0, 0, 0, 0.5);
+    }
+    #explainer-overlay .le-phone-status {
+      position: absolute;
+      top: 7px;
+      left: 26px;
+      right: 26px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 800;
+      color: #e2e8f0;
+      letter-spacing: 0.3px;
+    }
+    #explainer-overlay .le-phone-notch {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 92px;
+      height: 17px;
+      border-radius: 999px;
+      background: #020617;
+      border: 1.5px solid rgba(255, 255, 255, 0.12);
+    }
+    #explainer-overlay .le-phone-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 24px;
+      overflow: hidden;
+      background: #0f172a;
+      border: 2px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #explainer-overlay .le-phone-home-bar {
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 104px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.36);
+    }
+    #explainer-overlay .le-svg-overlay.le-svg-slot-center-insert,
+    #explainer-overlay .le-svg-overlay.le-svg-slot-top-card {
+      padding: 10px;
+      border-radius: 24px;
+      background: #f7f5ee;
+      border: 3px solid ${OUTLINE_COLOR};
+      box-shadow: 0 10px 0 rgba(26, 18, 32, 0.32), 0 20px 36px rgba(0, 0, 0, 0.38);
+      overflow: hidden;
+    }
+    #explainer-overlay .le-svg-overlay.le-svg-slot-pip-top-right {
+      padding: 8px;
+      border-radius: 18px;
+      background: rgba(16, 18, 26, 0.92);
+      border: 2.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44);
+      overflow: hidden;
+    }
+    #explainer-overlay .le-svg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
   `;
   doc.head.appendChild(style);
 }
@@ -960,6 +1248,21 @@ function buildPovFrameSvg(doc, kind) {
   return svg;
 }
 
+function resolveProjectSvgUrl(svgRel, projectDir, svgDataMap = null) {
+  const cleanRel = String(svgRel || "").trim().replace(/^\.\/+/, "").replace(/^\/+/, "");
+  if (svgDataMap && typeof svgDataMap[svgRel] === "string") {
+    return svgDataMap[svgRel];
+  }
+  if (svgDataMap && typeof svgDataMap[cleanRel] === "string") {
+    return svgDataMap[cleanRel];
+  }
+  if (!cleanRel) return "";
+  if (projectDir && typeof projectDir === "string" && projectDir.trim()) {
+    return `${projectDir.trim().replace(/\/+$/, "")}/${cleanRel}`;
+  }
+  return cleanRel;
+}
+
 /**
  * Mount DOM nodes for all Story HUD widgets present on `shot` inside `layer`.
  *
@@ -967,10 +1270,18 @@ function buildPovFrameSvg(doc, kind) {
  * @param {HTMLElement} layer
  * @param {object} shot
  * @param {string} shotKey
+ * @param {{ projectDir?: string, svgDataMap?: Record<string, string> }} [opts]
  */
-export function mountStoryHud(doc, layer, shot, shotKey) {
+export function mountStoryHud(doc, layer, shot, shotKey, opts = {}) {
   if (!doc || !layer) return null;
   ensureStoryHudStyles(doc);
+  const resolvedProjectDir =
+    (typeof opts?.projectDir === "string" && opts.projectDir.trim()) ||
+    (typeof doc?.defaultView?.location?.search === "string"
+      ? new URLSearchParams(doc.defaultView.location.search).get("projectDir") || ""
+      : typeof globalThis?.location?.search === "string"
+        ? new URLSearchParams(globalThis.location.search).get("projectDir") || ""
+        : "");
 
   // 0. povFrame (first child so it sits behind HUD cards & subtitles)
   let povObj = null;
@@ -1214,18 +1525,94 @@ export function mountStoryHud(doc, layer, shot, shotKey) {
     toastObj = { card };
   }
 
-  return { povObj, contextObj, statObj, rankObj, stampObj, toastObj };
+  // 6. svgOverlays[]
+  const svgObjs = [];
+  const rawSvgOverlays = Array.isArray(shot?.svgOverlays) ? shot.svgOverlays : [];
+  rawSvgOverlays.forEach((ov, idx) => {
+    if (!ov || typeof ov !== "object" || typeof ov.svg !== "string" || !ov.svg.trim()) return;
+    const slot = VALID_SVG_OVERLAY_SLOTS.includes(ov.slot) ? ov.slot : "center-insert";
+    const url = resolveProjectSvgUrl(ov.svg, resolvedProjectDir, opts?.svgDataMap);
+
+    let dimBgEl = null;
+    if (ov.dimBg) {
+      dimBgEl = doc.createElement("div");
+      dimBgEl.className = "le-svg-dim-bg";
+      dimBgEl.id = `overlay-svg-dim-${shotKey}-${idx}`;
+      layer.appendChild(dimBgEl);
+    }
+
+    const el = doc.createElement("div");
+    el.className = `le-svg-overlay le-svg-slot-${slot}`;
+    el.id = `overlay-svg-${shotKey}-${idx}`;
+    el.setAttribute("data-safe-check", "true");
+    el.setAttribute("data-svg-slot", slot);
+
+    const img = doc.createElement("img");
+    img.className = "le-svg-img";
+    img.alt = typeof ov.id === "string" ? ov.id : `svg-${idx}`;
+    if ("decoding" in img) img.decoding = "sync";
+    if (url) {
+      img.src = url;
+      if (typeof Image === "function") {
+        const pre = new Image();
+        pre.src = url;
+        pre.decode?.().catch(() => {});
+      }
+    }
+
+    if (slot === "phone-screen") {
+      const statusBar = doc.createElement("div");
+      statusBar.className = "le-phone-status";
+      const timeSpan = doc.createElement("span");
+      timeSpan.textContent = "9:41";
+      const sigSpan = doc.createElement("span");
+      sigSpan.textContent = "5G  100%";
+      statusBar.append(timeSpan, sigSpan);
+
+      const notch = doc.createElement("div");
+      notch.className = "le-phone-notch";
+
+      const screen = doc.createElement("div");
+      screen.className = "le-phone-screen";
+      screen.appendChild(img);
+
+      const homeBar = doc.createElement("div");
+      homeBar.className = "le-phone-home-bar";
+
+      el.append(statusBar, notch, screen, homeBar);
+    } else {
+      el.appendChild(img);
+    }
+
+    layer.appendChild(el);
+    svgObjs.push({ index: idx, slot, el, dimBgEl, img });
+  });
+
+  return { povObj, contextObj, statObj, rankObj, stampObj, toastObj, svgObjs };
 }
 
-function defaultClampToSafeBounds(el, desiredLeft, desiredTop, extraY = 0, maxScale = 1.06, centerOrigin = false, customMinTop = SAFE_OVERLAY_BOUNDS.yMin) {
-  const w = el.offsetWidth || 0;
-  const h = el.offsetHeight || 0;
+function defaultClampToSafeBounds(
+  el,
+  desiredLeft,
+  desiredTop,
+  extraY = 0,
+  maxScale = 1.06,
+  centerOrigin = false,
+  customMinTop = SAFE_OVERLAY_BOUNDS.yMin,
+  customMaxBottom = SAFE_OVERLAY_BOUNDS.yMax
+) {
+  const w = el.offsetWidth || parseFloat(el.style.width) || 0;
+  const h = el.offsetHeight || parseFloat(el.style.height) || 0;
   const padX = centerOrigin ? Math.ceil(w * Math.max(0, maxScale - 1) * 0.5 + 8) : 0;
   const padY = centerOrigin ? Math.ceil(h * Math.max(0, maxScale - 1) * 0.5 + 14) : Math.ceil(h * Math.max(0, maxScale - 1));
   const minLeft = SAFE_OVERLAY_BOUNDS.xMin + padX;
   const maxLeft = Math.max(minLeft, SAFE_OVERLAY_BOUNDS.xMax - w - padX);
+  const effectiveMaxBottom = Math.min(
+    SAFE_OVERLAY_BOUNDS.yMax,
+    Number.isFinite(Number(customMaxBottom)) ? Number(customMaxBottom) : SAFE_OVERLAY_BOUNDS.yMax
+  );
   const minTop = Math.max(SAFE_OVERLAY_BOUNDS.yMin + (centerOrigin ? padY : 0), customMinTop);
-  const maxTop = Math.max(minTop, SAFE_OVERLAY_BOUNDS.yMax - h - padY - Math.max(0, extraY));
+  const maxTop = Math.max(minTop, effectiveMaxBottom - h - padY - Math.max(0, extraY));
   const left = clamp(desiredLeft, minLeft, maxLeft);
   const top = clamp(desiredTop, minTop, maxTop);
   el.style.left = `${left}px`;
@@ -1381,6 +1768,39 @@ export function seekStoryHud(hudObj, hudState, opts = {}) {
     }
   }
 
+  // svgOverlays[]
+  if (Array.isArray(hudObj.svgObjs) && hudObj.svgObjs.length > 0) {
+    const svgStateByIdx = new Map((hudState.svgOverlays || []).map((s) => [s.index, s]));
+    for (const sObj of hudObj.svgObjs) {
+      const ss = svgStateByIdx.get(sObj.index);
+      if (!ss || !ss.visible) {
+        sObj.el.style.display = "none";
+        if (sObj.dimBgEl) sObj.dimBgEl.style.display = "none";
+        continue;
+      }
+      if (sObj.dimBgEl) {
+        sObj.dimBgEl.style.display = "block";
+        sObj.dimBgEl.style.opacity = String(ss.opacity);
+      }
+      sObj.el.style.display = "flex";
+      sObj.el.style.opacity = String(ss.opacity);
+      sObj.el.style.width = `${ss.bounds.w}px`;
+      sObj.el.style.height = `${ss.bounds.h}px`;
+      const placed = clampFn(
+        sObj.el,
+        ss.bounds.x,
+        ss.bounds.y,
+        0,
+        1.03,
+        true,
+        SAFE_SVG_OVERLAY_BOUNDS.yMin,
+        SAFE_SVG_OVERLAY_BOUNDS.yMax
+      );
+      sObj.el.style.transform = `translateY(${ss.translateY}px) scale(${ss.scale})`;
+      occupiedTopBottom = Math.max(occupiedTopBottom, placed.top + placed.h + 14);
+    }
+  }
+
   return occupiedTopBottom;
 }
 
@@ -1405,5 +1825,8 @@ export function collectStoryHudBounds(hudObj) {
   if (hudObj.rankObj) collect(hudObj.rankObj.card, "rankCard");
   if (hudObj.stampObj) collect(hudObj.stampObj.card, "stampGrid");
   if (hudObj.toastObj) collect(hudObj.toastObj.card, "factToast");
+  if (Array.isArray(hudObj.svgObjs)) {
+    for (const sObj of hudObj.svgObjs) collect(sObj.el, "svgOverlay");
+  }
   return results;
 }

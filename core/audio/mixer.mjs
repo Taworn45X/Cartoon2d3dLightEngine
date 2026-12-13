@@ -6,11 +6,22 @@ import { buildShotWindows } from "../render/shot-timeline.mjs";
 import { ambienceTrack, resolveAmbienceSpans } from "./ambience.mjs";
 import { buildSounds, resolveSfxCues } from "./sfx.mjs";
 
-const MUSIC_MOOD_EXPR = {
-  dread:   "(0.22*sin(2*PI*55*t)+0.16*sin(2*PI*82.41*t)+0.06*sin(2*PI*116.54*t))*(0.7+0.3*sin(2*PI*0.5*t))+0.05*(random(0)*2-1)",
-  hollow:  "(0.20*sin(2*PI*110*t)+0.14*sin(2*PI*164.81*t)+0.10*sin(2*PI*220*t))*(0.75+0.25*sin(2*PI*0.75*t))",
-  calm:    "(0.16*sin(2*PI*(220*(1+0.125*eq(mod(floor(t/2),4),1)+0.25*eq(mod(floor(t/2),4),2)))*t)+0.11*sin(2*PI*277.18*t)+0.08*sin(2*PI*329.63*t))*(0.65+0.35*abs(sin(PI*t)))",
-  playful: "(0.15*sin(2*PI*(261.63*(1+0.122*eq(mod(floor(t*2),4),1)+0.25*eq(mod(floor(t*2),4),2)))*t)+0.11*sin(2*PI*329.63*t)+0.08*sin(2*PI*392*t))*(0.55+0.45*abs(sin(2*PI*t)))",
+export const MUSIC_MOOD_EXPR = {
+  dread:
+    "(0.22*sin(2*PI*46*t)+0.20*sin(2*PI*47.2*t)+0.11*sin(2*PI*92.5*t)+0.08*sin(2*PI*130.81*t))*(0.62+0.38*sin(2*PI*0.28*t+0.4*sin(2*PI*0.09*t)))+0.06*(random(0)*2-1)*(0.55+0.45*sin(2*PI*0.35*t))",
+  hollow:
+    "(0.20*sin(2*PI*110*t)+0.14*sin(2*PI*164.81*t)+0.10*sin(2*PI*220*t))*(0.75+0.25*sin(2*PI*0.75*t))",
+  calm:
+    "(0.16*sin(2*PI*110*t)+0.12*sin(2*PI*110.4*t)+0.12*sin(2*PI*164.81*t)+0.09*sin(2*PI*220*t)+0.07*sin(2*PI*246.94*t)+0.06*sin(2*PI*277.18*t))*(0.72+0.28*sin(2*PI*0.18*t))+0.07*sin(2*PI*(329.63+110*eq(mod(floor(t/2),2),1))*t)*exp(-2.2*mod(t,2))*(1-exp(-18*mod(t,2)))",
+  playful:
+    "(0.15*sin(2*PI*(261.63*(1+0.122*eq(mod(floor(t*2),4),1)+0.25*eq(mod(floor(t*2),4),2)))*t)+0.11*sin(2*PI*329.63*t)+0.08*sin(2*PI*392*t))*(0.55+0.45*abs(sin(2*PI*t)))",
+};
+
+export const MUSIC_MOOD_FILTER = {
+  dread: "highpass=f=28,lowpass=f=520",
+  hollow: "lowpass=f=1800",
+  calm: "highpass=f=60,lowpass=f=1400",
+  playful: "lowpass=f=1800",
 };
 
 /**
@@ -64,8 +75,9 @@ export function mixAudio(storyboard, timing, projectDir, voiceoverPath, options 
     );
     const hushChain = hushExprs.length ? `,${hushExprs.join(",")}` : "";
     const fadeOutSt = Math.max(0, duration - 0.8).toFixed(3);
+    const moodFilter = MUSIC_MOOD_FILTER[musicMood] || "lowpass=f=1800";
     filterParts.push(
-      `[${mIdx}:a]lowpass=f=1800,volume=${musicLevel}${hushChain},afade=t=in:d=0.4,afade=t=out:st=${fadeOutSt}:d=0.8[bed_raw]`
+      `[${mIdx}:a]${moodFilter},volume=${musicLevel}${hushChain},afade=t=in:d=0.4,afade=t=out:st=${fadeOutSt}:d=0.8[bed_raw]`
     );
     filterParts.push(
       "[bed_raw][vo_sc]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=280[bed_ducked]"

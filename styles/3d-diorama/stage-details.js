@@ -56,33 +56,45 @@ function addPottedPlant(THREE, parent, x, y, z, scale = 1.0) {
   parent.add(g);
 }
 
-function addWindowWithCurtains(THREE, parent, x, y, z, w = 1.7, h = 1.4, curtainColor = 0xfef3c7) {
+export function addWindowWithCurtains(THREE, parent, x, y, z, w = 1.7, h = 1.4, curtainColor = 0xfef3c7) {
   const frameMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
   const skyMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.2 });
   const curtMat = new THREE.MeshStandardMaterial({ color: curtainColor, roughness: 0.85 });
 
+  // Stagger every Z face so backWall, frame, glass, mullions, and curtains never share a coplanar plane.
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.08), frameMat));
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.09), skyMat);
-  glass.position.z = 0.01;
+  g.name = "window-with-curtains";
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.06), frameMat);
+  frame.name = "window-frame";
+  g.add(frame);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), skyMat);
+  glass.name = "window-glass";
+  glass.position.z = 0.025;
   glass.userData.isWindowGlass = true;
   g.add(glass);
-  // Mullions
-  const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, 0.11), frameMat);
-  const hBar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, 0.11), frameMat);
+  // Mullions sit strictly in front of the glass (+0.045) and stay staggered from each other.
+  const hBar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, 0.046), frameMat);
+  hBar.name = "window-mullion-h";
+  hBar.position.z = 0.045;
+  const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, 0.05), frameMat);
+  vBar.name = "window-mullion-v";
+  vBar.position.z = 0.048;
   g.add(vBar, hBar);
-  // Curtain rod + twin side curtains
+  // Curtain rod + twin side curtains sit clear of glass and frame fronts.
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, w + 0.75, 10), new THREE.MeshStandardMaterial({ color: 0x451a03, metalness: 0.4 }));
+  rod.name = "window-rod";
   rod.rotation.z = Math.PI / 2;
-  rod.position.set(0, h / 2 + 0.14, 0.08);
+  rod.position.set(0, h / 2 + 0.14, 0.1);
   g.add(rod);
   for (const sx of [-1, 1]) {
     const curt = new THREE.Mesh(new THREE.BoxGeometry(0.32, h + 0.42, 0.1), curtMat);
-    curt.position.set(sx * (w / 2 + 0.12), -0.06, 0.08);
+    curt.name = sx < 0 ? "window-curtain-left" : "window-curtain-right";
+    curt.position.set(sx * (w / 2 + 0.12), -0.06, 0.1);
     g.add(curt);
   }
   g.position.set(x, y, z);
   parent.add(g);
+  return g;
 }
 
 function addBookshelf(THREE, parent, x, y, z) {
@@ -328,8 +340,10 @@ export function decorateStage3D(THREE, stageGroup, name) {
     }
     stageGroup.add(aFrame);
   } else if (name === "living_room" || name === "room") {
-    addWindowWithCurtains(THREE, stageGroup, -1.55, 2.15, -3.26, 1.45, 1.25, 0xfef3c7);
-    addBookshelf(THREE, stageGroup, 1.85, 0, -3.05);
+    // `room` backWall is at z=-4.5 (front face -4.3); `living_room` backWall is at z=-3.5 (front face -3.3).
+    const isRoom = name === "room";
+    addWindowWithCurtains(THREE, stageGroup, -1.55, 2.15, isRoom ? -4.26 : -3.26, 1.45, 1.25, 0xfef3c7);
+    addBookshelf(THREE, stageGroup, 1.85, 0, isRoom ? -4.0 : -3.05);
     addPottedPlant(THREE, stageGroup, -2.15, 0, -2.3, 1.25);
     // Throw pillows on sofa (living_room)
     if (name === "living_room") {

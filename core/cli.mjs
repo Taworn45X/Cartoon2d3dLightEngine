@@ -37,6 +37,14 @@ function parseFlags(args) {
   return { positional, flags };
 }
 
+function parseProjectFlags(args) {
+  const { positional, flags } = parseFlags(args);
+  if (positional.length === 0 && typeof flags.own === "string") {
+    positional.push(flags.own);
+    flags.own = true;
+  }
+  return { positional, flags };
+}
 function resolveStoryboardPath(target) {
   if (!target) throw new Error("Missing <storyboard.json> path.");
   const abs = path.resolve(target);
@@ -83,7 +91,7 @@ async function cmdValidate(args) {
 }
 
 async function cmdVoice(args) {
-  const { positional, flags } = parseFlags(args);
+  const { positional, flags } = parseProjectFlags(args);
   const sbPath = resolveStoryboardPath(positional[0]);
   const res = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
   if (!res.ok) {
@@ -102,9 +110,12 @@ async function cmdVoice(args) {
   const projectDir = path.dirname(sbPath);
   const sb = res.storyboard;
 
-  const synthRes = await synthesizeShots(sb, projectDir, { force: Boolean(flags.force) });
+  const synthRes = await synthesizeShots(sb, projectDir, {
+    force: Boolean(flags.force),
+    own: flags.own,
+  });
   console.log(
-    `TTS (${sb.voice.provider}:${sb.voice.id}): ${synthRes.synthCount} synthesized, ${synthRes.cachedCount} cached`
+    `TTS (${synthRes.ownCount ? `own:${synthRes.ownCount}, ` : ""}${sb.voice.provider}:${sb.voice.id}): ${synthRes.synthCount} synthesized, ${synthRes.cachedCount} cached`
   );
 
   const alignRes = alignVoiceover(sb, synthRes.lines, projectDir, {
@@ -218,7 +229,7 @@ async function cmdLock(args) {
 
 async function cmdRender(args) {
   ensureFfmpegInPath();
-  const { positional, flags } = parseFlags(args);
+  const { positional, flags } = parseProjectFlags(args);
   const sbPath = resolveStoryboardPath(positional[0]);
   const v = validateStoryboard(sbPath, { engineRoot: ENGINE_ROOT });
   if (!v.ok) {
@@ -370,9 +381,9 @@ Usage:
   node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama|2din3dland] [--template comedy|horror|action|explainer|street_race] [--force]
   node core/cli.mjs validate <storyboard.json> [--fix] [--strict]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
-  node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict]
+  node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict] [--own]
   node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft] [--2k]
-  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k] [--strict]
+  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k] [--strict] [--own]
   node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
   node core/cli.mjs doctor`);
 }

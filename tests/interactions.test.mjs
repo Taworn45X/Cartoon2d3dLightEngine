@@ -1,8 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateShotInteractions, computeTransferReachWeight } from "../styles/3d-diorama/interactions.js";
+import { evaluateShotInteractions, buildShotEndSnapshot, computeTransferReachWeight } from "../styles/3d-diorama/interactions.js";
+import { decorateStage3D } from "../styles/3d-diorama/stage-details.js";
+import { buildAssSubtitles, resolveSubtitleLang } from "../core/render/ass-subtitles.mjs";
+import { writeSrt } from "../core/tts/srt.mjs";
+import { buildSafeAreaSampleTimes } from "../core/qa/safe-area.mjs";
 import { validateStoryboard } from "../core/qa/validate.mjs";
 import { loadAssetCatalog, buildAssetLock } from "../core/assets/catalog-node.mjs";
 
@@ -224,4 +230,189 @@ test("pick_up and put_down expose smooth reachWeight peaking at transferAt and f
   assert.equal(mintPut.reachWeight, 1);
   assert.deepEqual(mintPut.activeTargetPos, [-0.35, 0.65875, -0.15]);
   assert.ok(Math.abs(Math.abs(mintPut.rotationY) - Math.PI) < 1e-4, `Expected put_down facing -Z toward table, got ${mintPut.rotationY}`);
+});
+
+function createMockThreeForStage() {
+  class Vec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    setScalar(s) { this.x = s; this.y = s; this.z = s; return this; }
+  }
+  class Node {
+    constructor() {
+      this.name = "";
+      this.position = new Vec3();
+      this.rotation = new Vec3();
+      this.scale = new Vec3(1, 1, 1);
+      this.children = [];
+      this.userData = {};
+    }
+    add(...items) {
+      for (const item of items) this.children.push(item);
+      return this;
+    }
+  }
+  class Group extends Node {}
+  class Mesh extends Node {
+    constructor(geometry, material) {
+      super();
+      this.geometry = geometry;
+      this.material = material;
+    }
+  }
+  class BoxGeometry {
+    constructor(w, h, d) { this.w = w; this.h = h; this.d = d; }
+  }
+  class CylinderGeometry {
+    constructor(rt, rb, h) { this.rt = rt; this.rb = rb; this.h = h; }
+  }
+  class PlaneGeometry {
+    constructor(w, h) { this.w = w; this.h = h; }
+  }
+  class SphereGeometry {
+    constructor(r) { this.r = r; }
+  }
+  class MeshStandardMaterial {
+    constructor(opts = {}) { Object.assign(this, opts); }
+  }
+  return { Group, Mesh, BoxGeometry, CylinderGeometry, PlaneGeometry, SphereGeometry, MeshStandardMaterial };
+}
+
+test("room left window clears room backWall (-4.3) and has zero coplanar Z faces", () => {
+  const THREE = createMockThreeForStage();
+  const roomGroup = new THREE.Group();
+  decorateStage3D(THREE, roomGroup, "room");
+  const roomWindow = roomGroup.children.find((c) => c.name === "window-with-curtains");
+  assert.ok(roomWindow, "room stage must build window-with-curtains");
+  assert.equal(roomWindow.position.z, -4.26);
+
+  const livingGroup = new THREE.Group();
+  decorateStage3D(THREE, livingGroup, "living_room");
+  const livingWindow = livingGroup.children.find((c) => c.name === "window-with-curtains");
+  assert.ok(livingWindow, "living_room stage must build window-with-curtains");
+  assert.equal(livingWindow.position.z, -3.26);
+
+  const zPlanes = new Map();
+  for (const child of roomWindow.children) {
+    if (child.geometry instanceof THREE.BoxGeometry) {
+      const worldZ = roomWindow.position.z + child.position.z;
+      const halfD = child.geometry.d / 2;
+      const backZ = +(worldZ - halfD).toFixed(4);
+      const frontZ = +(worldZ + halfD).toFixed(4);
+      assert.ok(backZ > -4.3, `${child.name} backZ=${backZ} must clear room backWall front face (-4.3)`);
+      if (child.name === "window-curtain-right") continue; // twin curtains intentionally share Z plane
+      for (const [label, planeZ] of [["back", backZ], ["front", frontZ]]) {
+        assert.equal(
+          zPlanes.has(planeZ),
+          false,
+          `Coplanar Z=${planeZ} between ${child.name}(${label}) and ${zPlanes.get(planeZ)}`
+        );
+        zPlanes.set(planeZ, `${child.name}(${label})`);
+      }
+    }
+  }
+});
+
+test("Thai lang auto-detection parity handles offline voices across ASS, SRT, and safe-area", () => {
+  const thaiLong = "สวัสดีครับวันนี้อากาศดีมากเลยนะครับ";
+  assert.equal(resolveSubtitleLang({ voice: { provider: "omnivoice", id: "narrator_male" }, shots: [{ t: thaiLong }] }, thaiLong), "th");
+  assert.equal(resolveSubtitleLang({ voice: { provider: "makham", id: "makham" }, shots: [{ t: "OK!" }] }, "OK!"), "th");
+  assert.equal(resolveSubtitleLang({ voice: { provider: "edge", id: "en-US-AriaNeural" }, shots: [{ t: "Hello world!" }] }, "Hello world!"), "en");
+  assert.equal(resolveSubtitleLang({ voice: { provider: "omnivoice", id: "narrator_male" }, shots: [{ t: "Hello world!" }] }, "Hello world!"), "en");
+
+  const sb = {
+    meta: { title: "Offline Thai Parity", fps: 30, width: 1080, height: 1920 },
+    voice: { provider: "omnivoice", id: "narrator_male" },
+    shots: [{ id: "s1", key: "b1", t: thaiLong }],
+  };
+  const timing = {
+    duration: 3.0,
+    chunks: [{ key: "b1", shotId: "s1", start: 0.0, end: 3.0, words: [] }],
+  };
+
+  const ass = buildAssSubtitles(sb, timing);
+  const dialogues = ass.split("\n").filter((l) => l.startsWith("Dialogue:"));
+  assert.ok(dialogues.length >= 2, `Expected Thai ASS cue splitting for narrator_male, got ${dialogues.length}`);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "le-srt-"));
+  try {
+    const srtPath = path.join(tmpDir, "out.srt");
+    writeSrt(sb, timing, srtPath);
+    const srt = fs.readFileSync(srtPath, "utf8");
+    const srtBlocks = srt.trim().split(/\n\n+/);
+    assert.ok(srtBlocks.length >= 2, `Expected Thai SRT cue splitting for narrator_male, got ${srtBlocks.length}`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const samples = buildSafeAreaSampleTimes(sb, timing);
+  assert.ok(samples.length >= 4, `Expected multi-cue safe-area samples for narrator_male, got ${samples.length}`);
+});
+
+test("left-hand pick_up -> walk -> ground put_down and door_left continuity behave deterministically", () => {
+  const shot1 = {
+    id: "s1",
+    key: "b1",
+    t: "demo",
+    scene: "living_room",
+    props: [
+      { id: "table1", asset: "prop_table@1.0.0", x: -0.35, z: -0.15, scale: 0.85 },
+      { id: "door_left", asset: "prop_interactive_door@1.0.0", x: -1.1, z: -1.3, scale: 0.88 },
+      { id: "door_right", asset: "prop_interactive_door@1.0.0", x: 1.35, z: -1.65, scale: 0.88 },
+    ],
+    items: [{ id: "cup1", type: "coffee_cup", onProp: "table1" }],
+    actors: [
+      {
+        id: "mint",
+        cast: "mint",
+        holdHand: "left",
+        x: -0.35,
+        z: 0.52,
+        sequence: [
+          { action: "pick_up", object: "cup1", start: 0.05, end: 0.35, transferAt: 0.2 },
+          { action: "walk", from: [-0.35, 0.52], to: [0.3, 0.7], start: 0.35, end: 0.55 },
+          { action: "put_down", object: "cup1", start: 0.55, end: 0.85, transferAt: 0.7 },
+          { action: "walk", from: [0.3, 0.7], to: [0.9, 0.9], start: 0.85, end: 1.0 },
+        ],
+      },
+      {
+        id: "ton",
+        cast: "ton",
+        x: -0.88,
+        z: -0.5,
+        sequence: [{ action: "open_door", target: "door_left", start: 0.05, end: 0.45 }],
+      },
+    ],
+  };
+
+  const propPlacements = new Map([
+    ["table1", { x: -0.35, y: 0, z: -0.15, rotationY: 0, scale: 0.85, rendererType: "table" }],
+    ["door_left", { x: -1.1, y: 0, z: -1.3, rotationY: 0, scale: 0.88, rendererType: "interactive_door" }],
+    ["door_right", { x: 1.35, y: 0, z: -1.65, rotationY: 0, scale: 0.88, rendererType: "interactive_door" }],
+  ]);
+  const actorBase = new Map([
+    ["mint", { x: -0.35, y: 0, z: 0.52, rotationY: 0, scale: 1, height: 0.98, actor: shot1.actors[0] }],
+    ["ton", { x: -0.88, y: 0, z: -0.5, rotationY: 0, scale: 1, height: 1.05, actor: shot1.actors[1] }],
+  ]);
+
+  const atPick = evaluateShotInteractions(shot1, propPlacements, actorBase, 0.25);
+  assert.equal(atPick.itemStates.get("cup1").owner, "mint");
+  assert.equal(atPick.itemStates.get("cup1").attachedHand, "left");
+
+  const atPutPeak = evaluateShotInteractions(shot1, propPlacements, actorBase, 0.7);
+  assert.equal(atPutPeak.actorStates.get("mint").reachWeight, 1);
+  assert.equal(atPutPeak.itemStates.get("cup1").owner, null);
+  const droppedPos = [...atPutPeak.itemStates.get("cup1").restPos];
+
+  const atEnd = evaluateShotInteractions(shot1, propPlacements, actorBase, 1.0);
+  assert.deepEqual(atEnd.itemStates.get("cup1").restPos, droppedPos, "ground put_down must stay frozen when actor walks away");
+  assert.ok(atEnd.doorAngles.get("door_left") > 1.3);
+  assert.equal(atEnd.doorAngles.get("door_right"), 0);
+
+  const carryOver = buildShotEndSnapshot(atEnd);
+  const shot2 = { id: "s2", key: "b2", t: "next", scene: "living_room", continuity: "continue", actors: [] };
+  const continued = evaluateShotInteractions(shot2, propPlacements, new Map(), 0.2, carryOver);
+  assert.ok(continued.doorAngles.get("door_left") > 1.3);
+  assert.equal(continued.doorAngles.get("door_right"), 0);
+  assert.deepEqual(continued.itemStates.get("cup1").restPos, droppedPos);
 });

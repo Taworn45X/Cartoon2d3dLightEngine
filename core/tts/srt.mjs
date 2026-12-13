@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { buildCaptionCues } from "../render/subtitles.mjs";
+import { resolveSubtitleLang } from "../render/ass-subtitles.mjs";
 
 function formatSrtTime(seconds) {
   const msTotal = Math.max(0, Math.round(seconds * 1000));
@@ -25,9 +26,9 @@ function formatSrtTime(seconds) {
 export function writeSrt(storyboard, timing, outPath) {
   const shotByKey = new Map(storyboard.shots.map((s) => [s.key, s]));
   const shotById = new Map(storyboard.shots.map((s) => [s.id, s]));
-  const lang = (storyboard.voice?.id || "th").slice(0, 2);
   const cues = timing.chunks.flatMap((chunk) => {
     const shot = shotByKey.get(chunk.key) || shotById.get(chunk.shotId);
+    const lang = resolveSubtitleLang(storyboard, shot?.t);
     return buildCaptionCues(shot?.t, chunk, { lang });
   });
   const blocks = cues.map((cue, idx) => (

@@ -613,6 +613,7 @@ export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
     statCard: storyHud.statCard,
     rankCard: storyHud.rankCard,
     stampGrid: storyHud.stampGrid,
+    svgOverlays: storyHud.svgOverlays,
     povFrame: storyHud.povFrame,
   };
 }
@@ -1268,7 +1269,7 @@ function ensureOverlayStyles(doc) {
   doc.head.appendChild(style);
 }
 
-function buildShotLayer(doc, shot, shotKey) {
+function buildShotLayer(doc, shot, shotKey, hudOpts = {}) {
   const layer = doc.createElement("div");
   layer.className = "le-shot-layer";
   layer.dataset.shotKey = shotKey;
@@ -1598,7 +1599,7 @@ function buildShotLayer(doc, shot, shotKey) {
     failObj = { wrap };
   }
 
-  const storyHudObj = mountStoryHud(doc, layer, shot, shotKey);
+  const storyHudObj = mountStoryHud(doc, layer, shot, shotKey, hudOpts);
 
   return { layer, eraObj, titleObj, crossObj, compareObj, metersCardObj, meterObjs, calloutObjs, magObj, failObj, storyHudObj };
 }
@@ -1628,11 +1629,20 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
   const frameWidth = Number(storyboard?.meta?.width) || SAFE_OVERLAY_BOUNDS.frameWidth;
   const frameHeight = Number(storyboard?.meta?.height) || SAFE_OVERLAY_BOUNDS.frameHeight;
 
+  const resolvedProjectDir =
+    (typeof opts?.projectDir === "string" && opts.projectDir.trim()) ||
+    (typeof doc?.defaultView?.location?.search === "string"
+      ? new URLSearchParams(doc.defaultView.location.search).get("projectDir") || ""
+      : typeof globalThis?.location?.search === "string"
+        ? new URLSearchParams(globalThis.location.search).get("projectDir") || ""
+        : "");
+  const hudOpts = { projectDir: resolvedProjectDir, svgDataMap: opts?.svgDataMap };
+
   const shotLayers = new Map();
   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
   shots.forEach((shot, i) => {
     const key = String(shot?.id || shot?.key || `s${i}`);
-    const built = buildShotLayer(doc, shot, key);
+    const built = buildShotLayer(doc, shot, key, hudOpts);
     containerEl.appendChild(built.layer);
     shotLayers.set(shot, built);
   });
@@ -1640,15 +1650,28 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
   let activeLayer = null;
   let adHocSeq = 0;
 
-  function clampElementToSafeBounds(el, desiredLeft, desiredTop, extraY = 0, maxScale = 1.06, centerOrigin = false, customMinTop = SAFE_OVERLAY_BOUNDS.yMin) {
-    const w = el.offsetWidth || 0;
-    const h = el.offsetHeight || 0;
+  function clampElementToSafeBounds(
+    el,
+    desiredLeft,
+    desiredTop,
+    extraY = 0,
+    maxScale = 1.06,
+    centerOrigin = false,
+    customMinTop = SAFE_OVERLAY_BOUNDS.yMin,
+    customMaxBottom = SAFE_OVERLAY_BOUNDS.yMax
+  ) {
+    const w = el.offsetWidth || parseFloat(el.style.width) || 0;
+    const h = el.offsetHeight || parseFloat(el.style.height) || 0;
     const padX = centerOrigin ? Math.ceil(w * Math.max(0, maxScale - 1) * 0.5 + 8) : 0;
     const padY = centerOrigin ? Math.ceil(h * Math.max(0, maxScale - 1) * 0.5 + 14) : Math.ceil(h * Math.max(0, maxScale - 1));
     const minLeft = SAFE_OVERLAY_BOUNDS.xMin + padX;
     const maxLeft = Math.max(minLeft, SAFE_OVERLAY_BOUNDS.xMax - w - padX);
+    const effectiveMaxBottom = Math.min(
+      SAFE_OVERLAY_BOUNDS.yMax,
+      Number.isFinite(Number(customMaxBottom)) ? Number(customMaxBottom) : SAFE_OVERLAY_BOUNDS.yMax
+    );
     const minTop = Math.max(SAFE_OVERLAY_BOUNDS.yMin + (centerOrigin ? padY : 0), customMinTop);
-    const maxTop = Math.max(minTop, SAFE_OVERLAY_BOUNDS.yMax - h - padY - Math.max(0, extraY));
+    const maxTop = Math.max(minTop, effectiveMaxBottom - h - padY - Math.max(0, extraY));
     const left = clamp(desiredLeft, minLeft, maxLeft);
     const top = clamp(desiredTop, minTop, maxTop);
     el.style.left = `${left}px`;
@@ -1668,7 +1691,7 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
     let entry = shotLayers.get(shot);
     if (!entry) {
       const key = String(shot?.id || shot?.key || `adhoc-${++adHocSeq}`);
-      entry = buildShotLayer(doc, shot, key);
+      entry = buildShotLayer(doc, shot, key, hudOpts);
       containerEl.appendChild(entry.layer);
       shotLayers.set(shot, entry);
     }

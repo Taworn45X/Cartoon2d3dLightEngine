@@ -13,6 +13,7 @@ Read this before authoring any `storyboard.json`. Every rule below keeps medium/
   - Target **6–10 distinct beats** (`25–50s`) for a tight short; never pad with 3 consecutive beats repeating the exact same explanation in the same room.
   - Keep every shot `<= 55` Thai characters (1 clear visual idea per shot).
   - Set `pause: 0` on normal shots; allow `pause > 0.4` on **at most 1–2 intentional silent beats** (e.g., before a twist).
+- **Custom SVG Assets (`assets/svg/*.svg`):** Save standalone `.svg` files under `projects/<slug>/assets/svg/<name>.svg` (never inline `<svg>` in `storyboard.json`). Keep each file `<= 32 KB`, `<= 60` DOM/shape nodes, explicit `viewBox`, `Noto Sans Thai` on any `<text>`, and zero `<script>` / `on*` / `<foreignObject>` / `http(s)://` URLs (see `references/custom-svg-hud-and-props.md`).
 
 ---
 
@@ -22,7 +23,7 @@ Whenever `shot.t` contains an action verb, bind the matching JSON field in that 
 
 | Thai Verb / Situation in `shot.t` | Required Visual Binding in `storyboard.json` |
 | :--- | :--- |
-| `เลื่อนจอ`, `ไถจอ`, `ดูมือถือ`, `โทร 1669` | `actors[].hold: "phone"` (or a `phone` prop) |
+| `เลื่อนจอ`, `ไถจอ`, `ดูมือถือ`, `โทร 1669` | `actors[].hold: "phone"`, a `phone` prop, or `svgOverlays: [{ slot: "phone-screen", ... }]` |
 | `นอนหลับ`, `นอนไป`, `เข้านอน`, `นอนชด`, `นอนอยู่` | `pose: "sitting"` + `seatOn` (bed/chair) OR `pose: "fall_down"` — **NEVER stand upright on a rug (`idle`/`tired`)!** |
 | `วิ่ง`, `พุ่งเข้า`, `เดินไป`, `เดินชน`, `เดินเข้า` | `action: "walk"` / `"run"` / `"walk_in"` + `from` / `to` / `waypoints` (or `sequence`) |
 | `เปิดประตู`, `ประตูเปิด` | `action: "open_door"` (in built-in door scenes — never spawn floating door props) |
@@ -131,6 +132,9 @@ Run `node core/cli.mjs validate projects/<slug>/storyboard.json --strict` — it
 | `[generic-speaker-label]` | `speakerLabel` is `"เธอ"`, `"เขา"`, `"hero"`, etc. | Replace with a real Thai character name (`"แก่น"`, `"มิ้นท์"`, `"ต้น"`) |
 | `[narrator-open-mouth-expression]` | Narrator shot uses open-mouth `"shock"` or `"sleepy"` | Switch to `"serious"`, `"scared"`, `"tired"`, `"sad"`, or `"surprised"` |
 | `[hud-time-regression]` | Wall-clock `contextHud.time` jumps backward >1h (not midnight) | Fix clock progression so timestamps step monotonically |
+| `[svg-thai-font]` | SVG `<text>` lacks `"Noto Sans Thai"` font-family | Add `font-family="Noto Sans Thai, Kanit, sans-serif"` to `<svg>` or `<text>` |
+| `[svg-hud-collision]` | `svgOverlays[]` overlaps `statCard`/`rankCard` or same `slot` window | Stagger `at`/`duration` windows or move one widget to another shot/slot |
+| `[svg-subtitle-overlap]` | `svgOverlays[]` `y` or bottom invades subtitle lane (`y > 1210`) | Keep `svgOverlays[]` inside `x: 96..900, y: 180..1200` |
 
 ---
 

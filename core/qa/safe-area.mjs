@@ -14,6 +14,7 @@ import {
 } from "../render/browser-pipe.mjs";
 import { buildShotWindows } from "../render/shot-timeline.mjs";
 import { buildCaptionCues, SAFE_SUBTITLE_LANE } from "../render/subtitles.mjs";
+import { resolveSubtitleLang } from "../render/ass-subtitles.mjs";
 
 export const DEAD_ZONES_9_16 = Object.freeze({
   frame: { width: 1080, height: 1920 },
@@ -97,9 +98,9 @@ export function evaluateFrameSafeArea({ textRects = [], subjectRects = [], t = 0
 /** Sample each shot and each visible caption cue, including late words in the cue. */
 export function buildSafeAreaSampleTimes(storyboard, timing) {
   const frameSec = 1 / (Number(storyboard.meta?.fps) || 30);
-  const lang = (storyboard.voice?.id || "th").slice(0, 2);
   const candidates = new Set();
   for (const { shot, chunk } of buildShotWindows(storyboard, timing)) {
+    const lang = resolveSubtitleLang(storyboard, shot.t);
     candidates.add((Number(chunk.start) + Number(chunk.end)) / 2);
     for (const cue of buildCaptionCues(shot.t, chunk, { lang })) {
       const margin = Math.min(frameSec / 2, (cue.end - cue.start) / 2);
