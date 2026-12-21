@@ -53,16 +53,16 @@ test("preset geometry, fov, and dutch tilt match spec", () => {
   const railCfg = { basePos: [0, 1.6, 7.2], fov: 54 };
 
   const otsL = evaluate2d3dCamera("ots-foreground-left", railCfg, 0.5, 0, bounds, null);
-  assert.ok(Math.abs(otsL.position[0] - (cx - 1.45)) < 1e-6);
-  assert.ok(Math.abs(otsL.position[1] - (cy + 0.12)) < 1e-6);
-  assert.ok(Math.abs(otsL.position[2] - (cz + 2.85)) < 1e-6);
-  assert.equal(otsL.fov, 46);
+  assert.ok(Math.abs(otsL.position[0] - (cx - 0.85)) < 1e-6);
+  assert.ok(Math.abs(otsL.position[1] - (cy + 0.16)) < 1e-6);
+  assert.ok(otsL.position[2] >= (bounds.maxZ ?? cz + 0.8) + 3.4 - 1e-6);
+  assert.equal(otsL.fov, 50);
 
   const otsR = evaluate2d3dCamera("ots-foreground-right", railCfg, 0.5, 0, bounds, null);
-  assert.ok(Math.abs(otsR.position[0] - (cx + 1.45)) < 1e-6);
-  assert.ok(Math.abs(otsR.position[1] - (cy + 0.12)) < 1e-6);
-  assert.ok(Math.abs(otsR.position[2] - (cz + 2.85)) < 1e-6);
-  assert.equal(otsR.fov, 46);
+  assert.ok(Math.abs(otsR.position[0] - (cx + 0.85)) < 1e-6);
+  assert.ok(Math.abs(otsR.position[1] - (cy + 0.16)) < 1e-6);
+  assert.ok(otsR.position[2] >= (bounds.maxZ ?? cz + 0.8) + 3.4 - 1e-6);
+  assert.equal(otsR.fov, 50);
 
   const ecu = evaluate2d3dCamera("extreme-close-up", railCfg, 0.5, 0, bounds, null);
   const ecuMinDist = computeMinSafeDistance(bounds, { fovDeg: 40, aspect: 1080 / 1920, cameraType: "extreme-close-up" });

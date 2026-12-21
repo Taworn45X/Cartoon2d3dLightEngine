@@ -10,8 +10,8 @@
   "narrativeMode": "story",
   "subtitleStyle": "viral-pop",
   "voice": {
-    "provider": "kokoro",
-    "id": "m_mid_warm",
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural",
     "rateCharsPerSec": 13.8,
     "pitch": "+0Hz"
   },
@@ -90,17 +90,18 @@
       "staging": "ots_dialogue",
       "actors": [
         {
-          "cast": "mint",
-          "at": "left",
-          "pose": "thinking",
-          "expression": "scared",
-          "indicator": "gloom_lines"
-        },
-        {
           "cast": "kaen",
-          "at": "right",
+          "at": "left",
           "expression": "neutral",
           "facing": "back-3q"
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "pose": "thinking",
+          "expression": "scared",
+          "facing": "three-quarter-left",
+          "indicator": "gloom_lines"
         }
       ]
     },
@@ -115,19 +116,20 @@
       "staging": "ots_dialogue",
       "actors": [
         {
-          "cast": "kaen",
+          "cast": "mint",
           "at": "left",
+          "expression": "neutral",
+          "facing": "back-3q"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
           "pose": "pointing",
           "expression": "angry",
+          "facing": "three-quarter-left",
           "indicator": "anger_vein",
           "leanDeg": 8,
           "action": "point_at"
-        },
-        {
-          "cast": "mint",
-          "at": "right",
-          "expression": "neutral",
-          "facing": "back-3q"
         }
       ]
     },
@@ -167,18 +169,19 @@
       "staging": "ots_dialogue",
       "actors": [
         {
-          "cast": "kaen",
-          "at": "left",
-          "pose": "scared",
-          "expression": "scared",
-          "indicator": "sweat_drops",
-          "shoulderShrug": 0.5
-        },
-        {
           "cast": "mint",
-          "at": "right",
+          "at": "left",
           "expression": "neutral",
           "facing": "back-3q"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "pose": "scared",
+          "expression": "scared",
+          "facing": "three-quarter-left",
+          "indicator": "sweat_drops",
+          "shoulderShrug": 0.5
         }
       ]
     },
@@ -217,18 +220,19 @@
       "staging": "ots_dialogue",
       "actors": [
         {
-          "cast": "kaen",
-          "at": "left",
-          "pose": "pointing",
-          "expression": "angry",
-          "indicator": "anger_vein",
-          "leanDeg": 8
-        },
-        {
           "cast": "mint",
-          "at": "right",
+          "at": "left",
           "expression": "neutral",
           "facing": "back-3q"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "pose": "pointing",
+          "expression": "angry",
+          "facing": "three-quarter-left",
+          "indicator": "anger_vein",
+          "leanDeg": 8
         }
       ]
     },
@@ -250,17 +254,18 @@
       ],
       "actors": [
         {
-          "cast": "mint",
-          "at": "left",
-          "pose": "shocked",
-          "expression": "shock",
-          "indicator": "shock_lines"
-        },
-        {
           "cast": "kaen",
-          "at": "right",
+          "at": "left",
           "expression": "neutral",
           "facing": "back-3q"
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "pose": "shocked",
+          "expression": "shock",
+          "facing": "three-quarter-left",
+          "indicator": "shock_lines"
         }
       ]
     },

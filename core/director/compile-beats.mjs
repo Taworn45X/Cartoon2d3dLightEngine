@@ -63,8 +63,8 @@ const WHITE_HUD_FIELDS = Object.freeze([
 const PEAK_EMOTIONS = new Set(["angry", "shock", "shocked", "dread", "terror", "panic"]);
 
 const DEFAULT_VOICE = Object.freeze({
-  provider: "kokoro",
-  id: "m_mid_warm",
+  provider: "edge",
+  id: "th-TH-NiwatNeural",
   rateCharsPerSec: 13.8,
   pitch: "+0Hz",
 });
@@ -199,6 +199,11 @@ function mapEmotionToPose(emotion) {
 }
 
   const isOts = staging === "ots_dialogue" && actorIds.length >= 2;
+  if (isOts) {
+    // Place listener in foreground (idx 0, back-3q) and speaker in midground (idx 1, facing camera)
+    const listener = actorIds.splice(1, 1)[0];
+    actorIds.unshift(listener);
+  }
   return actorIds.map((id, idx) => {
     const isSpeaker = id === speaker;
     const at = actorIds.length === 1 ? "center" : idx === 0 ? "left" : idx === 1 ? "right" : "center";
@@ -209,6 +214,7 @@ function mapEmotionToPose(emotion) {
         ? {
             pose: mapEmotionToPose(beat.emotion),
             expression: acting.expression,
+            ...(isOts ? { facing: "three-quarter-left" } : {}),
             ...(acting.indicator ? { indicator: acting.indicator } : {}),
             ...(acting.leanDeg !== undefined ? { leanDeg: acting.leanDeg } : {}),
             ...(acting.shoulderShrug !== undefined ? { shoulderShrug: acting.shoulderShrug } : {}),

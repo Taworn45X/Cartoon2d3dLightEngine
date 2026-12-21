@@ -761,8 +761,8 @@ function clampRollDeg(deg) {
 }
 
 const PRESET_FOV_DEFAULTS = Object.freeze({
-  "ots-foreground-left": 46,
-  "ots-foreground-right": 46,
+  "ots-foreground-left": 50,
+  "ots-foreground-right": 50,
   "extreme-close-up": 40,
   "low-angle-hero": 50,
   "high-angle-dread": 52,
@@ -848,9 +848,11 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
 
   if (cameraType === "ots-foreground-left" || cameraType === "ots-foreground-right") {
     const side = cameraType === "ots-foreground-left" ? -1 : 1;
+    const fgZ = Number.isFinite(bounds.maxZ) ? bounds.maxZ : cz + 0.8;
+    const otsZ = Math.max(fgZ + 3.4, cz + minDist * 0.92);
     const raw = {
-      position: [cx + side * 1.45, cy + 0.12, cz + 2.85],
-      target: [cx - side * 0.18, aimY, cz - 0.65],
+      position: [cx + side * 0.85, cy + 0.16, otsZ],
+      target: [cx - side * 0.08, aimY, cz - 0.25],
     };
     return finalize(raw);
   }
