@@ -150,6 +150,7 @@
       const subRenderer = showSubs
         ? createSubtitleRenderer(captionsEl, storyboard, timing, {
             lang: (storyboard.voice?.id || "th").slice(0, 2),
+            subtitleStyle: storyboard?.subtitleStyle,
           })
         : { seek: () => {}, getVisibleBounds: () => [] };
 

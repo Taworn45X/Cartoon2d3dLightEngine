@@ -1,0 +1,299 @@
+{
+  "meta": {
+    "title": "คืนกองไฟที่นับคนเกิน",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "style": "2din3dland",
+  "mood": "dread",
+  "narrativeMode": "story",
+  "subtitleStyle": "viral-pop",
+  "voice": {
+    "provider": "kokoro",
+    "id": "m_mid_warm",
+    "rateCharsPerSec": 13.8,
+    "pitch": "+0Hz"
+  },
+  "music": {
+    "mood": "dread",
+    "level": 0.16,
+    "hushPauseSec": 1.5
+  },
+  "cast": {
+    "kaen": {
+      "character": "char_ton",
+      "outfit": "outfit_street_jacket"
+    },
+    "mint": {
+      "character": "char_mint",
+      "outfit": "outfit_casual_hoodie"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1",
+      "key": "b1",
+      "t": "คืนนี้เรามากางเต็นท์กันแค่สองคนนะแก่น",
+      "pause": 0.28,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "wide-establish",
+      "staging": "campfire_circle",
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "left",
+          "pose": "scared",
+          "expression": "scared",
+          "indicator": "sweat_drops",
+          "shoulderShrug": 0.5
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "expression": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "key": "b2",
+      "t": "อืม ใช่ แค่มิ้นท์กับพี่แหละ นั่งพิงไฟไว้",
+      "pause": 0.28,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "ots-foreground-left",
+      "staging": "campfire_circle",
+      "actors": [
+        {
+          "cast": "kaen",
+          "at": "left",
+          "pose": "idle",
+          "expression": "neutral"
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "expression": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "key": "b3",
+      "t": "แต่เมื่อกี้ตอนนับชามข้าว มันมีสามใบนะ",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "dutch-left",
+      "staging": "ots_dialogue",
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "left",
+          "pose": "thinking",
+          "expression": "scared",
+          "indicator": "gloom_lines"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "expression": "neutral",
+          "facing": "back-3q"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "key": "b4",
+      "t": "เฮ้ย อย่ามาอำเล่นตอนดึกได้ไหม!",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "extreme-close-up",
+      "staging": "ots_dialogue",
+      "actors": [
+        {
+          "cast": "kaen",
+          "at": "left",
+          "pose": "pointing",
+          "expression": "angry",
+          "indicator": "anger_vein",
+          "leanDeg": 8,
+          "action": "point_at"
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "expression": "neutral",
+          "facing": "back-3q"
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "key": "b5",
+      "t": "ไม่ได้อำ ดูเงาข้างหลังเต็นท์นั่นสิ",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "low-angle-hero",
+      "staging": "foreground_stalk",
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "left",
+          "pose": "shocked",
+          "expression": "shock",
+          "indicator": "shock_lines",
+          "action": "look_at"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "expression": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "b6",
+      "t": "ทำไมเงาตรงนั้น มันมีคนยืนอยู่จริงๆ",
+      "pause": 0.28,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "ots-foreground-right",
+      "staging": "ots_dialogue",
+      "actors": [
+        {
+          "cast": "kaen",
+          "at": "left",
+          "pose": "scared",
+          "expression": "scared",
+          "indicator": "sweat_drops",
+          "shoulderShrug": 0.5
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "expression": "neutral",
+          "facing": "back-3q"
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "key": "b7",
+      "t": "เขายืนมองมาตั้งแต่ไฟกองนี้เริ่มลุกแล้ว",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "dutch-left",
+      "staging": "campfire_circle",
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "left",
+          "pose": "thinking",
+          "expression": "scared",
+          "indicator": "gloom_lines"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "expression": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "key": "b8",
+      "t": "นี่! แกเป็นใครวะ ออกมาเดี๋ยวนี้!",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "extreme-close-up",
+      "staging": "ots_dialogue",
+      "actors": [
+        {
+          "cast": "kaen",
+          "at": "left",
+          "pose": "pointing",
+          "expression": "angry",
+          "indicator": "anger_vein",
+          "leanDeg": 8
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "expression": "neutral",
+          "facing": "back-3q"
+        }
+      ]
+    },
+    {
+      "id": "s9",
+      "key": "b9",
+      "t": "ชู่ว... อย่าหันไป เขาเดินมาถึงข้างหลังพี่แล้ว",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "low-angle-hero",
+      "staging": "ots_dialogue",
+      "cameraBeats": [
+        {
+          "at": 0.55,
+          "camera": "dutch-left",
+          "cut": true
+        }
+      ],
+      "actors": [
+        {
+          "cast": "mint",
+          "at": "left",
+          "pose": "shocked",
+          "expression": "shock",
+          "indicator": "shock_lines"
+        },
+        {
+          "cast": "kaen",
+          "at": "right",
+          "expression": "neutral",
+          "facing": "back-3q"
+        }
+      ]
+    },
+    {
+      "id": "s10",
+      "key": "b10",
+      "t": "แล้วชามใบที่สี่... เพิ่งวางลงข้างไฟเมื่อกี้",
+      "pause": 0.35,
+      "scene": "forest_camp",
+      "lighting": "campfire-moon",
+      "camera": "dutch-left",
+      "staging": "campfire_circle",
+      "cameraBeats": [
+        {
+          "at": 0.55,
+          "camera": "extreme-close-up",
+          "cut": true
+        }
+      ],
+      "actors": [
+        {
+          "cast": "kaen",
+          "at": "left",
+          "pose": "thinking",
+          "expression": "scared",
+          "indicator": "gloom_lines"
+        },
+        {
+          "cast": "mint",
+          "at": "right",
+          "expression": "neutral"
+        }
+      ]
+    }
+  ]
+}

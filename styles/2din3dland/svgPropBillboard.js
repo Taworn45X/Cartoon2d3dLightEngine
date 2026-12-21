@@ -269,6 +269,176 @@ export function buildSvgPropBillboard(THREE, prop = {}, opts = {}) {
   return group;
 }
 
+export const VALID_SVG_PROP_MOTIONS = ["none", "bob", "float", "spin", "wobble", "pulse", "bounce"];
+export const VALID_SVG_ATTACH_PARTS = ["head", "right_hand", "left_hand", "center"];
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, Number.isFinite(Number(v)) ? Number(v) : 0));
+}
+
+function getAttachOffset(part, actorScale = 1, customOffset = null) {
+  const s = Number.isFinite(Number(actorScale)) && Number(actorScale) > 0 ? Number(actorScale) : 1;
+  let ox = 0;
+  let oy = 0.9 * s;
+  let oz = 0.08;
+  switch (part) {
+    case "head":
+      oy = 1.62 * s;
+      oz = 0.06;
+      break;
+    case "right_hand":
+      ox = 0.42 * s;
+      oy = 0.98 * s;
+      oz = 0.12;
+      break;
+    case "left_hand":
+      ox = -0.42 * s;
+      oy = 0.98 * s;
+      oz = 0.12;
+      break;
+    default:
+      oy = 0.9 * s;
+      oz = 0.08;
+      break;
+  }
+  if (Array.isArray(customOffset)) {
+    ox += Number(customOffset[0] ?? 0) || 0;
+    oy += Number(customOffset[1] ?? 0) || 0;
+    oz += Number(customOffset[2] ?? 0) || 0;
+  }
+  return [ox, oy, oz];
+}
+
+/**
+ * Pure deterministic motion & actor-attachment evaluator for free SVG / world props.
+ * Supports:
+ *  - `from: [x,y,z]` -> `to: [x,y,z]` across `moveStart..moveEnd` (smoothstep)
+ *  - `arcHeight` parabolic arc on Y during flight
+ *  - `attachTo` + `attachPart` (`head` | `right_hand` | `left_hand` | `center`) across `attachStart..attachEnd`
+ *  - `motion`: `"none" | "bob" | "float" | "spin" | "wobble" | "pulse" | "bounce"`
+ *
+ * @param {object} propSpec
+ * @param {{ x:number, y:number, z:number, rotationY?:number }} basePl
+ * @param {number} progress - Normalized shot progress 0..1
+ * @param {number} t - Elapsed time in seconds
+ * @param {Map<string, { x:number, y?:number, z:number, scale?:number, rotationY?:number }>} [actorStates]
+ */
+export function evaluateSvgPropMotion(propSpec = {}, basePl = {}, progress = 0, t = 0, actorStates = null) {
+  let x = Number(basePl?.x ?? 0) || 0;
+  let y = Number(basePl?.y ?? 0) || 0;
+  let z = Number(basePl?.z ?? 0) || 0;
+  let rotationY = Number(basePl?.rotationY ?? 0) || 0;
+  let rotationZ = Number(propSpec?.rotationZ ?? 0) || 0;
+  let scaleMul = 1;
+  let attached = false;
+
+  const p = clamp01(progress);
+  const time = Number.isFinite(Number(t)) ? Number(t) : 0;
+
+  const hasMove = Array.isArray(propSpec?.from) && Array.isArray(propSpec?.to);
+  const moveStart = propSpec?.moveStart !== undefined ? clamp01(propSpec.moveStart) : (propSpec?.showAt !== undefined ? clamp01(propSpec.showAt) : 0);
+  const moveEnd = propSpec?.moveEnd !== undefined ? clamp01(propSpec.moveEnd) : (propSpec?.hideAt !== undefined ? clamp01(propSpec.hideAt) : 1);
+  const moveSpan = Math.max(0.0001, moveEnd - moveStart);
+
+  if (hasMove) {
+    const rawU = clamp01((p - moveStart) / moveSpan);
+    const smooth = rawU * rawU * (3 - 2 * rawU);
+    const fx = Number(propSpec.from[0] ?? x) || 0;
+    const fy = Number(propSpec.from[1] ?? y) || 0;
+    const fz = Number(propSpec.from[2] ?? z) || 0;
+    const tx = Number(propSpec.to[0] ?? x) || 0;
+    const ty = Number(propSpec.to[1] ?? y) || 0;
+    const tz = Number(propSpec.to[2] ?? z) || 0;
+    x = fx + (tx - fx) * smooth;
+    y = fy + (ty - fy) * smooth;
+    z = fz + (tz - fz) * smooth;
+
+    const arcH = Number(propSpec?.arcHeight ?? (propSpec?.arc ? 1.25 : 0)) || 0;
+    if (arcH !== 0 && p >= moveStart && p <= moveEnd) {
+      y += Math.sin(rawU * Math.PI) * arcH;
+    }
+    if (propSpec?.tumble && p >= moveStart && p <= moveEnd) {
+      const turns = Number.isFinite(Number(propSpec.tumble)) ? Number(propSpec.tumble) : 1;
+      rotationZ += rawU * Math.PI * 2 * turns;
+    }
+  }
+
+  const attachId = typeof propSpec?.attachTo === "string" ? propSpec.attachTo.trim() : "";
+  if (attachId && actorStates && typeof actorStates.get === "function") {
+    const attachStart = propSpec?.attachStart !== undefined ? clamp01(propSpec.attachStart) : 0;
+    const attachEnd = propSpec?.attachEnd !== undefined ? clamp01(propSpec.attachEnd) : 1;
+    if (p >= attachStart && p <= attachEnd) {
+      const act = actorStates.get(attachId);
+      if (act && Number.isFinite(Number(act.x)) && Number.isFinite(Number(act.z))) {
+        const part = VALID_SVG_ATTACH_PARTS.includes(propSpec.attachPart) ? propSpec.attachPart : "center";
+        const [ox, oy, oz] = getAttachOffset(part, act.scale ?? 1, propSpec.attachOffset);
+        x = Number(act.x) + ox;
+        y = (Number(act.y ?? 0) || 0) + oy;
+        z = Number(act.z) + oz;
+        attached = true;
+      }
+    }
+  }
+
+  const motion = typeof propSpec?.motion === "string" ? propSpec.motion : "none";
+  const speed = Number.isFinite(Number(propSpec?.motionSpeed)) ? Number(propSpec.motionSpeed) : 1;
+  const amp = Number.isFinite(Number(propSpec?.motionAmp)) ? Number(propSpec.motionAmp) : 1;
+  const phase = time * speed;
+
+  if (motion === "bob") {
+    y += Math.sin(phase * 3.2) * 0.09 * amp;
+  } else if (motion === "float") {
+    y += Math.sin(phase * 2.0) * 0.14 * amp;
+    rotationZ += Math.sin(phase * 1.4) * 0.06 * amp;
+  } else if (motion === "bounce") {
+    y += Math.abs(Math.sin(phase * 4.5)) * 0.18 * amp;
+  } else if (motion === "spin") {
+    rotationZ += phase * Math.PI * 1.2 * amp;
+  } else if (motion === "wobble") {
+    rotationZ += Math.sin(phase * 5.0) * 0.14 * amp;
+  } else if (motion === "pulse") {
+    scaleMul = 1 + Math.sin(phase * 4.0) * 0.1 * amp;
+  }
+
+  return { x, y, z, rotationY, rotationZ, scaleMul, attached };
+}
+
+export function buildSvgBackdropMesh(THREE, svgRelPath, opts = {}) {
+  const cached = getCachedSvgProp(svgRelPath, opts);
+  const canvas = cached?.canvas || makeFallbackCanvas(1024, 1024);
+  const aspect = cached?.aspect || 1;
+  const targetH = Number.isFinite(Number(opts.height)) && Number(opts.height) > 0 ? Number(opts.height) : 11.5;
+  const targetW = Math.max(9.0, targetH * aspect);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+
+  const geo = new THREE.PlaneGeometry(targetW, targetH);
+  geo.translate(0, targetH * 0.5, 0);
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    map: tex,
+    side: THREE.DoubleSide,
+    depthWrite: true,
+    transparent: false,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = "custom-svg-backdrop";
+  mesh.position.set(0, Number(opts.y ?? -0.2), Number(opts.z ?? -5.6));
+  mesh.userData.isSvgBackdrop = true;
+  mesh.userData.noInk = true;
+  mesh.layers?.set?.(NOINK_LAYER);
+  mesh.renderOrder = -2;
+  return mesh;
+}
+
 export function updateSvgBillboardFacing(propObj, camera, THREE = null) {
   if (!propObj || !propObj.visible || !propObj.userData?.isSvgBillboard) return;
   if (propObj.userData.billboardMode !== "yaw" || !camera) return;

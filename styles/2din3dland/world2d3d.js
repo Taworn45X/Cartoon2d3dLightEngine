@@ -174,16 +174,19 @@ const DARK_WORLD_LIGHTINGS = new Set([
   "dim-backlit",
   "candle",
   "warm_desk",
+  "campfire-moon",
+  "warm-cool-rim",
 ]);
 const BRIGHT_OR_DRAMATIC_LIGHTINGS = new Set(["day", "overcast", "sunset"]);
 
-function isDarkWorldPreset(opts = {}) {
-  if (opts?.isDarkPreset !== undefined) return Boolean(opts.isDarkPreset);
-  if (opts?.isDark !== undefined) return Boolean(opts.isDark);
-  if (opts?.darkPreset !== undefined) return Boolean(opts.darkPreset);
-  const lighting = typeof opts?.lighting === "string" ? opts.lighting.toLowerCase() : "";
-  const mood = typeof opts?.mood === "string" ? opts.mood.toLowerCase() : "";
-  const stageKey = typeof opts?.stageKey === "string" ? opts.stageKey.toLowerCase() : "";
+export function isDarkWorldPreset(opts = {}) {
+  const normOpts = typeof opts === "string" ? { lighting: opts } : opts;
+  if (normOpts?.isDarkPreset !== undefined) return Boolean(normOpts.isDarkPreset);
+  if (normOpts?.isDark !== undefined) return Boolean(normOpts.isDark);
+  if (normOpts?.darkPreset !== undefined) return Boolean(normOpts.darkPreset);
+  const lighting = typeof normOpts?.lighting === "string" ? normOpts.lighting.toLowerCase() : "";
+  const mood = typeof normOpts?.mood === "string" ? normOpts.mood.toLowerCase() : "";
+  const stageKey = typeof normOpts?.stageKey === "string" ? normOpts.stageKey.toLowerCase() : "";
   if (DARK_WORLD_LIGHTINGS.has(lighting)) return true;
   if (DARK_WORLD_MOODS.has(mood) && !BRIGHT_OR_DRAMATIC_LIGHTINGS.has(lighting)) return true;
   if (/night|haunted|alley|dark/.test(stageKey) && lighting !== "day" && lighting !== "overcast") return true;

@@ -202,6 +202,16 @@ function ensureSubtitleStyles(doc) {
       text-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
       line-height: 1.32;
     }
+    #captions.le-captions.viral-pop .cap {
+      font-size: 86px;
+      -webkit-text-stroke: 16px #0d0f14;
+    }
+    #captions.le-captions.viral-pop .cap .w.hl {
+      transform-origin: center center;
+    }
+    #captions.le-captions.viral-pop .le-speaker-pill {
+      display: none;
+    }
   `;
   doc.head.appendChild(style);
 }
@@ -262,6 +272,14 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
     lang: opts.lang,
     glue: [...(opts.glue || []), ...bracketPhrases],
   });
+  const isViralPop = opts.subtitleStyle === "viral-pop";
+  const maxWords = isViralPop
+    ? Math.min(3, Math.max(1, Number(opts.maxWords) || 2))
+    : Number.isFinite(Number(opts.maxWords)) ? Math.max(1, Number(opts.maxWords)) : MAX_CUE_WORDS;
+  const maxChars = isViralPop
+    ? Number.isFinite(Number(opts.maxChars)) ? Math.min(16, Math.max(1, Number(opts.maxChars))) : 16
+    : Number.isFinite(Number(opts.maxChars)) ? Math.max(1, Number(opts.maxChars)) : MAX_CUE_CHARS;
+
   const groups = [];
   let words = [];
   let width = 0;
@@ -275,7 +293,7 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
       space = " ";
       continue;
     }
-    if (words.length && (words.length === MAX_CUE_WORDS || width + space.length + length > MAX_CUE_CHARS)) {
+    if (words.length && (words.length === maxWords || width + space.length + length > maxChars)) {
       groups.push(words);
       words = [];
       width = 0;
@@ -339,7 +357,11 @@ export function resolveSpeakerLabel(shot) {
 export function createSubtitleRenderer(container, storyboard, timing, opts = {}) {
   const doc = container.ownerDocument;
   ensureSubtitleStyles(doc);
-  container.classList.add("le-captions");
+  const subtitleStyle = opts.subtitleStyle || storyboard?.subtitleStyle || "";
+  const isViralPop = subtitleStyle === "viral-pop";
+  container.classList?.add?.("le-captions");
+  if (isViralPop) container.classList?.add?.("viral-pop");
+  else container.classList?.remove?.("viral-pop");
   container.innerHTML = "";
 
   const speakerEl = doc.createElement("div");
@@ -368,9 +390,11 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
     cursorTime = Number(chunk.end ?? cursorTime + 2.0);
 
     const speakerLabel = resolveSpeakerLabel(shot);
+    const forceSpeakerLabel = shot?.forceSpeakerLabel === true;
     const cues = buildCaptionCues(shot.t, chunk, {
       lang,
       glue: [...globalGlue, ...(opts.glue || [])],
+      subtitleStyle,
     });
     const shotStart = cues[0]?.start ?? Number(chunk.start ?? 0);
     return cues.map((cue, cueIndex) => {
@@ -392,7 +416,7 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       });
       el.appendChild(line);
       container.appendChild(el);
-      return { ...cue, speakerLabel, shotStart, el, line, words };
+      return { ...cue, speakerLabel, forceSpeakerLabel, shotStart, el, line, words };
     });
   });
 
@@ -409,7 +433,8 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       return;
     }
 
-    if (entry.speakerLabel) {
+    const showSpeaker = Boolean(entry.speakerLabel) && (!isViralPop || entry.forceSpeakerLabel === true);
+    if (showSpeaker) {
       if (speakerEl.textContent !== entry.speakerLabel) {
         speakerEl.textContent = entry.speakerLabel;
       }
@@ -430,7 +455,8 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
     entry.el.style.opacity = String(lineIn);
     entry.el.style.transform = `translateY(${((1 - lineIn) * 10).toFixed(2)}px)`;
 
-    for (const word of entry.words) {
+    for (let wordIdx = 0; wordIdx < entry.words.length; wordIdx++) {
+      const word = entry.words[wordIdx];
       const dt = t - word.t0;
       const isActiveWindow = dt >= -0.02 && dt < 0.36;
       let popAmount = 0;
@@ -439,9 +465,13 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
         popAmount = u < 0.4 ? easeOutBack(u / 0.4) : 1 - clamp01((u - 0.4) / 0.6);
       }
       const ty = -4 * popAmount;
-      const sc = 1 + 0.08 * popAmount;
+      const sc = 1 + (isViralPop ? 0.16 : 0.08) * popAmount;
+      const isAccent = word.tier === 1 || word.tier === 2 || word.isHighlight;
+      const tiltDeg = isViralPop && isAccent ? (wordIdx % 2 === 0 ? -2 : 2) * popAmount : 0;
       word.el.style.opacity = "1";
-      word.el.style.transform = `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
+      word.el.style.transform = isViralPop
+        ? `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)}) rotate(${tiltDeg.toFixed(2)}deg)`
+        : `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
       if (word.tier === 2 || word.highlightTier === "red-pill") {
         word.el.style.color = "#ffffff";
       } else if (word.tier === 1 || word.isHighlight || isActiveWindow) {

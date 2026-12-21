@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const SVG_MAX_BYTES = 32 * 1024;
-export const SVG_MAX_NODES = 60;
+export const SVG_MAX_BYTES = 64 * 1024;
+export const SVG_MAX_NODES = 180;
 export const SUBTITLE_LANE_TOP_Y = 1210;
 
 const FORBIDDEN_TAGS = new Set(["script", "foreignobject"]);
@@ -136,7 +136,7 @@ export function validateSvgXml(svgText, label = "svg", opts = {}) {
     ? Number(opts.byteLength)
     : Buffer.byteLength(svgText, "utf8");
   if (byteLen > SVG_MAX_BYTES) {
-    errors.push(`${label}: SVG file size (${byteLen} bytes) exceeds 32 KB (${SVG_MAX_BYTES} bytes) budget.`);
+    errors.push(`${label}: SVG file size (${byteLen} bytes) exceeds 64 KB (${SVG_MAX_BYTES} bytes) budget.`);
   }
 
   let src = svgText;
@@ -433,7 +433,7 @@ export function validateSvgFile(svgRelPath, projectDir, label = "svg") {
   if (stat.size > SVG_MAX_BYTES) {
     return {
       ok: false,
-      errors: [`${label}: SVG file size (${stat.size} bytes) exceeds 32 KB (${SVG_MAX_BYTES} bytes) budget.`],
+      errors: [`${label}: SVG file size (${stat.size} bytes) exceeds 64 KB (${SVG_MAX_BYTES} bytes) budget.`],
       warnings: [],
       nodeCount: 0,
       viewBox: null,

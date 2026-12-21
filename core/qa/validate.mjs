@@ -34,6 +34,10 @@ import {
   VALID_SVG_OVERLAY_MOTIONS,
   evaluateStoryHudState,
 } from "../render/story-hud.mjs";
+import {
+  VALID_SVG_PROP_MOTIONS,
+  VALID_SVG_ATTACH_PARTS,
+} from "../../styles/2din3dland/svgPropBillboard.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
@@ -343,6 +347,18 @@ export function validateStoryboard(input, options = {}) {
       errors.push(`macroTheme: invalid "${sb.macroTheme}".${closestMatch(sb.macroTheme, VALID_MACRO_THEMES)} Allowed: ${VALID_MACRO_THEMES.join(", ")}`);
     }
   }
+  const VALID_SUBTITLE_STYLES = ["default", "viral-pop"];
+  if (sb.subtitleStyle !== undefined && (typeof sb.subtitleStyle !== "string" || !VALID_SUBTITLE_STYLES.includes(sb.subtitleStyle))) {
+    errors.push(`subtitleStyle: invalid "${sb.subtitleStyle}".${closestMatch(sb.subtitleStyle, VALID_SUBTITLE_STYLES)} Allowed: ${VALID_SUBTITLE_STYLES.join(", ")}`);
+  }
+  const VALID_NARRATIVE_MODES = ["explainer", "story"];
+  if (sb.narrativeMode !== undefined && (typeof sb.narrativeMode !== "string" || !VALID_NARRATIVE_MODES.includes(sb.narrativeMode))) {
+    errors.push(`narrativeMode: invalid "${sb.narrativeMode}".${closestMatch(sb.narrativeMode, VALID_NARRATIVE_MODES)} Allowed: ${VALID_NARRATIVE_MODES.join(", ")}`);
+  }
+  const VALID_HUD_MODES = ["default", "clean"];
+  if (sb.hudMode !== undefined && (typeof sb.hudMode !== "string" || !VALID_HUD_MODES.includes(sb.hudMode))) {
+    errors.push(`hudMode: invalid "${sb.hudMode}".${closestMatch(sb.hudMode, VALID_HUD_MODES)} Allowed: ${VALID_HUD_MODES.join(", ")}`);
+  }
 
   // 3. mood
   if (!isStr(sb.mood)) {
@@ -560,6 +576,15 @@ export function validateStoryboard(input, options = {}) {
 
       if (shot.reactionLeadFrames !== undefined && (!Number.isInteger(shot.reactionLeadFrames) || shot.reactionLeadFrames < 0 || shot.reactionLeadFrames > 3)) {
         errors.push(`${p}.reactionLeadFrames: must be an integer between 0 and 3.`);
+      }
+      if (shot.rollDeg !== undefined && (!isNum(shot.rollDeg) || shot.rollDeg < -15 || shot.rollDeg > 15)) {
+        errors.push(`${p}.rollDeg: must be a finite number between -15 and 15.`);
+      }
+      if (shot.dofStrength !== undefined && (!isNum(shot.dofStrength) || shot.dofStrength < 0 || shot.dofStrength > 2)) {
+        errors.push(`${p}.dofStrength: must be a finite number between 0 and 2.`);
+      }
+      if (shot.focusActor !== undefined && !isStr(shot.focusActor)) {
+        errors.push(`${p}.focusActor: must be a non-empty string.`);
       }
 
       if (shot.whipPan !== undefined) {
@@ -1507,7 +1532,7 @@ export function validateStoryboard(input, options = {}) {
               errors.push(`${ap}.lookAt: invalid "${actor.lookAt}". Allowed: ${VALID_LOOK_AT.join(", ")}`);
             }
             if (actor.indicator !== undefined) {
-              const VALID_INDICATORS = ["glow_nose", "question", "exclamation", "sweat", "heart"];
+              const VALID_INDICATORS = ["glow_nose", "question", "exclamation", "sweat", "heart", "anger_vein", "sweat_drops", "shock_lines", "gloom_lines"];
               if (!VALID_INDICATORS.includes(actor.indicator)) {
                 errors.push(`${ap}.indicator: invalid "${actor.indicator}". Allowed: ${VALID_INDICATORS.join(", ")}`);
               }
@@ -1532,6 +1557,26 @@ export function validateStoryboard(input, options = {}) {
               for (const e of res.errors) errors.push(`${ap}: ${e}`);
             }
           });
+        }
+      }
+
+      if (shot.backdropSvg !== undefined) {
+        if (!isStr(shot.backdropSvg)) {
+          errors.push(`${p}.backdropSvg: must be a non-empty relative .svg path.`);
+        } else {
+          const pathCheck = resolveProjectSvgPath(shot.backdropSvg, projectDir || engineRoot);
+          if (!pathCheck.ok) {
+            errors.push(`${p}.backdropSvg: ${pathCheck.error}`);
+          } else if (projectDir) {
+            const fileRes = validateSvgFile(shot.backdropSvg, projectDir, `${p}.backdropSvg`);
+            for (const err of fileRes.errors) errors.push(err);
+            for (const w of fileRes.warnings) warnings.push(w);
+          }
+        }
+      }
+      for (const bdField of ["backdropHeight", "backdropY", "backdropZ"]) {
+        if (shot[bdField] !== undefined && !isNum(shot[bdField])) {
+          errors.push(`${p}.${bdField}: must be a finite number.`);
         }
       }
 
@@ -1573,6 +1618,36 @@ export function validateStoryboard(input, options = {}) {
             }
             if (prop.height !== undefined && (!isNum(prop.height) || prop.height <= 0)) {
               errors.push(`${pp}.height: must be a finite positive number.`);
+            }
+            for (const vecField of ["from", "to", "attachOffset"]) {
+              if (prop[vecField] !== undefined) {
+                if (
+                  !Array.isArray(prop[vecField]) ||
+                  prop[vecField].length !== 3 ||
+                  !prop[vecField].every(isNum)
+                ) {
+                  errors.push(`${pp}.${vecField}: must be an array of 3 finite numbers.`);
+                }
+              }
+            }
+            for (const numField of ["arcHeight", "tumble", "motionSpeed", "motionAmp"]) {
+              if (prop[numField] !== undefined && !isNum(prop[numField])) {
+                errors.push(`${pp}.${numField}: must be a finite number.`);
+              }
+            }
+            for (const unitField of ["moveStart", "moveEnd", "attachStart", "attachEnd"]) {
+              if (prop[unitField] !== undefined && (!isNum(prop[unitField]) || prop[unitField] < 0 || prop[unitField] > 1)) {
+                errors.push(`${pp}.${unitField}: must be a finite number in [0, 1].`);
+              }
+            }
+            if (prop.motion !== undefined && (!isStr(prop.motion) || !VALID_SVG_PROP_MOTIONS.includes(prop.motion))) {
+              errors.push(`${pp}.motion: invalid "${prop.motion}".${closestMatch(prop.motion, VALID_SVG_PROP_MOTIONS)} Allowed: ${VALID_SVG_PROP_MOTIONS.join(", ")}`);
+            }
+            if (prop.attachTo !== undefined && !isStr(prop.attachTo)) {
+              errors.push(`${pp}.attachTo: must be a non-empty string.`);
+            }
+            if (prop.attachPart !== undefined && (!isStr(prop.attachPart) || !VALID_SVG_ATTACH_PARTS.includes(prop.attachPart))) {
+              errors.push(`${pp}.attachPart: invalid "${prop.attachPart}".${closestMatch(prop.attachPart, VALID_SVG_ATTACH_PARTS)} Allowed: ${VALID_SVG_ATTACH_PARTS.join(", ")}`);
             }
             if (isStr(prop.type) && manifest && Array.isArray(manifest.props) && !manifest.props.includes(prop.type)) {
               errors.push(`${pp}.type: "${prop.type}" is not valid for style "${sb.style}".${closestMatch(prop.type, manifest.props)} Allowed: ${manifest.props.join(", ")}`);
@@ -2049,16 +2124,34 @@ export function validateStoryboard(input, options = {}) {
       }
     }
 
-    // Anti-slop guardrails (non-breaking warnings)
+    // Anti-slop guardrails (non-breaking warnings; fail under --strict)
+    const WHITE_HUD_CARDS = ["statCard", "rankCard", "stampGrid", "compareCard", "factToast", "contextHud"];
+    if (sb.narrativeMode === "story") {
+      for (let i = 0; i < sb.shots.length; i++) {
+        const s = sb.shots[i];
+        if (!isObj(s)) continue;
+        const hitCards = WHITE_HUD_CARDS.filter((k) => s[k] !== undefined && s[k] !== null && s[k] !== false);
+        if (hitCards.length > 0) {
+          warnings.push(
+            `shots[${i}] (${s.id || "?"}): [story-mode-hud-card] narrativeMode "story" shot contains white HUD card(s) (${hitCards.join(", ")}); remove them or switch narrativeMode to "explainer".`
+          );
+        }
+      }
+    }
+
     let sameFramingRun = 0;
+    let sameCameraRun = 0;
     let prevScene = null;
     let prevCam = null;
+    let prevCamOnly = null;
     for (let i = 0; i < sb.shots.length; i++) {
       const s = sb.shots[i];
       if (!isObj(s) || !isStr(s.scene)) {
         sameFramingRun = 0;
+        sameCameraRun = 0;
         prevScene = null;
         prevCam = null;
+        prevCamOnly = null;
         continue;
       }
       const scene = s.scene.trim();
@@ -2074,6 +2167,17 @@ export function validateStoryboard(input, options = {}) {
         sameFramingRun = 1;
         prevScene = scene;
         prevCam = cam;
+      }
+      if (cam === prevCamOnly) {
+        sameCameraRun += 1;
+        if (sameCameraRun === 3) {
+          warnings.push(
+            `shots[${i}] (${s.id || "?"}): [repetitive-camera] 3+ consecutive shots repeat camera "${cam}". Vary camera framing.`
+          );
+        }
+      } else {
+        sameCameraRun = 1;
+        prevCamOnly = cam;
       }
     }
 

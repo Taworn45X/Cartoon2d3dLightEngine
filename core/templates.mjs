@@ -11,6 +11,7 @@ export const VALID_TEMPLATES = Object.freeze([
   "action",
   "explainer",
   "street_race",
+  "cinematic_story",
 ]);
 
 function pickValid(manifest, field, preferred, fallback) {
@@ -298,6 +299,74 @@ export function buildTemplateStoryboard({ slug, style, manifest, template = null
           effects: ["sparkles"],
           actors: [
             { cast: "host", pose: "cheering", expression: "happy", at: "center" },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (template === "cinematic_story") {
+    const is2din3d = style === "2din3dland";
+    const campLighting = pickValid(manifest, "lighting", ["campfire-moon", "moonlight", "flicker", "candle"], "moonlight");
+    const shockExpr = pickValid(manifest, "expressions", ["shock", "surprised"], "surprised");
+    const campStaging = is2din3d || (Array.isArray(manifest?.stagingPresets) && manifest.stagingPresets.includes("ots_dialogue"))
+      ? "ots_dialogue"
+      : "dialogue";
+    return {
+      ...base,
+      mood: pickValid(manifest, "moods", ["dread", "tense", "horror"], "dread"),
+      narrativeMode: "story",
+      subtitleStyle: "viral-pop",
+      voice: { provider: "kokoro", id: "m_mid_warm", rateCharsPerSec: 13.8, pitch: "+0Hz" },
+      music: { mood: "dread", level: 0.16, hushPauseSec: 1.5 },
+      shots: [
+        {
+          id: "s1",
+          key: "b1",
+          t: "คืนนั้นรอบกองไฟ... ไม่มีใครกล้า [ขยับ] แม้แต่คนเดียว",
+          pause: 0.35,
+          scene: "forest_camp",
+          lighting: campLighting,
+          camera: camWide,
+          effects: ["fog-heavy", "embers"],
+          actors: [
+            { cast: "lead", expression: "scared", indicator: "gloom_lines", at: "left" },
+            { cast: "partner", expression: "scared", indicator: "sweat_drops", shoulderShrug: 0.5, at: "right" },
+          ],
+        },
+        {
+          id: "s2",
+          key: "b2",
+          t: "ได้ยินไหม... เสียงกิ่งไม้หักอยู่ [ข้างหลัง] เต็นท์เรา!",
+          pause: 0.3,
+          scene: "forest_camp",
+          lighting: campLighting,
+          staging: campStaging,
+          camera: pickValid(manifest, "cameras", ["ots-foreground-left", "over-shoulder-left", "close-left"], "close-left"),
+          cameraBeats: [
+            {
+              at: 0.55,
+              camera: pickValid(manifest, "cameras", ["ots-foreground-right", "over-shoulder-right", "close-right"], "close-right"),
+              cut: true,
+            },
+          ],
+          actors: [
+            { cast: "lead", expression: "scared", indicator: "sweat_drops", shoulderShrug: 0.5, at: "left" },
+            { cast: "partner", expression: "neutral", ...(is2din3d ? { facing: "back-3q" } : {}), at: "right" },
+          ],
+        },
+        {
+          id: "s3",
+          key: "b3",
+          t: "อย่าไปดูนะ... เงานั้นมันกำลัง [หันมา] ทางนี้!",
+          pause: 0.4,
+          scene: "forest_camp",
+          lighting: campLighting,
+          camera: pickValid(manifest, "cameras", ["dutch-left", "extreme-close-up", "jolt"], "jolt"),
+          effects: ["vignette-pulse"],
+          actors: [
+            { cast: "partner", expression: "angry", indicator: "anger_vein", leanDeg: 8, at: "right" },
+            { cast: "lead", expression: shockExpr, indicator: "shock_lines", at: "left" },
           ],
         },
       ],

@@ -93,10 +93,13 @@ export function formatAssAccentLine(rawText) {
 /**
  * Build ASS subtitle content for a storyboard + timing pair.
  */
-export function buildAssSubtitles(storyboard, timing) {
+export function buildAssSubtitles(storyboard, timing, opts = {}) {
   const width = Number(storyboard?.meta?.width || 1080);
   const height = Number(storyboard?.meta?.height || 1920);
-  const fontSize = Math.round(width * 0.066); // ~71px on 1080w
+  const subtitleStyle = opts?.subtitleStyle || storyboard?.subtitleStyle || "";
+  const isViralPop = subtitleStyle === "viral-pop";
+  const fontSize = Math.round(width * (isViralPop ? 0.08 : 0.066)); // ~86px viral-pop, ~71px default on 1080w
+  const outline = isViralPop ? 8 : 6;
   const marginLeft = Math.round(width * SAFE_SUBTITLE_LANE.xMin / 1080);
   const marginRight = Math.round(width * (1 - SAFE_SUBTITLE_LANE.xMax / 1080));
   const marginV = Math.round(height * 0.235); // ~451px from bottom -> sits inside y: 1210..1520
@@ -112,7 +115,7 @@ export function buildAssSubtitles(storyboard, timing) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Default,Kanit,${fontSize},&H00FFFFFF,&H003FD2FF,&H00120E0A,&H70000000,-1,0,0,0,100,100,0,0,1,6,2,2,${marginLeft},${marginRight},${marginV},1`,
+    `Style: Default,Kanit,${fontSize},&H00FFFFFF,&H003FD2FF,&H00120E0A,&H70000000,-1,0,0,0,100,100,0,0,1,${outline},2,2,${marginLeft},${marginRight},${marginV},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -127,7 +130,10 @@ export function buildAssSubtitles(storyboard, timing) {
     const chunk = chunks.find((c) => c.key === shot.key || c.shotId === shot.id) || chunks[i];
     if (!chunk) continue;
     const lang = resolveSubtitleLang(storyboard, shot.t);
-    for (const cue of buildCaptionCues(shot.t, chunk, { lang })) {
+    const cueOpts = isViralPop
+      ? { lang, subtitleStyle, maxWords: 2, maxChars: 16 }
+      : { lang };
+    for (const cue of buildCaptionCues(shot.t, chunk, cueOpts)) {
       const assembled = cue.words.map((word) => {
         if (word.tier === 2 || word.highlightTier === "red-pill") {
           return word.text.replace(/\S.*/u, "[!$&!]");

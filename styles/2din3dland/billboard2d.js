@@ -355,6 +355,13 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const inVehicle = drawOpts.inVehicle || null;
     const frontView = Boolean(drawOpts.frontView);
     const sideView = Boolean(drawOpts.sideView);
+    const back3q = Boolean(drawOpts.back3q || pose === "back-3q");
+    const leanDeg = Number.isFinite(Number(drawOpts.leanDeg))
+      ? Math.max(-18, Math.min(18, Number(drawOpts.leanDeg)))
+      : 0;
+    const shoulderShrug = Number.isFinite(Number(drawOpts.shoulderShrug))
+      ? Math.max(0, Math.min(1, Number(drawOpts.shoulderShrug)))
+      : 0;
     const facingDir = drawOpts.facingDir !== undefined ? (drawOpts.facingDir < 0 ? -1 : 1) : 1;
     const isMoving = Boolean(drawOpts.isMoving);
     const strideDist = Number.isFinite(Number(drawOpts.strideDist)) ? Number(drawOpts.strideDist) : 0;
@@ -430,7 +437,9 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const qIk = ik
       ? `${ik.mode}:${ik.side}:${Math.round(Number(ik.aimAngle2D ?? 0) * 60)}:${Math.round(Number(ik.crankPhase ?? 0) * 30)}:${ik.handCardPosition?.map((n) => Math.round(n * 100)).join(",") ?? ""}`
       : "none";
-    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${facingDir}|${isMoving}|${qStride}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}`;
+    const qLean = Math.round(leanDeg * 2) / 2;
+    const qShrug = Math.round(shoulderShrug * 20) / 20;
+    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${back3q}|${qLean}|${qShrug}|${facingDir}|${isMoving}|${qStride}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}`;
 
     if (sig !== lastDrawSig) {
       lastDrawSig = sig;
@@ -458,6 +467,9 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
         inVehicle,
         frontView,
         sideView,
+        back3q,
+        leanDeg,
+        shoulderShrug,
         facingDir,
         isMoving,
         strideDist,

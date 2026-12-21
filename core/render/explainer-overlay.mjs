@@ -229,7 +229,29 @@ function resolveAnchorPoint(spec, opts, frameW, frameH, defaultNorm = [0.5, 0.5]
  * @param {number} progress
  * @param {{ projectWorldPoint?: (x:number, y:number, z:number) => { x:number, y:number, visible?:boolean }, avoidRects?: Array, t?: number, frameWidth?: number, frameHeight?: number }} [opts]
  */
-export function evaluateExplainerOverlayState(shot, progress = 0, opts = {}) {
+function isCleanStoryHud(storyboardOrOpts, shot) {
+  const narrativeMode = storyboardOrOpts?.narrativeMode ?? shot?.narrativeMode;
+  const hudMode = storyboardOrOpts?.hudMode ?? shot?.hudMode;
+  return narrativeMode === "story" || hudMode === "clean";
+}
+
+function sanitizeShotForCleanHud(shot, cleanHud) {
+  if (!cleanHud || !shot || typeof shot !== "object") return shot;
+  const out = { ...shot };
+  if (out.compareCard && !out.compareCard.forceShow) delete out.compareCard;
+  if (Array.isArray(out.meters)) {
+    const kept = out.meters.filter((m) => m && m.forceShow === true);
+    if (kept.length > 0) out.meters = kept;
+    else delete out.meters;
+  }
+  for (const key of ["statCard", "rankCard", "stampGrid", "factToast", "contextHud"]) {
+    if (out[key] && !out[key].forceShow) delete out[key];
+  }
+  return out;
+}
+
+export function evaluateExplainerOverlayState(rawShot, progress = 0, opts = {}) {
+  const shot = sanitizeShotForCleanHud(rawShot, isCleanStoryHud(opts, rawShot));
   const p = clamp01(progress);
   const timeSec = Number.isFinite(Number(opts?.t)) ? Number(opts.t) : p * 3.0;
   const frameW = Number(opts?.frameWidth) || SAFE_OVERLAY_BOUNDS.frameWidth;
@@ -1636,13 +1658,14 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
       : typeof globalThis?.location?.search === "string"
         ? new URLSearchParams(globalThis.location.search).get("projectDir") || ""
         : "");
+  const cleanHud = isCleanStoryHud(storyboard, opts);
   const hudOpts = { projectDir: resolvedProjectDir, svgDataMap: opts?.svgDataMap };
 
   const shotLayers = new Map();
   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
   shots.forEach((shot, i) => {
     const key = String(shot?.id || shot?.key || `s${i}`);
-    const built = buildShotLayer(doc, shot, key, hudOpts);
+    const built = buildShotLayer(doc, sanitizeShotForCleanHud(shot, cleanHud), key, hudOpts);
     containerEl.appendChild(built.layer);
     shotLayers.set(shot, built);
   });
@@ -1691,7 +1714,7 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
     let entry = shotLayers.get(shot);
     if (!entry) {
       const key = String(shot?.id || shot?.key || `adhoc-${++adHocSeq}`);
-      entry = buildShotLayer(doc, shot, key, hudOpts);
+      entry = buildShotLayer(doc, sanitizeShotForCleanHud(shot, cleanHud), key, hudOpts);
       containerEl.appendChild(entry.layer);
       shotLayers.set(shot, entry);
     }
@@ -1711,6 +1734,8 @@ export function createExplainerOverlay(containerEl, storyboard, opts = {}) {
       t: Number(t) || 0,
       frameWidth,
       frameHeight,
+      narrativeMode: storyboard?.narrativeMode,
+      hudMode: storyboard?.hudMode,
     });
 
     let occupiedTopBottom = SAFE_OVERLAY_BOUNDS.yMin;

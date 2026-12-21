@@ -2641,6 +2641,133 @@ function drawIndicator(ctx, { indicator, headY, headR, lookShift, hatClearance, 
     ctx.arc(-9, hy - 6, 3.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  } else if (indicator === "anger_vein") {
+    const vx = (facingSign < 0 ? -1 : 1) * headR * 0.56;
+    const vy = headY - headR * 0.58;
+    const pulse = 1 + 0.12 * Math.sin(t * 14);
+    const arm = 16;
+    const curve = 4.5;
+    const traceVein = () => {
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4;
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const px = -sin;
+        const py = cos;
+        const x0 = cos * curve;
+        const y0 = sin * curve;
+        const x1 = cos * arm + px * curve * 0.8;
+        const y1 = sin * arm + py * curve * 0.8;
+        const cx = cos * (arm * 0.5) - px * curve * 0.7;
+        const cy = sin * (arm * 0.5) - py * curve * 0.7;
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+      }
+    };
+    ctx.save();
+    ctx.translate(vx, vy);
+    ctx.scale(pulse, pulse);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    // White outer outline for crisp contrast against hair/background
+    traceVein();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = detW + 6;
+    ctx.stroke();
+    // Red popping 4-arc vein
+    traceVein();
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = detW + 1.5;
+    ctx.stroke();
+    ctx.restore();
+  } else if (indicator === "sweat_drops") {
+    const side = facingSign < 0 ? -1 : 1;
+    const originX = side * headR * 0.68;
+    const originY = headY - headR * 0.48;
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const phase = ((t * 2.4 + ph * 0.2 + i * 0.33) % 1 + 1) % 1;
+      const dist = 12 + phase * 34;
+      const angle = (i - 1) * 0.42 - 0.35;
+      const dx = side * Math.cos(angle) * dist;
+      const dy = Math.sin(angle) * dist + phase * phase * 18;
+      const sz = (1 - 0.35 * phase) * (i === 1 ? 1.15 : 0.9);
+      const alpha = phase > 0.75 ? (1 - phase) / 0.25 : 1;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.15, alpha);
+      ctx.translate(originX + dx, originY + dy);
+      ctx.rotate(side * (0.45 + angle * 0.5));
+      ctx.scale(sz, sz);
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.quadraticCurveTo(10, 2, 0, 8);
+      ctx.quadraticCurveTo(-10, 2, 0, -14);
+      ctx.closePath();
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.fillStyle = "#38bdf8";
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(1.8, detW * 0.75);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(-2, -1, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (indicator === "shock_lines") {
+    const jitter = 1 + 0.06 * Math.sin(t * 22 + ph);
+    const angles = [-Math.PI * 0.86, -Math.PI * 0.68, -Math.PI * 0.5, -Math.PI * 0.32, -Math.PI * 0.14];
+    const lengths = [34, 46, 54, 46, 34];
+    ctx.save();
+    ctx.translate(0, headY - headR * 0.05);
+    ctx.lineJoin = "round";
+    for (let i = 0; i < 5; i++) {
+      const ang = angles[i];
+      const r0 = headR + 10;
+      const r1 = r0 + lengths[i] * jitter;
+      const spread = 0.085;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang - spread) * r0, Math.sin(ang - spread) * r0);
+      ctx.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+      ctx.lineTo(Math.cos(ang + spread) * r0, Math.sin(ang + spread) * r0);
+      ctx.closePath();
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#111827";
+      ctx.lineWidth = Math.max(2.5, detW * 0.9);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (indicator === "gloom_lines") {
+    const topForehead = headY - headR * 0.72;
+    const wave = Math.sin(t * 3.5 + ph) * 3;
+    ctx.save();
+    // Subtle dark-blue gloom wash across forehead
+    const grad = ctx.createLinearGradient(0, topForehead - 6, 0, topForehead + 38);
+    grad.addColorStop(0, "rgba(30, 58, 138, 0.36)");
+    grad.addColorStop(1, "rgba(30, 58, 138, 0)");
+    ctx.fillStyle = grad;
+    roundRect(ctx, -headR * 0.62, topForehead - 4, headR * 1.24, 42, 12);
+    ctx.fill();
+    // 4 dark-blue vertical gloom shadow lines
+    const xs = [-headR * 0.36, -headR * 0.12, headR * 0.12, headR * 0.36];
+    ctx.strokeStyle = "#1e3a8a";
+    ctx.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      const lx = xs[i];
+      const len = (i === 1 || i === 2 ? 36 : 28) + (i % 2 === 0 ? wave : -wave * 0.6);
+      ctx.lineWidth = i === 1 || i === 2 ? 4.2 : 3.2;
+      ctx.beginPath();
+      ctx.moveTo(lx, topForehead + 2);
+      ctx.lineTo(lx, topForehead + len);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 
@@ -4085,6 +4212,7 @@ function drawHeadAndBeanFace(ctx, {
   lookShift,
   isSideView,
   isBackView,
+  isBack3Q = false,
   isSilhouette,
   in3D,
   skin,
@@ -4110,6 +4238,100 @@ function drawHeadAndBeanFace(ctx, {
   const secW = ink.secondaryW;
   const foldW = ink.foldW;
   const ringW = outerW + 2.6 * ink.inkW;
+
+  // Rear 3/4 OTS head: back hair covers ~75% while exposing partial cheek/jaw/ear toward partner
+  if (isBack3Q && !isSilhouette) {
+    const partnerDir = lookShift < 0 ? -1 : 1;
+    // Partial ear peeking on the partner-facing side
+    ctx.fillStyle = skin;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = secW;
+    ctx.beginPath();
+    ctx.ellipse(partnerDir * (headR - 3), headY + 6, isBean ? 10.5 : 11.5, isBean ? 14 : 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Base head contour filled with skin (cheek/jaw slice shows on partnerDir side)
+    ctx.fillStyle = skin;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = outerW;
+    ctx.lineJoin = "round";
+    traceHeadOutlinePath(ctx, headY, headR, false, isBean);
+    if (ink.useInkRing) drawInkRingHalo(ctx, ink.inkRing, ringW);
+    ctx.fill();
+
+    // Clipped subtle cheek/jaw shadow + ~75% back-hair mass covering the far rear quadrant
+    ctx.save();
+    traceHeadOutlinePath(ctx, headY, headR - 1, false, isBean);
+    ctx.clip();
+
+    // Warm cel-shade along the exposed cheek/jaw edge
+    ctx.fillStyle = "rgba(180, 83, 9, 0.14)";
+    ctx.beginPath();
+    ctx.arc(partnerDir * headR * 0.56, headY + headR * 0.34, headR * 0.52, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (hairStyle !== "bald") {
+      // Back hair sweeps across ~75% of the head, leaving ~25% cheek/jaw/temple facing partner
+      const edgeX = partnerDir * headR * 0.44;
+      ctx.fillStyle = hairColor;
+      ctx.beginPath();
+      ctx.moveTo(-partnerDir * (headR + 12), headY - headR - 12);
+      ctx.lineTo(partnerDir * (headR * 0.36), headY - headR - 12);
+      ctx.quadraticCurveTo(partnerDir * (headR * 0.72), headY - headR * 0.18, edgeX, headY + headR * 0.24);
+      ctx.quadraticCurveTo(partnerDir * (headR * 0.24), headY + headR * 0.78, -partnerDir * (headR * 0.22), headY + headR + 12);
+      ctx.lineTo(-partnerDir * (headR + 12), headY + headR + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hair partition/edge stroke
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = secW;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(partnerDir * (headR * 0.34), headY - headR * 0.94);
+      ctx.quadraticCurveTo(partnerDir * (headR * 0.70), headY - headR * 0.18, edgeX, headY + headR * 0.24);
+      ctx.quadraticCurveTo(partnerDir * (headR * 0.24), headY + headR * 0.76, -partnerDir * (headR * 0.18), headY + headR * 0.96);
+      ctx.stroke();
+
+      // Subtle rear hair gloss highlight arc
+      const gloss = isDarkHexSurface(hairColor) ? ink.darkRim : "rgba(255, 255, 255, 0.24)";
+      ctx.strokeStyle = gloss;
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.arc(-partnerDir * headR * 0.16, headY - 4, headR - 16, Math.PI * 1.15, Math.PI * 1.62);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Subtle rim light along back crown
+    const headRim = effectiveRim || (isDarkHexSurface(hairColor) ? ink.darkRim : null);
+    if (headRim) {
+      ctx.strokeStyle = headRim;
+      ctx.lineWidth = 5.0;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, headY, headR - 3, partnerDir > 0 ? Math.PI * 1.05 : -Math.PI * 0.92, partnerDir > 0 ? Math.PI * 1.62 : -Math.PI * 0.12);
+      ctx.stroke();
+    }
+
+    // Crisp outer head silhouette stroke
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = outerW;
+    traceHeadOutlinePath(ctx, headY, headR, false, isBean);
+    ctx.stroke();
+
+    // Minimal jaw crease hint on the exposed partner-facing cheek
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.22)";
+    ctx.lineWidth = foldW;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(partnerDir * headR * 0.42, headY + headR * 0.16, headR * 0.26, partnerDir > 0 ? 0.1 : Math.PI - 0.9, partnerDir > 0 ? 0.9 : Math.PI - 0.1);
+    ctx.stroke();
+
+    const headScaleRatio = headR / 64;
+    return { eyeY: headY - (isBean ? 2 : 4), mouthX: partnerDir * headR * 0.48, mouthY: headY + 22, headScaleRatio };
+  }
 
   // Ears (front/3-4 ears draw behind head outline; true sideView draws ONLY ONE rear ear at x=-20 after head contour)
   if (!isSideView) {
@@ -4356,9 +4578,17 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const isKnockback = pose === "knockback" || action === "knockback" || pose === "fall_down" || action === "fall_down";
   const isHitLaunch = pose === "hit_launch" || action === "hit_launch";
   const isFallOrLaunch = isKnockback || isHitLaunch;
-  const isBackView = pose === "back-view" || Boolean(opts.silhouette);
+  const isBack3Q = Boolean(opts.back3q || pose === "back-3q") && !Boolean(opts.silhouette);
+  const isBackView = pose === "back-view" || isBack3Q || Boolean(opts.silhouette);
   const isSideView = Boolean(opts.sideView) && !isBackView && !isFallOrLaunch && !opts.frontView;
-  const drawProf = isSideView ? { ...prof, torsoW: Math.round(prof.torsoW * 0.56) } : prof;
+  const back3qSide = isBack3Q ? (lookAt === "left" ? -1 : 1) : 1;
+  const leanDeg = Math.max(-18, Math.min(18, Number(opts.leanDeg) || 0));
+  const shoulderShrug = Math.max(0, Math.min(1, Number(opts.shoulderShrug) || 0));
+  const drawProf = isSideView
+    ? { ...prof, torsoW: Math.round(prof.torsoW * 0.56) }
+    : isBack3Q
+      ? { ...prof, torsoW: Math.round(prof.torsoW * 0.96) }
+      : prof;
   const isRideMoto = pose === "ride_moto" || action === "ride_moto";
   const isDriveCar = pose === "drive_car" || action === "drive_car";
   let isSitting = pose === "sitting" || action === "sit_talk" || isRideMoto || isDriveCar;
@@ -4435,6 +4665,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     !pose ||
     pose === "idle" ||
     pose === "back-view" ||
+    pose === "back-3q" ||
     pose === "pointing" ||
     pose === "thinking" ||
     pose === "sad" ||
@@ -4818,8 +5049,10 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const hipY = isSitting ? -105 : -158 + crouchDrop;
   const torsoH = 136;
   const shoulderY = hipY - torsoH + 18 + breath;
+  const shrugLift = shoulderShrug * 14;
+  const shrugHeadDrop = shoulderShrug * 8;
   const headR = 64 * Number(body.headScale ?? 1.0) * (isBean ? 1.05 : 1.0);
-  const headY = shoulderY - 22 - headR;
+  const headY = shoulderY - 22 - headR + shrugHeadDrop;
   const hairStyle = hair.style || "short";
   const hairColor = hair.color || "#261914";
   const backHairFill = isSilhouette ? "#0b101b" : hairColor;
@@ -5344,6 +5577,9 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   // 2. Upper body (pivots cleanly at hipY so waist/backpack/hair stay attached during lean)
+  if (leanDeg !== 0) {
+    torsoLean += (leanDeg * Math.PI) / 180;
+  }
   ctx.save();
   ctx.translate(0, hipY);
   ctx.rotate(torsoLean);
@@ -5389,10 +5625,11 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   }
 
   // Resolve arms before torso so backward-swinging approach arms (armZ < 0) render behind the body
-  const shL = isSideView ? -4 : -drawProf.torsoW / 2 + 3;
-  const shR = isSideView ? 4 : drawProf.torsoW / 2 - 3;
-  let lShY = shoulderY + 11;
-  let rShY = shoulderY + 11;
+  const back3qOffset = isBack3Q ? back3qSide * 4 : 0;
+  const shL = (isSideView ? -4 : -drawProf.torsoW / 2 + 3) + back3qOffset;
+  const shR = (isSideView ? 4 : drawProf.torsoW / 2 - 3) + back3qOffset;
+  let lShY = shoulderY + 11 - shrugLift;
+  let rShY = shoulderY + 11 - shrugLift;
   const upperLen = 50 + (prof.torsoW - 108) * 0.1;
   const lowerLen = 48 + (prof.torsoW - 108) * 0.1;
   const armReach = upperLen + lowerLen;
@@ -6335,6 +6572,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     lookShift,
     isSideView,
     isBackView,
+    isBack3Q,
     isSilhouette,
     in3D: Boolean(opts.in3D),
     skin,

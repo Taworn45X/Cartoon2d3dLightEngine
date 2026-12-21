@@ -293,19 +293,19 @@ test("validateSvgXml enforces viewBox, XML integrity, security sandbox, size/nod
   assert.equal(withStyleHttp.ok, false);
   assert.ok(withStyleHttp.errors.some((e) => e.includes("http(s)://")));
 
-  // Size > 32 KB
+  // Size > 64 KB
   const bigComment = "a".repeat(SVG_MAX_BYTES + 100);
   const tooBig = validateSvgXml(makeSafeSvg(`<!--${bigComment}--><rect width="10" height="10"/>`), "big.svg");
   assert.equal(tooBig.ok, false);
-  assert.ok(tooBig.errors.some((e) => e.includes("32 KB")));
+  assert.ok(tooBig.errors.some((e) => e.includes("64 KB")));
 
-  // Node count budget: 60 ok, 61 rejected
-  const rects60 = Array.from({ length: SVG_MAX_NODES }, (_, i) => `<rect x="${i}" y="0" width="1" height="1"/>`).join("");
-  assert.equal(validateSvgXml(makeSafeSvg(rects60), "60.svg").ok, true);
-  const rects61 = rects60 + `<rect x="60" y="0" width="1" height="1"/>`;
-  const over60 = validateSvgXml(makeSafeSvg(rects61), "61.svg");
-  assert.equal(over60.ok, false);
-  assert.ok(over60.errors.some((e) => e.includes("61")));
+  // Node count budget: SVG_MAX_NODES ok, SVG_MAX_NODES + 1 rejected
+  const rectsMax = Array.from({ length: SVG_MAX_NODES }, (_, i) => `<rect x="${i}" y="0" width="1" height="1"/>`).join("");
+  assert.equal(validateSvgXml(makeSafeSvg(rectsMax), "max.svg").ok, true);
+  const rectsOver = rectsMax + `<rect x="${SVG_MAX_NODES}" y="0" width="1" height="1"/>`;
+  const overMax = validateSvgXml(makeSafeSvg(rectsOver), "over.svg");
+  assert.equal(overMax.ok, false);
+  assert.ok(overMax.errors.some((e) => e.includes(String(SVG_MAX_NODES + 1))));
 
   // Missing Noto Sans Thai warning when <text> is present
   const noThaiFont = validateSvgXml(makeSafeSvg(`<text x="10" y="20" font-family="Arial">สวัสดี</text>`), "font.svg");

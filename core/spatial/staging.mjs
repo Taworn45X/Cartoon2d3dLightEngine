@@ -45,6 +45,9 @@ export const VALID_STAGING_PRESETS = Object.freeze([
   "hand_over",
   "spill",
   "pass_by",
+  "campfire_circle",
+  "ots_dialogue",
+  "foreground_stalk",
 ]);
 
 const STAGING_PRESET_SET = new Set(VALID_STAGING_PRESETS);
@@ -225,6 +228,9 @@ export function expandShotStaging(shot, opts = {}) {
   if (staging && !isContinue) {
     applied = true;
     const total = actors.length;
+    const is2dIn3d = opts.style === "2din3dland";
+    const fgZ = is2dIn3d ? 0.95 : 0.68;
+    const bgZ = is2dIn3d ? 0.25 : 0.54;
 
     if (staging === "dialogue") {
       actors.forEach((a, i) => {
@@ -234,13 +240,13 @@ export function expandShotStaging(shot, opts = {}) {
           a.z = 0.65;
         } else if (total === 2) {
           a.x = i === 0 ? -1.02 : 1.02;
-          a.z = i === 0 ? 0.68 : 0.54;
+          a.z = i === 0 ? fgZ : bgZ;
           if (!a.facing) a.facing = i === 0 ? "three-quarter-right" : "three-quarter-left";
         } else {
           const xs = [-1.52, 0, 1.52];
-          const zs = [0.78, 0.30, 0.72];
+          const zs = is2dIn3d ? [0.95, 0.25, 0.85] : [0.78, 0.30, 0.72];
           a.x = xs[i] ?? (i - (total - 1) * 0.5) * 1.35;
-          a.z = zs[i] ?? (i % 2 === 0 ? 0.74 : 0.32);
+          a.z = zs[i] ?? (i % 2 === 0 ? fgZ : bgZ);
           if (!a.facing) a.facing = i === 0 ? "three-quarter-right" : "three-quarter-left";
         }
       });
@@ -256,7 +262,7 @@ export function expandShotStaging(shot, opts = {}) {
         if (hasExplicitMotion(a)) return;
         if (i === 0) {
           if (a.x === undefined) a.x = -0.78;
-          if (a.z === undefined) a.z = 0.68;
+          if (a.z === undefined) a.z = fgZ;
           if (!a.facing) a.facing = "three-quarter-right";
           if (!a.pose) a.pose = "pointing";
           if (!a.expression) a.expression = "angry";
@@ -273,7 +279,7 @@ export function expandShotStaging(shot, opts = {}) {
           ];
         } else {
           if (a.x === undefined) a.x = 0.78 + (i - 1) * 0.9;
-          if (a.z === undefined) a.z = 0.54 - (i - 1) * 0.14;
+          if (a.z === undefined) a.z = bgZ - (i - 1) * 0.14;
           if (!a.facing) a.facing = "three-quarter-left";
           if (!a.expression) a.expression = "surprised";
         }
@@ -332,8 +338,8 @@ export function expandShotStaging(shot, opts = {}) {
       actors.forEach((a, i) => {
         if (hasExplicitMotion(a)) return;
         if (i === 0) {
-          const fromPt = clampVec2([-2.3, 0.68], navMap, stageName);
-          const toPt = clampVec2([-0.75, 0.68], navMap, stageName);
+          const fromPt = clampVec2([-2.3, fgZ], navMap, stageName);
+          const toPt = clampVec2([-0.75, fgZ], navMap, stageName);
           a.x = fromPt[0];
           a.z = fromPt[1];
           a.action = "walk";
@@ -346,7 +352,7 @@ export function expandShotStaging(shot, opts = {}) {
           if (!a.pose) a.pose = "pointing";
         } else {
           if (a.x === undefined) a.x = 0.75 + (i - 1) * 0.9;
-          if (a.z === undefined) a.z = 0.54 - (i - 1) * 0.14;
+          if (a.z === undefined) a.z = bgZ - (i - 1) * 0.14;
           if (!a.facing) a.facing = "three-quarter-left";
           if (!a.expression) a.expression = "surprised";
         }
@@ -493,6 +499,61 @@ export function expandShotStaging(shot, opts = {}) {
         a.to = toPt;
         if (!a.facing) a.facing = goRight ? "right" : "left";
       });
+    } else if (staging === "campfire_circle") {
+      const centerZ = 0.35;
+      const xs = [-1.15, 1.15, 0.0];
+      const zs = [1.55, 0.25, -0.95];
+      actors.forEach((a, i) => {
+        if (hasExplicitMotion(a) || a.x !== undefined || a.z !== undefined) return;
+        if (i < xs.length) {
+          a.x = xs[i];
+          a.z = zs[i];
+        } else {
+          const angle = Math.PI + (i / Math.max(1, total - 1)) * Math.PI;
+          a.x = +(Math.cos(angle) * 1.15).toFixed(2);
+          a.z = +(centerZ + Math.sin(angle) * 1.25).toFixed(2);
+        }
+        if (!a.facing) {
+          if (a.x < -0.25) a.facing = "three-quarter-right";
+          else if (a.x > 0.25) a.facing = "three-quarter-left";
+          else a.facing = a.z < centerZ ? "front" : "back-3q";
+        }
+      });
+      if (!camera || camera === "static") camera = "slow-push";
+    } else if (staging === "ots_dialogue") {
+      actors.forEach((a, i) => {
+        if (hasExplicitMotion(a) || a.x !== undefined || a.z !== undefined) return;
+        if (i === 0) {
+          a.x = -0.95;
+          a.z = 1.95;
+          if (!a.facing) a.facing = "back-3q";
+        } else {
+          a.x = +(0.52 + (i - 1) * 0.72).toFixed(2);
+          a.z = +(-0.35 - (i - 1) * 0.35).toFixed(2);
+          if (!a.facing) a.facing = "three-quarter-left";
+        }
+      });
+      if (!camera || camera === "static") camera = "ots-foreground-left";
+      if (!cameraBeats && total >= 2) {
+        cameraBeats = [
+          { at: 0, camera: camera || "ots-foreground-left" },
+          { at: 0.55, camera: "ots-foreground-right", dur: 0.2 },
+        ];
+      }
+    } else if (staging === "foreground_stalk") {
+      actors.forEach((a, i) => {
+        if (hasExplicitMotion(a) || a.x !== undefined || a.z !== undefined) return;
+        if (i === 0) {
+          a.x = -0.82;
+          a.z = 2.05;
+          if (!a.facing) a.facing = "back-3q";
+        } else {
+          a.x = +(0.45 + (i - 1) * 0.7).toFixed(2);
+          a.z = +(-1.10 - (i - 1) * 0.35).toFixed(2);
+          if (!a.facing) a.facing = "three-quarter-left";
+        }
+      });
+      if (!camera || camera === "static") camera = "low-angle-hero";
     }
   }
 

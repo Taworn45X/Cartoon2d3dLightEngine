@@ -86,7 +86,14 @@
     "cutaway-pullout",
     "macro-midground",
     "macro-landmark",
-    "macro-overview"
+    "macro-overview",
+    "ots-foreground-left",
+    "ots-foreground-right",
+    "extreme-close-up",
+    "dutch-left",
+    "dutch-right",
+    "low-angle-hero",
+    "high-angle-dread"
   ],
   "props": [
     "character",
@@ -159,7 +166,8 @@
     "noir_rim",
     "warm_desk",
     "cold_corridor",
-    "dim-backlit"
+    "dim-backlit",
+    "campfire-moon"
   ],
   "poses": [
     "idle",
@@ -193,7 +201,8 @@
     "pushed",
     "hit_launch",
     "drinking",
-    "back-view"
+    "back-view",
+    "back-3q"
   ],
   "expressions": [
     "neutral",
@@ -313,6 +322,9 @@
     "inspect",
     "hand_over",
     "spill",
-    "pass_by"
+    "pass_by",
+    "campfire_circle",
+    "ots_dialogue",
+    "foreground_stalk"
   ]
 }

@@ -1,0 +1,204 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { compileBeatSheet, mapEmotionToActing } from "../core/director/compile-beats.mjs";
+import { buildTemplateStoryboard, VALID_TEMPLATES } from "../core/templates.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ENGINE_ROOT = path.resolve(__dirname, "..");
+
+const WHITE_HUD_FIELDS = [
+  "statCard",
+  "rankCard",
+  "stampGrid",
+  "compareCard",
+  "meters",
+  "factToast",
+  "contextHud",
+];
+
+const PEAK_CAMERAS = new Set(["dutch-left", "extreme-close-up", "low-angle-hero"]);
+
+const CAMPFIRE_BEATS = {
+  title: "เงารอบกองไฟ",
+  setting: "forest_camp",
+  mood: "dread",
+  lighting: "campfire-moon",
+  cast: {
+    ton: { character: "char_ton@1.0.0", outfit: "outfit_street_jacket@1.0.0" },
+    ploy: { character: "char_ploy@1.0.0", outfit: "outfit_cafe_dress@1.0.0" },
+    beam: { character: "char_mint@1.0.0", outfit: "outfit_barista@1.0.0" },
+  },
+  beats: [
+    {
+      text: "กลางป่าลึกตีสอง ลมหนาวพัดผ่านกองไฟจนเปลวไฟสั่นไหวผิดปกติรอบเต็นท์ทั้งสามหลัง",
+      speaker: "ton",
+      emotion: "dread",
+    },
+    {
+      text: "ทุกคนได้ยินเสียงนั้นไหม มันเหมือนเสียงใครกำลังลากรองเท้าผ่านใบไม้แห้งเข้ามาเรื่อยๆ เลยนะ",
+      speaker: "ploy",
+      emotion: "nervous",
+    },
+    {
+      text: "บีมนี่เธอแกล้งเดินไปรอบเต็นท์หรือเปล่า อย่ามาล้อเล่นเวลานี้ได้ไหมคนกำลังขวัญเสียอยู่",
+      speaker: "ton",
+      emotion: "angry",
+    },
+    {
+      text: "ฉันนั่งนิ่งอยู่ตรงนี้ตลอดไม่ได้ขยับเลยนะ แต่เมื่อกี้เห็นแสงไฟฉายวูบอยู่หลังต้นสนโน่น",
+      speaker: "beam",
+      emotion: "scared",
+      propSvg: "assets/props/lantern.svg",
+    },
+    {
+      text: "หยุดพูดแล้วมองไปที่แนวป่าด้านซ้ายมือสิ มีร่างคนยืนก้มหน้ามองพวกเราอยู่ไม่ไกลเลย!",
+      speaker: "ploy",
+      emotion: "shock",
+      emphasis: "peak",
+    },
+    {
+      text: "มันไม่ยอมขยับเลยนะ ไฟกองนี้เริ่มหรี่ลงแล้ว รีบเติมฟืนเข้ากองเดี๋ยวนี้ก่อนมันจะดับสนิท!",
+      speaker: "ton",
+      emotion: "nervous",
+    },
+    {
+      text: "เดี๋ยวก่อน... ทำไมรองเท้าข้างเต็นท์ของต้นถึงถูกย้ายมากองรวมกันอยู่หน้ากองไฟแบบนี้ล่ะ!",
+      speaker: "beam",
+      emotion: "shock",
+      propSvg: { svg: "assets/props/boot.svg", at: "right", motion: "wobble" },
+    },
+    {
+      text: "ใครก็ได้อย่าหันหลังไปมองทางแม่น้ำนะ เสียงฝีเท้ามันเดินอ้อมมาหยุดอยู่ข้างหลังพวกเราแล้ว!",
+      speaker: "ploy",
+      emotion: "dread",
+      emphasis: "peak",
+    },
+    {
+      text: "วิ่ง! ทิ้งกระเป๋าไว้ตรงนี้แหละ รีบขึ้นไปที่รถกระบะบนเนินเขาก่อนมันจะคว้าตัวใครไว้ทัน!",
+      speaker: "ton",
+      emotion: "angry",
+      action: "run",
+      emphasis: "peak",
+    },
+    {
+      text: "พอกลับมาถึงรถแล้วมองลงไป กองไฟดับสนิท... แต่หน้าเต็นท์กลับมีคนจุดไฟฉายส่องขึ้นมา",
+      speaker: "beam",
+      emotion: "dread",
+    },
+  ],
+};
+
+test("compileBeatSheet compiles 10-beat campfire story with >=16 cuts, no repeats, viral-pop, and no white HUD", () => {
+  const sb = compileBeatSheet(CAMPFIRE_BEATS);
+
+  assert.equal(sb.style, "2din3dland");
+  assert.equal(sb.mood, "dread");
+  assert.equal(sb.narrativeMode, "story");
+  assert.equal(sb.subtitleStyle, "viral-pop");
+  assert.equal(sb.shots.length, 10);
+  assert.equal(sb.shots[0].camera, "wide-establish");
+
+  // Deterministic
+  assert.deepEqual(sb, compileBeatSheet(CAMPFIRE_BEATS));
+
+  let effectiveCuts = 0;
+  for (let i = 0; i < sb.shots.length; i++) {
+    const shot = sb.shots[i];
+    if (i > 0) {
+      assert.notEqual(
+        shot.camera,
+        sb.shots[i - 1].camera,
+        `Shot ${i + 1} repeated camera "${shot.camera}"`
+      );
+    }
+    effectiveCuts += 1 + (Array.isArray(shot.cameraBeats) ? shot.cameraBeats.length : 0);
+
+    for (const hudField of WHITE_HUD_FIELDS) {
+      assert.equal(shot[hudField], undefined, `Shot ${shot.id} must not include white HUD field "${hudField}"`);
+    }
+  }
+
+  assert.ok(effectiveCuts >= 16, `Expected >= 16 effective camera cuts, got ${effectiveCuts}`);
+
+  // Peak tension beats use peak cameras
+  assert.ok(PEAK_CAMERAS.has(sb.shots[4].camera), `Expected peak camera on shot 5, got ${sb.shots[4].camera}`);
+  assert.ok(PEAK_CAMERAS.has(sb.shots[7].camera), `Expected peak camera on shot 8, got ${sb.shots[7].camera}`);
+  assert.ok(PEAK_CAMERAS.has(sb.shots[8].camera), `Expected peak camera on shot 9, got ${sb.shots[8].camera}`);
+
+  // propSvg attached cleanly (string and object forms)
+  assert.equal(sb.shots[3].props[0].svg, "assets/props/lantern.svg");
+  assert.equal(sb.shots[6].props[0].svg, "assets/props/boot.svg");
+  assert.equal(sb.shots[6].props[0].motion, "wobble");
+
+  // Emotion -> acting & decal mappings on speaking actors
+  const angryActor = sb.shots[2].actors.find((a) => a.cast === "ton");
+  assert.equal(angryActor.expression, "angry");
+  assert.equal(angryActor.indicator, "anger_vein");
+  assert.equal(angryActor.leanDeg, 8);
+
+  const nervousActor = sb.shots[1].actors.find((a) => a.cast === "ploy");
+  assert.equal(nervousActor.indicator, "sweat_drops");
+  assert.equal(nervousActor.shoulderShrug, 0.5);
+
+  const scaredActor = sb.shots[3].actors.find((a) => a.cast === "beam");
+  assert.equal(scaredActor.indicator, "sweat_drops");
+  assert.equal(scaredActor.shoulderShrug, 0.5);
+
+  const shockActor = sb.shots[4].actors.find((a) => a.cast === "ploy");
+  assert.equal(shockActor.indicator, "shock_lines");
+
+  const dreadActor = sb.shots[0].actors.find((a) => a.cast === "ton");
+  assert.equal(dreadActor.indicator, "gloom_lines");
+});
+
+test("mapEmotionToActing maps core cinematic emotions accurately", () => {
+  assert.deepEqual(mapEmotionToActing("angry"), { expression: "angry", indicator: "anger_vein", leanDeg: 8 });
+  assert.deepEqual(mapEmotionToActing("nervous"), { expression: "scared", indicator: "sweat_drops", shoulderShrug: 0.5 });
+  assert.deepEqual(mapEmotionToActing("scared"), { expression: "scared", indicator: "sweat_drops", shoulderShrug: 0.5 });
+  assert.deepEqual(mapEmotionToActing("shock"), { expression: "shock", indicator: "shock_lines" });
+  assert.deepEqual(mapEmotionToActing("dread"), { expression: "scared", indicator: "gloom_lines" });
+});
+
+test("cinematic_story template uses campfire-moon, ots_dialogue, viral-pop, and narrativeMode story", () => {
+  assert.ok(VALID_TEMPLATES.includes("cinematic_story"));
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(ENGINE_ROOT, "styles", "2din3dland", "manifest.json"), "utf8")
+  );
+  const sb = buildTemplateStoryboard({
+    slug: "campfire-demo",
+    style: "2din3dland",
+    manifest,
+    template: "cinematic_story",
+  });
+  assert.equal(sb.narrativeMode, "story");
+  assert.equal(sb.subtitleStyle, "viral-pop");
+  assert.ok(sb.shots.some((s) => s.lighting === "campfire-moon"));
+  assert.ok(sb.shots.some((s) => s.staging === "ots_dialogue"));
+});
+
+test("CLI compile-beats writes compiled storyboard JSON", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "le-compile-beats-"));
+  const beatsFile = path.join(tmpDir, "beats.json");
+  const outFile = path.join(tmpDir, "storyboard.json");
+  fs.writeFileSync(beatsFile, JSON.stringify(CAMPFIRE_BEATS, null, 2), "utf8");
+
+  try {
+    const output = execFileSync(
+      process.execPath,
+      [path.join(ENGINE_ROOT, "core", "cli.mjs"), "compile-beats", beatsFile, "--out", outFile],
+      { encoding: "utf8" }
+    );
+    assert.match(output, /Compiled:/);
+    const written = JSON.parse(fs.readFileSync(outFile, "utf8"));
+    assert.equal(written.narrativeMode, "story");
+    assert.equal(written.subtitleStyle, "viral-pop");
+    assert.equal(written.shots.length, 10);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

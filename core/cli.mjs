@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { validateStoryboard, sanitizeStoryboard } from "./qa/validate.mjs";
 import { buildTemplateStoryboard, VALID_TEMPLATES } from "./templates.mjs";
+import { compileBeatSheet } from "./director/compile-beats.mjs";
 import { loadAssetCatalog, buildAssetLock } from "./assets/catalog-node.mjs";
 import { writeAssSubtitles } from "./render/ass-subtitles.mjs";
 import { synthesizeShots, resolveFfmpeg, resolvePython } from "./tts/synth.mjs";
@@ -341,6 +342,27 @@ async function cmdMake(args) {
   await cmdRender(args);
 }
 
+async function cmdCompileBeats(args) {
+  const { positional, flags } = parseFlags(args);
+  const beatsTarget = positional[0];
+  if (!beatsTarget) {
+    throw new Error("Usage: node core/cli.mjs compile-beats <beats.json> [--out <storyboard.json>]");
+  }
+  const beatsPath = path.resolve(beatsTarget);
+  if (!fs.existsSync(beatsPath)) {
+    throw new Error(`Beat sheet not found: ${beatsPath}`);
+  }
+  const beatSheet = JSON.parse(fs.readFileSync(beatsPath, "utf8"));
+  const storyboard = compileBeatSheet(beatSheet, { style: typeof flags.style === "string" ? flags.style : undefined });
+  const outPath = flags.out ? path.resolve(flags.out) : path.join(path.dirname(beatsPath), "storyboard.json");
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(storyboard, null, 2) + "\n", "utf8");
+  const cuts = storyboard.shots.reduce((sum, s) => sum + 1 + (Array.isArray(s.cameraBeats) ? s.cameraBeats.length : 0), 0);
+  console.log(
+    `Compiled: ${outPath} [${storyboard.style}/${storyboard.mood}, ${storyboard.shots.length} shot(s), ${cuts} camera cut(s)]`
+  );
+}
+
 async function cmdDoctor() {
   const checks = [];
   checks.push({ name: "node", ok: true, detail: process.version });
@@ -378,7 +400,8 @@ function printHelp() {
   console.log(`LightEngine CLI
 
 Usage:
-  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama|2din3dland] [--template comedy|horror|action|explainer|street_race] [--force]
+  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama|2din3dland] [--template comedy|horror|action|explainer|street_race|cinematic_story] [--force]
+  node core/cli.mjs compile-beats <beats.json> [--out <storyboard.json>]
   node core/cli.mjs validate <storyboard.json> [--fix] [--strict]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict] [--own]
@@ -391,6 +414,7 @@ Usage:
 const [, , cmd, ...rest] = process.argv;
 try {
   if (cmd === "init") await cmdInit(rest);
+  else if (cmd === "compile-beats") await cmdCompileBeats(rest);
   else if (cmd === "validate") await cmdValidate(rest);
   else if (cmd === "lock") await cmdLock(rest);
   else if (cmd === "voice") await cmdVoice(rest);

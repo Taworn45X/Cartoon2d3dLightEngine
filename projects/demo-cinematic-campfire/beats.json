@@ -1,0 +1,23 @@
+{
+  "title": "คืนกองไฟที่นับคนเกิน",
+  "style": "2din3dland",
+  "setting": "forest_camp",
+  "mood": "dread",
+  "lighting": "campfire-moon",
+  "cast": {
+    "kaen": { "character": "char_ton", "outfit": "outfit_street_jacket" },
+    "mint": { "character": "char_mint", "outfit": "outfit_casual_hoodie" }
+  },
+  "beats": [
+    { "text": "คืนนี้เรามากางเต็นท์กันแค่สองคนนะแก่น", "speaker": "mint", "emotion": "nervous", "staging": "campfire_circle" },
+    { "text": "อืม ใช่ แค่มิ้นท์กับพี่แหละ นั่งพิงไฟไว้", "speaker": "kaen", "emotion": "neutral", "staging": "campfire_circle" },
+    { "text": "แต่เมื่อกี้ตอนนับชามข้าว มันมีสามใบนะ", "speaker": "mint", "emotion": "dread", "staging": "ots_dialogue" },
+    { "text": "เฮ้ย อย่ามาอำเล่นตอนดึกได้ไหม!", "speaker": "kaen", "emotion": "angry", "staging": "ots_dialogue", "action": "point_at" },
+    { "text": "ไม่ได้อำ ดูเงาข้างหลังเต็นท์นั่นสิ", "speaker": "mint", "emotion": "shock", "staging": "foreground_stalk", "action": "look_at" },
+    { "text": "ทำไมเงาตรงนั้น มันมีคนยืนอยู่จริงๆ", "speaker": "kaen", "emotion": "nervous", "staging": "ots_dialogue" },
+    { "text": "เขายืนมองมาตั้งแต่ไฟกองนี้เริ่มลุกแล้ว", "speaker": "mint", "emotion": "dread", "staging": "campfire_circle" },
+    { "text": "นี่! แกเป็นใครวะ ออกมาเดี๋ยวนี้!", "speaker": "kaen", "emotion": "angry", "staging": "ots_dialogue" },
+    { "text": "ชู่ว... อย่าหันไป เขาเดินมาถึงข้างหลังพี่แล้ว", "speaker": "mint", "emotion": "shock", "staging": "ots_dialogue" },
+    { "text": "แล้วชามใบที่สี่... เพิ่งวางลงข้างไฟเมื่อกี้", "speaker": "narrator", "emotion": "dread", "staging": "campfire_circle" }
+  ]
+}

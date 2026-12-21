@@ -6,6 +6,7 @@
 export const FACING_RADIANS = Object.freeze({
   front: 0,
   back: Math.PI,
+  "back-3q": Math.PI * 0.82,
   left: -Math.PI / 2,
   right: Math.PI / 2,
   "three-quarter-left": -0.38,

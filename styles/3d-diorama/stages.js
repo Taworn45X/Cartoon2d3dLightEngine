@@ -507,13 +507,32 @@ export const LIGHTING_PRESETS = Object.freeze({
     accentColor: 0x7dd3fc,
     accentIntensity: 1.6,
   },
+  "campfire-moon": {
+    skyOverride: { skyTop: "#060b1a", skyMid: "#101e3c", skyHorizon: "#233658", fog: 0x0f1a30 },
+    fogDensity: 0.032,
+    ambientColor: 0x243454,
+    ambientMul: 0.72,
+    hemiSky: 0x4b7ec4,
+    hemiGround: 0x1a0f0a,
+    hemiIntensity: 0.36,
+    keyColor: 0xff9640,
+    keyIntensity: 3.1,
+    keyPos: [0.0, 1.35, 2.2],
+    rimColor: 0x5ba8ff,
+    rimIntensity: 2.65,
+    rimPos: [-3.6, 5.8, -4.2],
+    accentColor: 0xff7b29,
+    accentIntensity: 4.4,
+    accentPos: [0.0, 0.85, 1.1],
+    animate: "campfire",
+  },
   studio_soft: null,
   noir_rim: null,
   warm_desk: null,
   cold_corridor: null,
 });
 
-function resolveLightingPreset(name, moodName = null, effects = []) {
+export function resolveLightingPreset(name, moodName = null, effects = []) {
   const fx = Array.isArray(effects) ? effects : [];
   const normMood = typeof moodName === "string" ? moodName.toLowerCase() : "";
   const norm = typeof name === "string" ? name.toLowerCase() : "";
@@ -529,6 +548,7 @@ function resolveLightingPreset(name, moodName = null, effects = []) {
   if (norm === "studio_soft") return LIGHTING_PRESETS["studio-key"];
   if (norm === "noir_rim") return LIGHTING_PRESETS["neon-rim"];
   if (norm === "warm_desk") return LIGHTING_PRESETS.candle;
+  if (norm === "warm-cool-rim" || norm === "campfire-moon") return LIGHTING_PRESETS["campfire-moon"];
   if (norm === "cold_corridor" || norm === "night" || norm === "dark" || norm === "midnight") {
     return LIGHTING_PRESETS.moonlight;
   }
@@ -566,7 +586,11 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
     (lightingName === "overcast" && (fx.includes("lightning") || isNightMood || (moodName === "tense" && fx.includes("rain")))) ||
     ((!lightingName || lightingName === "studio-key" || lightingName === "studio_soft") && fx.includes("lightning"));
 
-  if (lightingName === "candle" || lightingName === "warm_desk") {
+  if (lightingName === "campfire-moon" || lightingName === "warm-cool-rim") {
+    exposure -= 0.02;
+    vignetteStrength += 0.09;
+    atmosphereWash = "linear-gradient(180deg, rgba(58, 122, 218, 0.16) 0%, rgba(18, 28, 52, 0.05) 52%, rgba(255, 132, 48, 0.16) 100%)";
+  } else if (lightingName === "candle" || lightingName === "warm_desk") {
     exposure -= 0.01;
     vignetteStrength += 0.08;
     atmosphereWash = "linear-gradient(180deg, rgba(255, 178, 84, 0.14) 0%, rgba(255, 148, 56, 0.04) 46%, rgba(28, 12, 8, 0.22) 100%)";
@@ -623,7 +647,11 @@ export function getMoodPostGrade(moodName, lightingName = null, effects = []) {
     lightingName === "candle" ||
     lightingName === "warm_desk";
 
-  if (isNightLighting || (!isDramaticLighting && isNightMood)) {
+  const isCampfireMoon = lightingName === "campfire-moon" || lightingName === "warm-cool-rim";
+  if (isCampfireMoon) {
+    bloomStrength = 0.34;
+    bloomThreshold = 1.46;
+  } else if (isNightLighting || (!isDramaticLighting && isNightMood)) {
     bloomStrength = 0.36;
     bloomThreshold = 1.45;
   } else if (isDramaticLighting || isDramaticMood) {
@@ -714,6 +742,14 @@ const SKY_4STOP_PRESETS = Object.freeze({
     showClouds: false,
     showSunGlow: false,
   }),
+  "campfire-moon": Object.freeze({
+    stops: ["#233658", "#182948", "#101e3c", "#060b1a"],
+    elevDeg: [4, 14, 32],
+    theme: "night",
+    stars: 0.9,
+    showClouds: false,
+    showSunGlow: false,
+  }),
   dread: Object.freeze({
     stops: ["#2a1e2e", "#201d2f", "#141b30", "#060913"],
     elevDeg: [4, 14, 32],
@@ -797,6 +833,7 @@ export function resolveSkyStops(moodName = "calm", lightingName = null, effects 
   if (canonicalLighting === "studio_soft") canonicalLighting = "studio-key";
   else if (canonicalLighting === "noir_rim") canonicalLighting = "neon-rim";
   else if (canonicalLighting === "warm_desk") canonicalLighting = "candle";
+  else if (canonicalLighting === "warm-cool-rim") canonicalLighting = "campfire-moon";
   else if (canonicalLighting === "cold_corridor") canonicalLighting = "moonlight";
   else if (canonicalLighting === "night" || canonicalLighting === "dark" || canonicalLighting === "midnight") {
     canonicalLighting = "moonlight";
@@ -2305,6 +2342,10 @@ export function updateAtmosphere(rig, opts = {}) {
       keyMul = sway;
       accentMul = sway;
       accentLight.position.x = Math.sin(t * 4.2) * 0.14;
+    } else if (preset.animate === "campfire") {
+      const flicker = 1 + 0.10 * Math.sin(t * 11) + 0.06 * Math.sin(t * 23 + 1.3);
+      keyMul = flicker;
+      accentMul = flicker;
     }
     keyLight.intensity = preset.keyIntensity * keyMul;
     accentLight.intensity = preset.accentIntensity * accentMul;

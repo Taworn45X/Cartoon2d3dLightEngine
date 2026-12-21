@@ -96,6 +96,8 @@ import {
 import {
   preloadSvgPropResolved,
   buildSvgPropBillboard,
+  buildSvgBackdropMesh,
+  evaluateSvgPropMotion,
   updateSvgBillboardFacing,
   clearSvgPropCache,
 } from "./svgPropBillboard.js";
@@ -781,6 +783,17 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
   const itemTypes = new Map();
   const mechanismEntries = [];
 
+  // 0. Optional custom SVG world backdrop (gives stories true non-preset locations)
+  if (typeof shot?.backdropSvg === "string" && shot.backdropSvg.trim()) {
+    const backdropMesh = buildSvgBackdropMesh(THREE, shot.backdropSvg.trim(), {
+      baseDir: activeBaseDir,
+      height: shot?.backdropHeight ?? 11.5,
+      y: shot?.backdropY ?? -0.2,
+      z: shot?.backdropZ ?? -5.6,
+    });
+    group.add(backdropMesh);
+  }
+
   // 1. Forma custom GLB parts
   formaParts.forEach((part, idx) => {
     const cached = loadedAssets.get(part.id);
@@ -879,6 +892,7 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       rendererType: placement.rendererType,
       showAt: prop.showAt,
       hideAt: prop.hideAt,
+      propSpec: prop,
     });
     propObjects.set(propId, obj);
   });
@@ -1198,6 +1212,9 @@ export async function init(root, storyboard, timing, opts = {}) {
   const preloadJobs = [];
   const seenPropGlbUrls = new Set();
   for (const shot of shots) {
+    if (typeof shot?.backdropSvg === "string" && shot.backdropSvg.trim()) {
+      preloadJobs.push(preloadSvgPropResolved(shot.backdropSvg.trim(), { baseDir, maxDim: 1600 }));
+    }
     for (const prop of shot.props || []) {
       const isChar = prop?.type === "character" || prop?.type === "person" || Boolean(prop?.cast || prop?.character);
       if (isChar) continue;
@@ -1656,6 +1673,7 @@ export function seek(t, shot, ctx = {}) {
     camera.updateProjectionMatrix();
   }
   camera.position.set(...camState.position);
+  camera.rotation.z = 0;
   camera.lookAt(...camState.target);
   camera.updateMatrixWorld(true);
   cullSightLineBlockers(activeStage?.stageGroup, camState.position, camState.target, sightLineHiddenSet);
@@ -2237,6 +2255,7 @@ export function seek(t, shot, ctx = {}) {
           ? !frontView
           : !inVehicle && (Math.abs(dotRight) > sideDotThresh || ["sneak", "shove", "walk", "run"].includes(animAction)))
       );
+      const isBack3q = actorBase?.facing === "back-3q" || pose === "back-3q";
       rig.update({
         pose,
         action: animAction,
@@ -2255,6 +2274,9 @@ export function seek(t, shot, ctx = {}) {
         inVehicle,
         frontView,
         sideView,
+        back3q: isBack3q,
+        leanDeg: actorBase?.leanDeg,
+        shoulderShrug: actorBase?.shoulderShrug,
         facingDir: effectiveFacingDir,
         isMoving: Boolean(st.isWalking),
         strideDist: Number(st.strideDist ?? 0),
@@ -2315,14 +2337,18 @@ export function seek(t, shot, ctx = {}) {
               camera.position.y - actorWorldPos.y,
               camera.position.z - actorWorldPos.z
             );
+      const propPose = prop.pose || effectiveItemShot?.pose || "idle";
       rig.update({
-        pose: prop.pose || effectiveItemShot?.pose || "idle",
+        pose: propPose,
         expression: prop.expression || look?.face?.expression || null,
         lookAt: prop.lookAt || null,
         mood: moodName,
         inkScale: prop?.inkScale,
         camDist: propCamDist,
         isCloseCamera,
+        back3q: prop?.facing === "back-3q" || propPose === "back-3q",
+        leanDeg: prop?.leanDeg,
+        shoulderShrug: prop?.shoulderShrug,
         indicator: prop.indicator || null,
         silhouette: Boolean(prop.silhouette),
         faceStyle: prop.faceStyle || null,
@@ -2349,9 +2375,9 @@ export function seek(t, shot, ctx = {}) {
       const dyn = solved.propStates?.get(propId);
       const basePl = item.propPlacements.get(propId);
       const propVis = evaluatePropWindowScale(basePl?.showAt, basePl?.hideAt, progress);
+      const baseScale = Number(basePl?.scale ?? 1);
       if (propVis.hasWindow) {
         propObj.visible = propVis.visible;
-        const baseScale = Number(basePl?.scale ?? 1);
         propObj.scale.setScalar(baseScale * Math.max(0.0001, propVis.scaleFactor));
       }
       if (dyn) {
@@ -2361,10 +2387,30 @@ export function seek(t, shot, ctx = {}) {
           for (const w of propObj.userData.wheels) w.rotation.x = dyn.wheelSpin || 0;
         }
       } else if (basePl) {
-        propObj.position.set(basePl.x, basePl.y, basePl.z);
-        propObj.rotation.y = basePl.rotationY;
-        if (Array.isArray(propObj.userData?.wheels)) {
-          for (const w of propObj.userData.wheels) w.rotation.x = 0;
+        const ps = basePl.propSpec;
+        const hasFreeMotion =
+          ps &&
+          ((Array.isArray(ps.from) && Array.isArray(ps.to)) ||
+            (typeof ps.attachTo === "string" && ps.attachTo.trim().length > 0) ||
+            (typeof ps.motion === "string" && ps.motion !== "none"));
+        if (hasFreeMotion) {
+          const mv = evaluateSvgPropMotion(ps, basePl, progress, t, solved.actorStates);
+          propObj.position.set(mv.x, mv.y, mv.z);
+          propObj.rotation.y = mv.rotationY;
+          const visMul = propVis.hasWindow ? Math.max(0.0001, propVis.scaleFactor) : 1;
+          propObj.scale.setScalar(baseScale * visMul * mv.scaleMul);
+          if (propObj.userData?.isSvgBillboard) {
+            const cardPlane = propObj.children.find((c) => c.isMesh && c.userData?.noInk);
+            if (cardPlane) cardPlane.rotation.z = mv.rotationZ;
+          } else {
+            propObj.rotation.z = mv.rotationZ;
+          }
+        } else {
+          propObj.position.set(basePl.x, basePl.y, basePl.z);
+          propObj.rotation.y = basePl.rotationY;
+          if (Array.isArray(propObj.userData?.wheels)) {
+            for (const w of propObj.userData.wheels) w.rotation.x = 0;
+          }
         }
       }
       updateSvgBillboardFacing(propObj, camera, THREE);
@@ -2428,7 +2474,21 @@ export function seek(t, shot, ctx = {}) {
     }
   }
 
-  const [focusX, focusY, focusZ] = subjectBounds.centroid;
+  const focusActorId =
+    typeof (activeShotObj?.focusActor ?? shot?.focusActor) === "string"
+      ? (activeShotObj?.focusActor ?? shot?.focusActor).trim()
+      : "";
+  const focusActorState =
+    focusActorId && activeSolved?.actorStates?.has(focusActorId)
+      ? activeSolved.actorStates.get(focusActorId)
+      : null;
+  const [focusX, focusY, focusZ] = focusActorState
+    ? [
+        (activeItem?.group?.position?.x || 0) + focusActorState.x,
+        (activeItem?.group?.position?.y || 0) + (focusActorState.y || 0) + 1.25,
+        (activeItem?.group?.position?.z || 0) + focusActorState.z,
+      ]
+    : subjectBounds.centroid;
   const focusDist =
     Number.isFinite(Number(shot?.focusDist)) && Number(shot.focusDist) > 0
       ? Number(shot.focusDist)
@@ -2436,11 +2496,16 @@ export function seek(t, shot, ctx = {}) {
           1.0,
           Math.hypot(camera.position.x - focusX, camera.position.y - focusY, camera.position.z - focusZ)
         );
+  const dofStrengthOpt =
+    Number.isFinite(Number(shot?.dofStrength)) && shot?.dofStrength !== null && shot?.dofStrength !== ""
+      ? Number(shot.dofStrength)
+      : undefined;
 
   if (postPipeline) {
     postPipeline.render(scene, camera, {
       cameraType: camName,
       focusDist,
+      ...(dofStrengthOpt !== undefined ? { dofStrength: dofStrengthOpt } : {}),
       mood: moodName,
       lighting: effectiveWorldLighting,
       effects,

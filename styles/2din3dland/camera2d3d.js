@@ -752,11 +752,29 @@ function applyImpactKick(camState, kick) {
   };
 }
 
+const DEG_TO_RAD = Math.PI / 180;
+
+function clampRollDeg(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-15, Math.min(15, n));
+}
+
+const PRESET_FOV_DEFAULTS = Object.freeze({
+  "ots-foreground-left": 46,
+  "ots-foreground-right": 46,
+  "extreme-close-up": 40,
+  "low-angle-hero": 50,
+  "high-angle-dread": 52,
+});
+
 /**
  * Evaluate dynamic subject-tracking camera for `2din3dland`.
- * Handles `aerial-swoop`, `helicopter-flyover`, `wide-establish`, `whip-pan`, and `jolt`
- * around the live subject centroid with Perlin `smootherstep` glides, continuous `0.15%/f`
- * slow push (`fov` + safe dolly), 9:16 margin guard, and 7-frame `kickAt` impact shake.
+ * Handles `aerial-swoop`, `helicopter-flyover`, `wide-establish`, `whip-pan`, `jolt`,
+ * `ots-foreground-left/right`, `extreme-close-up`, `dutch-left/right`, `low-angle-hero`,
+ * and `high-angle-dread` around the live subject centroid with Perlin `smootherstep` glides,
+ * continuous `0.15%/f` slow push (`fov` + safe dolly), 9:16 margin guard, and 7-frame
+ * `kickAt` impact shake.
  */
 export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, baseEvaluator, opts = {}) {
   const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
@@ -764,7 +782,14 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   const shotDuration = Math.max(0.25, Number(opts.shotDuration ?? 3.0));
   const isIndoor = Boolean(opts.indoor);
   const isOutdoor = !isIndoor && Boolean(opts.outdoor ?? opts.stageConfig?.outdoor ?? railCfg?.outdoor);
-  const rawBaseFov = Number(opts.fovDeg ?? Math.max(54, railCfg?.fov ?? 54));
+  const presetFov = Object.prototype.hasOwnProperty.call(PRESET_FOV_DEFAULTS, cameraType)
+    ? PRESET_FOV_DEFAULTS[cameraType]
+    : null;
+  const rawBaseFov = opts.fovDeg != null && Number.isFinite(Number(opts.fovDeg))
+    ? Number(opts.fovDeg)
+    : presetFov != null
+      ? presetFov
+      : Math.max(54, railCfg?.fov ?? 54);
   const baseFov = isOutdoor && cameraType === "wide-establish" ? Math.max(60, rawBaseFov) : rawBaseFov;
   const aspect = Number(opts.aspect ?? DEFAULT_ASPECT);
 
@@ -776,7 +801,7 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   const localFrame = Math.max(0, p * shotDuration * 30);
   const pushRate = opts.punchPush ? 0.0045 : 0.0015;
   const pushFactor = enableSlowPush ? 1 + Math.min(0.18, localFrame * pushRate) : 1;
-  const minFovClamp = Math.min(42, baseFov);
+  const minFovClamp = Math.min(presetFov ?? 42, baseFov);
   const effectiveFov = enableSlowPush
     ? Math.max(minFovClamp, Math.min(baseFov, baseFov / (1 + (pushFactor - 1) * 0.55)))
     : baseFov;
@@ -803,12 +828,14 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
     : stagingName === "confront" ? -0.045 * Math.sin(p * Math.PI)
     : 0;
 
-  const finalize = (clamped) => {
+  const rawRollDeg = opts.rollDeg !== undefined ? opts.rollDeg : opts.shot?.rollDeg;
+  const shotRollRad = rawRollDeg != null ? clampRollDeg(rawRollDeg) * DEG_TO_RAD : 0;
+
+  const finalize = (clamped, presetRoll = 0) => {
     const whipped = applyWhipPan(clamped, whipCfg, p, shotDuration);
     const kicked = applyImpactKick(whipped, kick);
-    if (emphasisRoll !== 0 && !kick?.active) {
-      kicked.roll = (kicked.roll ?? 0) + emphasisRoll;
-    }
+    const rollBase = (kicked.roll ?? 0) + presetRoll + shotRollRad;
+    kicked.roll = emphasisRoll !== 0 && !kick?.active ? rollBase + emphasisRoll : rollBase;
     if (isIndoor) {
       kicked.position = [
         kicked.position[0],
@@ -818,6 +845,52 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
     }
     return { ...kicked, fov: effectiveFov };
   };
+
+  if (cameraType === "ots-foreground-left" || cameraType === "ots-foreground-right") {
+    const side = cameraType === "ots-foreground-left" ? -1 : 1;
+    const raw = {
+      position: [cx + side * 1.45, cy + 0.12, cz + 2.85],
+      target: [cx - side * 0.18, aimY, cz - 0.65],
+    };
+    return finalize(raw);
+  }
+
+  if (cameraType === "extreme-close-up") {
+    const ecuZ = Math.max(minDist * 0.72, 2.35);
+    const raw = {
+      position: [cx + (ease - 0.5) * 0.12, cy + 0.36, cz + ecuZ],
+      target: [cx, cy + 0.28, cz],
+    };
+    return finalize(raw);
+  }
+
+  if (cameraType === "dutch-left" || cameraType === "dutch-right") {
+    const dutchSign = cameraType === "dutch-left" ? -1 : 1;
+    const dutchZ = Math.max(minDist * 0.92, 4.6 - ease * 0.25);
+    const raw = {
+      position: [cx + dutchSign * 0.55, Math.max(1.22, cy + 0.18), cz + dutchZ],
+      target: [cx, aimY, cz],
+    };
+    return finalize(raw, dutchSign * 7.0 * DEG_TO_RAD);
+  }
+
+  if (cameraType === "low-angle-hero") {
+    const heroZ = Math.max(minDist * 0.85, 3.85 - ease * 0.22);
+    const raw = {
+      position: [cx + (ease - 0.5) * 0.22, 0.72, cz + heroZ],
+      target: [cx, cy + 0.32, cz],
+    };
+    return finalize(raw);
+  }
+
+  if (cameraType === "high-angle-dread") {
+    const dreadZ = Math.max(minDist * 0.92, 4.9 - ease * 0.25);
+    const raw = {
+      position: [cx + (ease - 0.5) * 0.24, cy + 2.15, cz + dreadZ],
+      target: [cx, cy - 0.1, cz],
+    };
+    return finalize(raw);
+  }
 
   if (cameraType === "insert" && Array.isArray(opts.insertPoint)) {
     const [ix, iy, iz] = opts.insertPoint;
@@ -1059,9 +1132,10 @@ function lerpCamState(a, b, k) {
  * falling back to `evaluate2d3dCamera` when `cameraBeats` is empty/absent.
  */
 export function evaluateCameraBeats(shot, railCfg, progress, t, bounds, baseEvaluator, opts = {}) {
+  const baseOpts = opts.shot ? opts : { ...opts, shot };
   const beatsRaw = Array.isArray(shot?.cameraBeats) ? shot.cameraBeats : [];
   if (beatsRaw.length === 0) {
-    return evaluate2d3dCamera(shot?.camera || "wide-establish", railCfg, progress, t, bounds, baseEvaluator, opts);
+    return evaluate2d3dCamera(shot?.camera || "wide-establish", railCfg, progress, t, bounds, baseEvaluator, baseOpts);
   }
   const beats = [...beatsRaw].sort((a, b) => Number(a.at ?? 0) - Number(b.at ?? 0));
   const p = Math.max(0, Math.min(1, Number(progress ?? 0)));
@@ -1070,8 +1144,27 @@ export function evaluateCameraBeats(shot, railCfg, progress, t, bounds, baseEval
     if (p >= Number(beats[i].at ?? 0)) idx = i;
   }
 
+  const makeBeatOpts = (beat) => {
+    const next = { ...baseOpts };
+    if (beat?.fov != null && Number.isFinite(Number(beat.fov))) {
+      next.fovDeg = Number(beat.fov);
+    }
+    if (beat?.rollDeg !== undefined) {
+      next.rollDeg = beat.rollDeg;
+    }
+    return next;
+  };
+
   const curBeat = beats[idx];
-  const curState = evaluate2d3dCamera(curBeat.camera || shot?.camera || "wide-establish", railCfg, p, t, bounds, baseEvaluator, opts);
+  const curState = evaluate2d3dCamera(
+    curBeat.camera || shot?.camera || "wide-establish",
+    railCfg,
+    p,
+    t,
+    bounds,
+    baseEvaluator,
+    makeBeatOpts(curBeat)
+  );
   let out = curState;
 
   if (idx > 0 && !curBeat.cut) {
@@ -1079,7 +1172,15 @@ export function evaluateCameraBeats(shot, railCfg, progress, t, bounds, baseEval
     const u = (p - Number(curBeat.at ?? 0)) / dur;
     if (u >= 0 && u < 1) {
       const prevBeat = beats[idx - 1];
-      const prevState = evaluate2d3dCamera(prevBeat.camera || shot?.camera || "wide-establish", railCfg, p, t, bounds, baseEvaluator, opts);
+      const prevState = evaluate2d3dCamera(
+        prevBeat.camera || shot?.camera || "wide-establish",
+        railCfg,
+        p,
+        t,
+        bounds,
+        baseEvaluator,
+        makeBeatOpts(prevBeat)
+      );
       out = lerpCamState(prevState, curState, smootherstep(u));
     }
   }

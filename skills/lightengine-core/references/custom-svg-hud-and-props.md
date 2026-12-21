@@ -6,7 +6,7 @@ Use custom SVGs whenever a beat needs story-specific UI or signage (live phone s
 - **Standalone Files Only:** Save SVGs under `projects/<slug>/assets/svg/<name>.svg` and reference by relative path (`"assets/svg/<name>.svg"`). **Never** inline raw `<svg>...</svg>` XML in `storyboard.json`.
 - **Security & Complexity Budget (`validate --strict`):**
   - Explicit `viewBox` on root `<svg>` (e.g. `viewBox="0 0 360 640"` for `phone-screen`).
-  - `<= 32 KB` file size and `<= 60` shape/DOM nodes per SVG.
+  - `<= 64 KB` file size and `<= 180` shape/DOM nodes per SVG.
   - Forbidden: `<script>`, `on*` event attributes, `<foreignObject>`, external `http(s)://` URLs, `..` path traversal.
   - **Thai Typography:** Every SVG with `<text>` must include `"Noto Sans Thai"` (e.g. `font-family="Noto Sans Thai, Kanit, sans-serif"`).
   - **Visual Cohesion:** Prefer `#241726` cartoon outline strokes (`stroke="#241726" stroke-width="3"`) to match engine characters and props.
@@ -63,6 +63,69 @@ Renders validated `.svg` onto a `THREE.CanvasTexture` mapped to a 2D billboard o
 ```
 
 - Omit `facing` (or set `billboard: true`) to yaw-billboard toward the camera; set `facing: "front" | "left" | "right" | "back"` for wall posters/signs.
+
+### Free Motion & Actor Attachment (`props[]`)
+Animate any SVG prop across the shot or attach it directly to a moving actor (`styles/2din3dland/svgPropBillboard.js` + `engine.js`):
+
+| Field | Values / Default | Notes |
+| :--- | :--- | :--- |
+| `from` / `to` | `[x, y, z]` | World-space start and end coordinates for moving props |
+| `moveStart` / `moveEnd` | `0..1` | Normalized shot progress window for `from` → `to` travel |
+| `arcHeight` / `arc` | `number` (m) / `true` | Adds a parabolic throw arc over the `from` → `to` path |
+| `tumble` | `number` | Number of full spins during flight |
+| `motion` | `"none"` \| `"bob"` \| `"float"` \| `"spin"` \| `"wobble"` \| `"pulse"` \| `"bounce"` | Idle/continuous procedural motion curve |
+| `motionSpeed` / `motionAmp` | `number` | Speed multiplier and amplitude of `motion` |
+| `attachTo` | `"<actorId>"` | Locks prop position to the named actor |
+| `attachPart` | `"head"` \| `"right_hand"` \| `"left_hand"` \| `"center"` | Body anchor point on the attached actor |
+| `attachOffset` | `[ox, oy, oz]` | Local offset (meters) from `attachPart` |
+| `attachStart` / `attachEnd` | `0..1` | Normalized shot progress window while attached |
+
+**Example — Thrown plush toy arcing onto an actor's head:**
+```json
+"props": [
+  {
+    "id": "plush_toy",
+    "svg": "assets/svg/plush-bear.svg",
+    "scale": 0.55,
+    "from": [-2.2, 1.1, 0.2],
+    "to": [0.8, 1.95, 0.0],
+    "moveStart": 0.15,
+    "moveEnd": 0.65,
+    "arcHeight": 1.6,
+    "tumble": 2,
+    "motion": "wobble",
+    "motionSpeed": 3.0,
+    "motionAmp": 0.08,
+    "attachTo": "somchai",
+    "attachPart": "head",
+    "attachOffset": [0.0, 0.18, 0.0],
+    "attachStart": 0.65,
+    "attachEnd": 1.0
+  }
+]
+```
+
+---
+
+## Mode C — `shots[].backdropSvg` (Custom World Backdrop)
+Mounts a validated relative `.svg` backdrop behind the 3D action for non-preset locations (e.g. a running track, stadium, or Christmas plaza) instead of forcing an unrelated stage preset.
+
+```json
+{
+  "scene": "open_field",
+  "backdropSvg": "assets/svg/christmas-plaza.svg",
+  "backdropHeight": 10.0,
+  "backdropY": 4.2,
+  "backdropZ": -9.5
+}
+```
+
+| Field | Values / Default | Notes |
+| :--- | :--- | :--- |
+| `backdropSvg` *(req)* | `"assets/svg/<name>.svg"` | Project-relative `.svg` path (same `64 KB / 180 nodes` & security rules) |
+| `backdropHeight` | `number` (m) | Optional world height of the backdrop plane |
+| `backdropY` | `number` (m) | Optional vertical center offset |
+| `backdropZ` | `number` (m) | Optional depth placement behind the 3D action |
 
 ---
 

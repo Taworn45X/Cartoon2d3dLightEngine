@@ -570,11 +570,18 @@ export const POST_SHADERS = Object.freeze({
 });
 
 const DOF_CINF_BY_CAMERA = Object.freeze({
+  "extreme-close-up": 14,
+  "ots-foreground-left": 11,
+  "ots-foreground-right": 11,
   "close-up": 10,
   "close-left": 10,
   "close-right": 10,
   "over-shoulder-left": 7,
   "over-shoulder-right": 7,
+  "dutch-left": 6,
+  "dutch-right": 6,
+  "low-angle-hero": 4,
+  "high-angle-dread": 4,
   "slow-push": 2.5,
   "pull-back": 2.5,
   jolt: 2.5,
@@ -622,6 +629,13 @@ const GRADE_PRESETS = Object.freeze({
     tintMid: [0.92, 0.97, 1.06],
     tintHigh: [0.95, 1.0, 1.08],
   }),
+  campfire_moon: Object.freeze({
+    midLift: -0.008,
+    satZone: [0.92, 1.08, 1.02],
+    tintShadow: [0.84, 0.92, 1.12],
+    tintMid: [1.06, 0.98, 0.90],
+    tintHigh: [1.08, 0.99, 0.86],
+  }),
   neon: Object.freeze({
     midLift: 0.01,
     satZone: [0.95, 1.04, 1.06],
@@ -652,15 +666,18 @@ const GRADE_PRESETS = Object.freeze({
   }),
 });
 
-export function resolveCameraDofConfig(cameraType = "wide-establish") {
+export function resolveCameraDofConfig(cameraType = "wide-establish", opts = {}) {
   const key = String(cameraType || "wide-establish");
-  const cInf = Object.prototype.hasOwnProperty.call(DOF_CINF_BY_CAMERA, key)
+  const baseCInf = Object.prototype.hasOwnProperty.call(DOF_CINF_BY_CAMERA, key)
     ? DOF_CINF_BY_CAMERA[key]
     : 0;
-  return { cInf };
+  const rawStrength = opts && opts.dofStrength !== undefined ? Number(opts.dofStrength) : 1.0;
+  const dofStrength = Number.isFinite(rawStrength) ? Math.max(0, Math.min(2, rawStrength)) : 1.0;
+  return { cInf: baseCInf * dofStrength };
 }
 
 function resolveGradePresetKey(mood = "calm", lighting = null) {
+  if (lighting === "campfire-moon") return "campfire_moon";
   if (lighting === "moonlight" || lighting === "cold_corridor") return "moonlight";
   if (lighting === "neon-rim" || lighting === "noir_rim") return "neon";
   if (lighting === "flicker" || lighting === "dim-backlit") return "horror";
@@ -1369,7 +1386,7 @@ export function createPostPipeline(initOpts = {}) {
       const cInf =
         typeof opts.cInf === "number" && Number.isFinite(opts.cInf)
           ? opts.cInf
-          : resolveCameraDofConfig(opts.cameraType).cInf;
+          : resolveCameraDofConfig(opts.cameraType, opts).cInf;
 
       let gradeInputTex = inkRT.texture;
       if (cInf > 0.1) {
