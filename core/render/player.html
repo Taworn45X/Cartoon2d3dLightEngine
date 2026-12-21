@@ -61,6 +61,22 @@
       height: 1920px;
       z-index: 1;
     }
+    #insert-svg-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+    #screen-mode-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 15;
+    }
     #explainer-overlay {
       position: absolute;
       inset: 0;
@@ -88,6 +104,8 @@
 <body>
   <div id="root">
     <div id="stage"></div>
+    <div id="insert-svg-overlay"></div>
+    <div id="screen-mode-overlay"></div>
     <div id="explainer-overlay"></div>
     <div id="captions"></div>
     <div id="progress"></div>
@@ -96,6 +114,8 @@
   <script type="module">
     import { createSubtitleRenderer } from "./subtitles.mjs";
     import { createExplainerOverlay } from "./explainer-overlay.mjs";
+    import { createScreenModeOverlay } from "./screen-mode.mjs";
+    import { createInsertSvgOverlay } from "./insert-svg.mjs";
     import { buildShotWindows, resolveShotAtTime } from "./shot-timeline.mjs";
 
     const params = new URLSearchParams(window.location.search);
@@ -131,12 +151,23 @@
       const engine = engineMod.default || engineMod;
 
       const stageEl = document.getElementById("stage");
+      const insertSvgEl = document.getElementById("insert-svg-overlay");
+      const screenModeEl = document.getElementById("screen-mode-overlay");
       const overlayEl = document.getElementById("explainer-overlay");
       const captionsEl = document.getElementById("captions");
       const progressEl = document.getElementById("progress");
 
       const baseDir = params.get("projectDir") || "";
+      const resolveProjectAssetUrl = (relPath) => {
+        if (!relPath) return "";
+        if (/^(?:\/|https?:|data:|blob:)/i.test(relPath)) return relPath;
+        if (!baseDir) return relPath;
+        return `${baseDir.replace(/\/+$/, "")}/${relPath.replace(/^\/+/, "")}`;
+      };
       await engine.init(stageEl, storyboard, timing, { projectDir: baseDir });
+
+      const insertSvgOverlay = createInsertSvgOverlay(insertSvgEl);
+      const screenModeOverlay = createScreenModeOverlay(screenModeEl);
 
       const explainerOverlay = createExplainerOverlay(overlayEl, storyboard, {
         projectWorldPoint:
@@ -151,6 +182,8 @@
         ? createSubtitleRenderer(captionsEl, storyboard, timing, {
             lang: (storyboard.voice?.id || "th").slice(0, 2),
             subtitleStyle: storyboard?.subtitleStyle,
+            width: storyboard?.meta?.width,
+            height: storyboard?.meta?.height,
           })
         : { seek: () => {}, getVisibleBounds: () => [] };
 
@@ -180,6 +213,8 @@
           loop: isLoop,
         };
         engine.seek(clampedT, active.shot, ctx);
+        insertSvgOverlay.update(active.shot, active.progress, clampedT, resolveProjectAssetUrl);
+        screenModeOverlay.update(active.shot, active.progress, clampedT, storyboard?.meta);
         explainerOverlay.seek(clampedT, active.shot, ctx);
         subRenderer.seek(clampedT);
         if (progressEl) {

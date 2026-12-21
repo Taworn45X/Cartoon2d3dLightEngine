@@ -212,6 +212,25 @@ function ensureSubtitleStyles(doc) {
     #captions.le-captions.viral-pop .le-speaker-pill {
       display: none;
     }
+    .le-landscape .le-captions,
+    #captions.le-captions.le-landscape {
+      left: 50%;
+      top: auto;
+      bottom: 6.5%;
+      width: auto;
+      max-width: 82%;
+      transform: translateX(-50%);
+    }
+    .le-landscape .le-captions .cap,
+    #captions.le-captions.le-landscape .cap {
+      font-size: 62px;
+      -webkit-text-stroke: 11px #0d0f14;
+    }
+    .le-landscape .le-captions.viral-pop .cap,
+    #captions.le-captions.le-landscape.viral-pop .cap {
+      font-size: 72px;
+      -webkit-text-stroke: 13px #0d0f14;
+    }
   `;
   doc.head.appendChild(style);
 }
@@ -276,8 +295,9 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
   const maxWords = isViralPop
     ? Math.min(3, Math.max(1, Number(opts.maxWords) || 2))
     : Number.isFinite(Number(opts.maxWords)) ? Math.max(1, Number(opts.maxWords)) : MAX_CUE_WORDS;
+  const viralMaxCharsCap = opts.isLandscape ? 24 : 16;
   const maxChars = isViralPop
-    ? Number.isFinite(Number(opts.maxChars)) ? Math.min(16, Math.max(1, Number(opts.maxChars))) : 16
+    ? Number.isFinite(Number(opts.maxChars)) ? Math.min(viralMaxCharsCap, Math.max(1, Number(opts.maxChars))) : viralMaxCharsCap
     : Number.isFinite(Number(opts.maxChars)) ? Math.max(1, Number(opts.maxChars)) : MAX_CUE_CHARS;
 
   const groups = [];
@@ -359,7 +379,10 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
   ensureSubtitleStyles(doc);
   const subtitleStyle = opts.subtitleStyle || storyboard?.subtitleStyle || "";
   const isViralPop = subtitleStyle === "viral-pop";
+  const isLandscape = Number(opts?.width || storyboard?.meta?.width || 1080) > Number(opts?.height || storyboard?.meta?.height || 1920);
   container.classList?.add?.("le-captions");
+  if (isLandscape) container.classList?.add?.("le-landscape");
+  else container.classList?.remove?.("le-landscape");
   if (isViralPop) container.classList?.add?.("viral-pop");
   else container.classList?.remove?.("viral-pop");
   container.innerHTML = "";
@@ -395,6 +418,7 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       lang,
       glue: [...globalGlue, ...(opts.glue || [])],
       subtitleStyle,
+      ...(isLandscape ? { isLandscape: true } : {}),
     });
     const shotStart = cues[0]?.start ?? Number(chunk.start ?? 0);
     return cues.map((cue, cueIndex) => {

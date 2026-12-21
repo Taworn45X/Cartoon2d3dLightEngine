@@ -34,6 +34,8 @@ import {
   VALID_SVG_OVERLAY_MOTIONS,
   evaluateStoryHudState,
 } from "../render/story-hud.mjs";
+import { VALID_SCREEN_MODES } from "../render/screen-mode.mjs";
+import { VALID_INSERT_MOTIONS } from "../render/insert-svg.mjs";
 import {
   VALID_SVG_PROP_MOTIONS,
   VALID_SVG_ATTACH_PARTS,
@@ -1577,6 +1579,91 @@ export function validateStoryboard(input, options = {}) {
       for (const bdField of ["backdropHeight", "backdropY", "backdropZ"]) {
         if (shot[bdField] !== undefined && !isNum(shot[bdField])) {
           errors.push(`${p}.${bdField}: must be a finite number.`);
+        }
+      }
+
+      if (shot.screenMode !== undefined) {
+        if (typeof shot.screenMode === "string") {
+          if (!VALID_SCREEN_MODES.includes(shot.screenMode)) {
+            const hint = closestMatch(shot.screenMode, VALID_SCREEN_MODES);
+            errors.push(
+              `${p}.screenMode: invalid "${shot.screenMode}". Allowed: ${VALID_SCREEN_MODES.join(", ")}.${hint ? ` Did you mean "${hint}"?` : ""}`,
+            );
+          }
+        } else if (isObj(shot.screenMode)) {
+          const sm = shot.screenMode;
+          if (!isStr(sm.mode) || !VALID_SCREEN_MODES.includes(sm.mode)) {
+            const hint = isStr(sm.mode) ? closestMatch(sm.mode, VALID_SCREEN_MODES) : null;
+            errors.push(
+              `${p}.screenMode.mode: invalid "${sm.mode}". Allowed: ${VALID_SCREEN_MODES.join(", ")}.${hint ? ` Did you mean "${hint}"?` : ""}`,
+            );
+          }
+          for (const lblField of ["camLabel", "timestamp", "tempLabel"]) {
+            if (sm[lblField] !== undefined && !isStr(sm[lblField])) {
+              errors.push(`${p}.screenMode.${lblField}: must be a non-empty string.`);
+            }
+          }
+          if (sm.peopleCount !== undefined && (!isNum(sm.peopleCount) || sm.peopleCount < 0)) {
+            errors.push(`${p}.screenMode.peopleCount: must be a non-negative finite number.`);
+          }
+          if (sm.beamTarget !== undefined && !isVec2(sm.beamTarget)) {
+            errors.push(`${p}.screenMode.beamTarget: must be a [x, y] array of 2 finite numbers.`);
+          }
+        } else {
+          errors.push(
+            `${p}.screenMode: must be a string (${VALID_SCREEN_MODES.join(", ")}) or an object { mode, camLabel?, timestamp?, peopleCount?, tempLabel?, beamTarget? }.`,
+          );
+        }
+      }
+
+      if (shot.insertSvg !== undefined) {
+        if (!isStr(shot.insertSvg)) {
+          errors.push(`${p}.insertSvg: must be a non-empty relative .svg path.`);
+        } else {
+          const pathCheck = resolveProjectSvgPath(shot.insertSvg, projectDir || engineRoot);
+          if (!pathCheck.ok) {
+            errors.push(`${p}.insertSvg: ${pathCheck.error}`);
+          } else if (projectDir) {
+            const fileRes = validateSvgFile(shot.insertSvg, projectDir, `${p}.insertSvg`);
+            for (const err of fileRes.errors) errors.push(err);
+            for (const w of fileRes.warnings) warnings.push(w);
+          }
+        }
+      }
+      if (shot.insertMotion !== undefined) {
+        if (!isStr(shot.insertMotion) || !VALID_INSERT_MOTIONS.includes(shot.insertMotion)) {
+          const hint = isStr(shot.insertMotion) ? closestMatch(shot.insertMotion, VALID_INSERT_MOTIONS) : null;
+          errors.push(
+            `${p}.insertMotion: invalid "${shot.insertMotion}". Allowed: ${VALID_INSERT_MOTIONS.join(", ")}.${hint ? ` Did you mean "${hint}"?` : ""}`,
+          );
+        }
+      }
+      if (shot.insertSfxText !== undefined) {
+        if (!Array.isArray(shot.insertSfxText)) {
+          errors.push(`${p}.insertSfxText: must be an array.`);
+        } else {
+          shot.insertSfxText.forEach((sx, si) => {
+            const sp = `${p}.insertSfxText[${si}]`;
+            if (!isObj(sx)) {
+              errors.push(`${sp}: must be an object { text, x?, y?, at?, color? }.`);
+              return;
+            }
+            if (!isStr(sx.text)) {
+              errors.push(`${sp}.text: must be a non-empty string.`);
+            }
+            if (sx.x !== undefined && (!isNum(sx.x) || sx.x < 0 || sx.x > 100)) {
+              errors.push(`${sp}.x: must be a finite number in [0, 100].`);
+            }
+            if (sx.y !== undefined && (!isNum(sx.y) || sx.y < 0 || sx.y > 100)) {
+              errors.push(`${sp}.y: must be a finite number in [0, 100].`);
+            }
+            if (sx.at !== undefined && (!isNum(sx.at) || sx.at < 0 || sx.at > 1)) {
+              errors.push(`${sp}.at: must be a finite number in [0, 1].`);
+            }
+            if (sx.color !== undefined && !isStr(sx.color)) {
+              errors.push(`${sp}.color: must be a non-empty string.`);
+            }
+          });
         }
       }
 

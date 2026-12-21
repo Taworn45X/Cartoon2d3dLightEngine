@@ -98,11 +98,20 @@ export function buildAssSubtitles(storyboard, timing, opts = {}) {
   const height = Number(storyboard?.meta?.height || 1920);
   const subtitleStyle = opts?.subtitleStyle || storyboard?.subtitleStyle || "";
   const isViralPop = subtitleStyle === "viral-pop";
-  const fontSize = Math.round(width * (isViralPop ? 0.08 : 0.066)); // ~86px viral-pop, ~71px default on 1080w
+  const isLandscape = width > height;
+  const fontSize = isLandscape
+    ? Math.round(height * (isViralPop ? 0.072 : 0.056)) // ~78px viral-pop, ~60px default on 1080p
+    : Math.round(width * (isViralPop ? 0.08 : 0.066)); // ~86px viral-pop, ~71px default on 1080w
   const outline = isViralPop ? 8 : 6;
-  const marginLeft = Math.round(width * SAFE_SUBTITLE_LANE.xMin / 1080);
-  const marginRight = Math.round(width * (1 - SAFE_SUBTITLE_LANE.xMax / 1080));
-  const marginV = Math.round(height * 0.235); // ~451px from bottom -> sits inside y: 1210..1520
+  const marginLeft = isLandscape
+    ? Math.round(width * 0.09)
+    : Math.round(width * SAFE_SUBTITLE_LANE.xMin / 1080);
+  const marginRight = isLandscape
+    ? Math.round(width * 0.09)
+    : Math.round(width * (1 - SAFE_SUBTITLE_LANE.xMax / 1080));
+  const marginV = isLandscape
+    ? Math.round(height * 0.065) // ~70px from bottom on 1080p
+    : Math.round(height * 0.235); // ~451px from bottom -> sits inside y: 1210..1520
 
   const header = [
     "[Script Info]",
@@ -131,7 +140,13 @@ export function buildAssSubtitles(storyboard, timing, opts = {}) {
     if (!chunk) continue;
     const lang = resolveSubtitleLang(storyboard, shot.t);
     const cueOpts = isViralPop
-      ? { lang, subtitleStyle, maxWords: 2, maxChars: 16 }
+      ? {
+          lang,
+          subtitleStyle,
+          maxWords: 2,
+          maxChars: isLandscape ? 24 : 16,
+          ...(isLandscape ? { isLandscape: true } : {}),
+        }
       : { lang };
     for (const cue of buildCaptionCues(shot.t, chunk, cueOpts)) {
       const assembled = cue.words.map((word) => {

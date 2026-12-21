@@ -73,6 +73,7 @@ Load ONLY the reference needed for the current step (each <700 tokens):
 - **Genre Craft:** `skills/lightengine-core/references/genre-craft.md` (`2d-sketch` explainer arc, `2d-atmos` horror "tell don't show" + safeguards, `3d-diorama` landmarks & continuity)
 - **Anti-Slop & Scope Control:** `skills/lightengine-core/references/anti-slop-and-scope-control.md` *(READ BEFORE AUTHORING: Verb-to-Visual Binding, Scope Lock, Named Thai Speakers, Math/Clock Audit & all `validate --strict` guardrails)*
 - **Custom SVG HUD, Backdrops & Animated Props (`64 KB / 180 nodes`):** `skills/lightengine-core/references/custom-svg-hud-and-props.md` *(Mode A `svgOverlays[]` + Mode B `props[].svg` with `from`/`to`/`arcHeight`/`tumble`/`attachTo`/`motion` + Mode C `shots[].backdropSvg`)*
+- **SVG Craft & Anti-Repetition Guide:** `skills/lightengine-core/references/svg-craft-and-variety-guide.md` *(5-layer recipe, 8 rotating insert archetypes, 6 mood palettes, zero-slop rules for mid-tier models)*
 - **OpenBot 5-Agent Beat-Sheet Workflow:** `skills/lightengine-core/references/openbot-beat-sheet-workflow.md` *(`beats.json` -> `compile-beats` -> `validate --strict` -> `make`, hard QA reject rules)*
 - **QA & Fixes:** `skills/lightengine-core/references/qa-and-troubleshooting.md` (mandatory 6-point `sheet.jpg` gate + fast error table)
 - **Full Brain SOP:** `LightEngineBrain/05_Procedural_Memory/SOP_Medium_Model_Short_Video_Playbook.md`
