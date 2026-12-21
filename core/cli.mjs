@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { validateStoryboard, sanitizeStoryboard } from "./qa/validate.mjs";
 import { buildTemplateStoryboard, VALID_TEMPLATES } from "./templates.mjs";
 import { compileBeatSheet } from "./director/compile-beats.mjs";
+import { exportRobloxBundle } from "../styles/roblox/luau-compiler.mjs";
 import { loadAssetCatalog, buildAssetLock } from "./assets/catalog-node.mjs";
 import { writeAssSubtitles } from "./render/ass-subtitles.mjs";
 import { synthesizeShots, resolveFfmpeg, resolvePython } from "./tts/synth.mjs";
@@ -363,6 +364,24 @@ async function cmdCompileBeats(args) {
   );
 }
 
+async function cmdExportRoblox(args) {
+  const { positional, flags } = parseFlags(args);
+  const sbTarget = positional[0];
+  if (!sbTarget) {
+    throw new Error("Usage: node core/cli.mjs export-roblox <storyboard.json> [--out <dir>]");
+  }
+  const sbPath = path.resolve(sbTarget);
+  if (!fs.existsSync(sbPath)) {
+    throw new Error(`Storyboard not found: ${sbPath}`);
+  }
+  const sb = JSON.parse(fs.readFileSync(sbPath, "utf8"));
+  const outDir = flags.out ? path.resolve(flags.out) : path.join(path.dirname(sbPath), "roblox_export");
+  const res = exportRobloxBundle(sb, outDir);
+  console.log(
+    `Exported Roblox Luau bundle: ${res.outDir} [${res.shotCount} shot(s), ${res.animationKeys.length} anim slot(s), source=${res.sourceSkill}]`
+  );
+}
+
 async function cmdDoctor() {
   const checks = [];
   checks.push({ name: "node", ok: true, detail: process.version });
@@ -383,7 +402,7 @@ async function cmdDoctor() {
     checks.push({ name: "python+edge-tts", ok: false, detail: err.message });
   }
 
-  for (const style of ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"]) {
+  for (const style of ["2d-sketch", "2d-atmos", "2din3dland", "roblox"]) {
     const mPath = path.join(ENGINE_ROOT, "styles", style, "manifest.json");
     checks.push({ name: `manifest:${style}`, ok: fs.existsSync(mPath), detail: mPath });
   }
@@ -400,8 +419,9 @@ function printHelp() {
   console.log(`LightEngine CLI
 
 Usage:
-  node core/cli.mjs init <slug> [--style 2d-sketch|2d-atmos|3d-diorama|2din3dland] [--template comedy|horror|action|explainer|street_race|cinematic_story] [--force]
+  node core/cli.mjs init <slug> [--style 2din3dland|roblox|2d-sketch|2d-atmos] [--template comedy|horror|action|explainer|street_race|cinematic_story] [--force]
   node core/cli.mjs compile-beats <beats.json> [--out <storyboard.json>]
+  node core/cli.mjs export-roblox <storyboard.json> [--out <dir>]
   node core/cli.mjs validate <storyboard.json> [--fix] [--strict]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict] [--own]
@@ -415,6 +435,7 @@ const [, , cmd, ...rest] = process.argv;
 try {
   if (cmd === "init") await cmdInit(rest);
   else if (cmd === "compile-beats") await cmdCompileBeats(rest);
+  else if (cmd === "export-roblox") await cmdExportRoblox(rest);
   else if (cmd === "validate") await cmdValidate(rest);
   else if (cmd === "lock") await cmdLock(rest);
   else if (cmd === "voice") await cmdVoice(rest);
