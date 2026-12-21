@@ -2255,6 +2255,7 @@ export function validateStoryboard(input, options = {}) {
     const MOVE_VERB_RE = /(?:วิ่ง|พุ่งเข้า|เดินไป|เดินชน|เดินเข้า|เดินออก)/u;
     const DOOR_VERB_RE = /(?:เปิดประตู|ประตูเปิด)/u;
     const SLEEP_VERB_RE = /(?:นอนหลับ|นอนไป|เข้านอน|นอนชด|นอนอยู่)/u;
+    const STORY_FIGURE_NOUN_RE = /(?:เงา|คนยืน|ข้างหลัง|ใครบางคน|ผี)/u;
     const MOVE_ACTIONS = new Set(["walk", "run", "walk_in", "approach_walk", "approach_run", "knockback", "fall_down"]);
     const RESTING_POSES = new Set(["sitting", "fall_down", "crouch", "kneel", "knockback"]);
     const OPEN_MOUTH_NARRATOR_EXPRS = new Set(["shock", "sleepy"]);
@@ -2335,6 +2336,16 @@ export function validateStoryboard(input, options = {}) {
           if (!anyResting) {
             warnings.push(
               `shots[${i}] (${sid}): [verb-visual-mismatch] narration describes sleeping/resting while all actors are standing upright; use pose: "sitting"/"fall_down" or seatOn.`
+            );
+          }
+        }
+        if (STORY_FIGURE_NOUN_RE.test(plainT)) {
+          const hasSilhouetteActor = shotActors.some((a) => a.silhouette === true);
+          const hasHorrorEffect =
+            Array.isArray(s.effects) && s.effects.some((ef) => ef === "ghost-orbs" || ef === "fog-heavy");
+          if (!hasSilhouetteActor && !hasHorrorEffect) {
+            warnings.push(
+              `shots[${i}] (${sid}): [missing-story-visual] narration mentions a shadow/figure/ghost without a silhouette actor (silhouette: true) or horror atmosphere effect ("ghost-orbs"/"fog-heavy").`
             );
           }
         }

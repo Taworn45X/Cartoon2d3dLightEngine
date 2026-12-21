@@ -53,22 +53,22 @@ test("preset geometry, fov, and dutch tilt match spec", () => {
   const railCfg = { basePos: [0, 1.6, 7.2], fov: 54 };
 
   const otsL = evaluate2d3dCamera("ots-foreground-left", railCfg, 0.5, 0, bounds, null);
-  assert.ok(Math.abs(otsL.position[0] - (cx - 0.85)) < 1e-6);
+  assert.ok(Math.abs(otsL.position[0] - (cx - 0.78)) < 1e-6);
   assert.ok(Math.abs(otsL.position[1] - (cy + 0.16)) < 1e-6);
-  assert.ok(otsL.position[2] >= (bounds.maxZ ?? cz + 0.8) + 3.4 - 1e-6);
-  assert.equal(otsL.fov, 50);
+  assert.ok(otsL.position[2] >= (bounds.maxZ ?? cz + 0.8) + 3.05 - 1e-6);
+  assert.equal(otsL.fov, 48);
 
   const otsR = evaluate2d3dCamera("ots-foreground-right", railCfg, 0.5, 0, bounds, null);
-  assert.ok(Math.abs(otsR.position[0] - (cx + 0.85)) < 1e-6);
+  assert.ok(Math.abs(otsR.position[0] - (cx + 0.78)) < 1e-6);
   assert.ok(Math.abs(otsR.position[1] - (cy + 0.16)) < 1e-6);
-  assert.ok(otsR.position[2] >= (bounds.maxZ ?? cz + 0.8) + 3.4 - 1e-6);
-  assert.equal(otsR.fov, 50);
+  assert.ok(otsR.position[2] >= (bounds.maxZ ?? cz + 0.8) + 3.05 - 1e-6);
+  assert.equal(otsR.fov, 48);
 
   const ecu = evaluate2d3dCamera("extreme-close-up", railCfg, 0.5, 0, bounds, null);
-  const ecuMinDist = computeMinSafeDistance(bounds, { fovDeg: 40, aspect: 1080 / 1920, cameraType: "extreme-close-up" });
-  assert.ok(Math.abs(ecu.position[1] - (cy + 0.36)) < 1e-6);
-  assert.ok(Math.abs(ecu.position[2] - (cz + Math.max(ecuMinDist * 0.72, 2.35))) < 1e-6);
-  assert.equal(ecu.fov, 40);
+  const ecuMinDist = computeMinSafeDistance(bounds, { fovDeg: 38, aspect: 1080 / 1920, cameraType: "extreme-close-up" });
+  assert.ok(Math.abs(ecu.position[1] - (cy + 0.38)) < 1e-6);
+  assert.ok(Math.abs(ecu.position[2] - (cz + Math.max(ecuMinDist * 0.58, 2.05))) < 1e-6);
+  assert.equal(ecu.fov, 38);
 
   const dutchL = evaluate2d3dCamera("dutch-left", railCfg, 0.5, 0, bounds, null);
   const dutchR = evaluate2d3dCamera("dutch-right", railCfg, 0.5, 0, bounds, null);
@@ -79,9 +79,9 @@ test("preset geometry, fov, and dutch tilt match spec", () => {
   assert.ok(dutchL.roll < 0 && dutchR.roll > 0);
 
   const lowHero = evaluate2d3dCamera("low-angle-hero", railCfg, 0.5, 0, bounds, null);
-  assert.ok(Math.abs(lowHero.position[1] - 0.72) < 1e-6);
-  assert.ok(Math.abs(lowHero.target[1] - (cy + 0.32)) < 1e-6);
-  assert.equal(lowHero.fov, 50);
+  assert.ok(Math.abs(lowHero.position[1] - 0.52) < 1e-6);
+  assert.ok(Math.abs(lowHero.target[1] - (cy + 0.52)) < 1e-6);
+  assert.equal(lowHero.fov, 52);
 
   const highDread = evaluate2d3dCamera("high-angle-dread", railCfg, 0.5, 0, bounds, null);
   assert.ok(Math.abs(highDread.position[1] - (cy + 2.15)) < 1e-6);

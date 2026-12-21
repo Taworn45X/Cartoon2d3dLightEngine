@@ -30,9 +30,11 @@
 
 const DIALOGUE_CAMERAS = Object.freeze([
   "ots-foreground-left",
+  "extreme-close-up",
+  "wide-establish",
   "ots-foreground-right",
-  "close-left",
-  "close-right",
+  "low-angle-hero",
+  "dutch-left",
 ]);
 
 const PEAK_CAMERAS = Object.freeze([
@@ -42,13 +44,16 @@ const PEAK_CAMERAS = Object.freeze([
 ]);
 
 const BEAT_CUT_POOL = Object.freeze([
-  "ots-foreground-right",
-  "close-left",
-  "ots-foreground-left",
-  "close-right",
+  "wide-establish",
   "extreme-close-up",
+  "ots-foreground-left",
   "low-angle-hero",
+  "ots-foreground-right",
+  "dutch-left",
 ]);
+
+const CREEPY_SILHOUETTE_RE = /เงา|คนยืน|ข้างหลัง|ใครบางคน|ผี/u;
+const EMBER_LIGHTINGS = new Set(["campfire-moon", "candle"]);
 
 const WHITE_HUD_FIELDS = Object.freeze([
   "statCard",
@@ -336,13 +341,32 @@ export function compileBeatSheet(beatSheet, opts = {}) {
     if (cameraBeats) shot.cameraBeats = cameraBeats;
 
     const actors = buildActorsForBeat(beat, castIds, staging);
-    if (actors) shot.actors = actors;
+    if (actors) {
+      if (
+        castIds.length > 0 &&
+        CREEPY_SILHOUETTE_RE.test(shot.t) &&
+        !actors.some((a) => a.silhouette === true)
+      ) {
+        actors.push({
+          id: "shadow_bg",
+          cast: castIds[0],
+          silhouette: true,
+          pose: "idle",
+          x: 0.35,
+          z: -3.6,
+          facing: "front",
+        });
+      }
+      shot.actors = actors;
+    }
 
     const props = normalizeProps(beat.propSvg, i);
     if (props) shot.props = props;
 
     if (Array.isArray(beat.effects) && beat.effects.length > 0) {
       shot.effects = [...beat.effects];
+    } else if (beat.effects === undefined && EMBER_LIGHTINGS.has(shotLighting)) {
+      shot.effects = ["embers"];
     }
     if (beat.sfx) shot.sfx = beat.sfx;
 

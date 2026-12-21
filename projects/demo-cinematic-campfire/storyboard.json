@@ -10,8 +10,8 @@
   "narrativeMode": "story",
   "subtitleStyle": "viral-pop",
   "voice": {
-    "provider": "edge",
-    "id": "th-TH-NiwatNeural",
+    "provider": "kokoro",
+    "id": "m_mid_warm",
     "rateCharsPerSec": 13.8,
     "pitch": "+0Hz"
   },
@@ -54,6 +54,9 @@
           "at": "right",
           "expression": "neutral"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -77,6 +80,9 @@
           "at": "right",
           "expression": "neutral"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -103,6 +109,9 @@
           "facing": "three-quarter-left",
           "indicator": "gloom_lines"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -131,6 +140,9 @@
           "leanDeg": 8,
           "action": "point_at"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -155,7 +167,19 @@
           "cast": "kaen",
           "at": "right",
           "expression": "neutral"
+        },
+        {
+          "id": "shadow_bg",
+          "cast": "kaen",
+          "silhouette": true,
+          "pose": "idle",
+          "x": 0.35,
+          "z": -3.6,
+          "facing": "front"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -165,7 +189,7 @@
       "pause": 0.28,
       "scene": "forest_camp",
       "lighting": "campfire-moon",
-      "camera": "ots-foreground-right",
+      "camera": "extreme-close-up",
       "staging": "ots_dialogue",
       "actors": [
         {
@@ -182,7 +206,19 @@
           "facing": "three-quarter-left",
           "indicator": "sweat_drops",
           "shoulderShrug": 0.5
+        },
+        {
+          "id": "shadow_bg",
+          "cast": "kaen",
+          "silhouette": true,
+          "pose": "idle",
+          "x": 0.35,
+          "z": -3.6,
+          "facing": "front"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -207,6 +243,9 @@
           "at": "right",
           "expression": "neutral"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -234,6 +273,9 @@
           "indicator": "anger_vein",
           "leanDeg": 8
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -266,7 +308,19 @@
           "expression": "shock",
           "facing": "three-quarter-left",
           "indicator": "shock_lines"
+        },
+        {
+          "id": "shadow_bg",
+          "cast": "kaen",
+          "silhouette": true,
+          "pose": "idle",
+          "x": 0.35,
+          "z": -3.6,
+          "facing": "front"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     },
     {
@@ -298,6 +352,9 @@
           "at": "right",
           "expression": "neutral"
         }
+      ],
+      "effects": [
+        "embers"
       ]
     }
   ]

@@ -116,6 +116,231 @@ function addBuiltIn(THREE, group, x, width, height, frame, face, profile) {
   }
 }
 
+function campRand(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function createCampGlowTexture(THREE, innerRgba, midRgba, outerRgba) {
+  if (typeof document === "undefined") return null;
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const c = size / 2;
+  const grad = ctx.createRadialGradient(c, c, 2, c, c, c);
+  grad.addColorStop(0.0, innerRgba);
+  grad.addColorStop(0.22, midRgba);
+  grad.addColorStop(0.55, outerRgba);
+  grad.addColorStop(0.82, "rgba(120, 46, 14, 0.06)");
+  grad.addColorStop(1.0, "rgba(60, 22, 8, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createForestFloorPatchTexture(THREE) {
+  if (typeof document === "undefined") return null;
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const rng = campRand(4207);
+  const c = size / 2;
+
+  ctx.clearRect(0, 0, size, size);
+  const baseGrad = ctx.createRadialGradient(c, c, 20, c, c, c * 0.96);
+  baseGrad.addColorStop(0.0, "rgba(84, 62, 42, 0.88)");
+  baseGrad.addColorStop(0.45, "rgba(66, 56, 38, 0.78)");
+  baseGrad.addColorStop(0.75, "rgba(42, 62, 40, 0.45)");
+  baseGrad.addColorStop(1.0, "rgba(32, 56, 38, 0)");
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Mottled earth and moss pockets
+  for (let i = 0; i < 110; i++) {
+    const angle = rng() * Math.PI * 2;
+    const dist = Math.sqrt(rng()) * c * 0.78;
+    const x = c + Math.cos(angle) * dist;
+    const y = c + Math.sin(angle) * dist;
+    const r = 10 + rng() * 34;
+    const isMoss = rng() > 0.48;
+    const alpha = (1 - dist / (c * 0.92)) * (0.08 + rng() * 0.14);
+    ctx.fillStyle = isMoss
+      ? `rgba(${46 + Math.floor(rng() * 24)}, ${82 + Math.floor(rng() * 28)}, ${44 + Math.floor(rng() * 18)}, ${alpha.toFixed(3)})`
+      : `rgba(${96 + Math.floor(rng() * 34)}, ${68 + Math.floor(rng() * 24)}, ${40 + Math.floor(rng() * 18)}, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.65 + rng() * 0.45), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle fallen pine needles and pebbles
+  for (let i = 0; i < 240; i++) {
+    const angle = rng() * Math.PI * 2;
+    const dist = Math.sqrt(rng()) * c * 0.8;
+    const x = c + Math.cos(angle) * dist;
+    const y = c + Math.sin(angle) * dist;
+    const a = rng() * Math.PI * 2;
+    const len = 3 + rng() * 8;
+    ctx.strokeStyle = rng() > 0.35
+      ? `rgba(116, 86, 48, ${(0.18 + rng() * 0.22).toFixed(2)})`
+      : `rgba(74, 108, 58, ${(0.16 + rng() * 0.2).toFixed(2)})`;
+    ctx.lineWidth = 1 + rng() * 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x - Math.cos(a) * len * 0.5, y - Math.sin(a) * len * 0.5);
+    ctx.lineTo(x + Math.cos(a) * len * 0.5, y + Math.sin(a) * len * 0.5);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function addLushPineTree(THREE, g, x, z, scale = 1, baseHex = 0x1b4634, seed = 1) {
+  const rng = campRand(seed);
+  const tree = new THREE.Group();
+  tree.position.set(x, 0, z);
+  tree.rotation.y = rng() * Math.PI * 2;
+  const s = scale * (0.94 + rng() * 0.14);
+  tree.scale.setScalar(s);
+
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b301c, roughness: 0.92 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.165, 1.35, 9), trunkMat);
+  trunk.position.y = 0.67;
+  tree.add(trunk);
+
+  // Subtle root flare grounding the trunk into the moss
+  const rootFlare = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.24, 8), trunkMat);
+  rootFlare.position.y = 0.1;
+  tree.add(rootFlare);
+
+  // 5 layered drooping tiered boughs with organic rotation, tilt, and tint variation
+  const tiers = [
+    { r: 1.02, h: 0.88, y: 1.18, segs: 10, boughs: 6, droop: 0.36, hueShift: -0.015, lightShift: -0.03 },
+    { r: 0.86, h: 0.84, y: 1.66, segs: 10, boughs: 5, droop: 0.32, hueShift: -0.005, lightShift: -0.01 },
+    { r: 0.70, h: 0.78, y: 2.12, segs: 9, boughs: 5, droop: 0.28, hueShift: 0.004, lightShift: 0.01 },
+    { r: 0.52, h: 0.70, y: 2.54, segs: 9, boughs: 4, droop: 0.22, hueShift: 0.01, lightShift: 0.025 },
+    { r: 0.34, h: 0.66, y: 2.94, segs: 8, boughs: 0, droop: 0.12, hueShift: 0.016, lightShift: 0.04 },
+  ];
+
+  tiers.forEach((t, idx) => {
+    const tierColor = new THREE.Color(baseHex);
+    tierColor.offsetHSL(
+      t.hueShift + (rng() - 0.5) * 0.015,
+      (rng() - 0.5) * 0.05,
+      t.lightShift + (rng() - 0.5) * 0.02
+    );
+    const tierMat = new THREE.MeshStandardMaterial({ color: tierColor, roughness: 0.84 });
+
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, t.segs), tierMat);
+    cone.position.y = t.y;
+    cone.rotation.set(
+      (rng() - 0.5) * 0.06,
+      idx * 0.62 + rng() * 0.4,
+      (rng() - 0.5) * 0.06
+    );
+    tree.add(cone);
+
+    // Scalloped drooping outer bough lobes around the rim for a lush storybook silhouette
+    for (let b = 0; b < t.boughs; b++) {
+      const a = (b / t.boughs) * Math.PI * 2 + idx * 0.45 + (rng() - 0.5) * 0.22;
+      const boughGeo = new THREE.ConeGeometry(t.r * 0.44, t.h * 0.58, 6);
+      const bough = new THREE.Mesh(boughGeo, tierMat);
+      const rad = t.r * 0.62;
+      bough.position.set(
+        Math.sin(a) * rad,
+        t.y - t.h * 0.24 - rng() * 0.05,
+        Math.cos(a) * rad
+      );
+      bough.rotation.order = "YXZ";
+      bough.rotation.y = a;
+      bough.rotation.x = t.droop + rng() * 0.14;
+      bough.scale.set(0.95 + rng() * 0.22, 0.88 + rng() * 0.2, 1.15);
+      tree.add(bough);
+    }
+  });
+
+  g.add(tree);
+}
+
+function addGrassTuft(THREE, g, x, z, scale = 1, seed = 1) {
+  const rng = campRand(seed);
+  const palette = [0x356b42, 0x2a5736, 0x457944, 0x2e613b];
+  const tuft = new THREE.Group();
+  tuft.position.set(x, 0, z);
+  const bladeCount = 4 + Math.floor(rng() * 3);
+  for (let i = 0; i < bladeCount; i++) {
+    const colorHex = palette[Math.floor(rng() * palette.length)];
+    const bladeMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.86 });
+    const h = (0.24 + rng() * 0.18) * scale;
+    const r = (0.032 + rng() * 0.014) * scale;
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), bladeMat);
+    const a = (i / bladeCount) * Math.PI * 2 + (rng() - 0.5) * 0.45;
+    blade.position.set(Math.sin(a) * 0.05 * scale, h * 0.44, Math.cos(a) * 0.05 * scale);
+    blade.rotation.order = "YXZ";
+    blade.rotation.y = a;
+    blade.rotation.x = 0.24 + rng() * 0.34;
+    tuft.add(blade);
+  }
+  g.add(tuft);
+}
+
+function addMossyRock(THREE, g, x, z, scale = 1, seed = 1) {
+  const rng = campRand(seed);
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.rotation.y = rng() * Math.PI * 2;
+
+  const stoneColor = new THREE.Color(0x5c6873).offsetHSL(
+    (rng() - 0.5) * 0.03,
+    (rng() - 0.5) * 0.06,
+    (rng() - 0.5) * 0.08
+  );
+  const rockMat = new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.9 });
+  const mossMat = new THREE.MeshStandardMaterial({ color: 0x3f7042, roughness: 0.92 });
+
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 * scale, 1), rockMat);
+  rock.scale.set(1.25 + rng() * 0.35, 0.55 + rng() * 0.2, 0.95 + rng() * 0.3);
+  rock.position.y = 0.1 * scale;
+  group.add(rock);
+
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22 * scale, 8, 6), mossMat);
+  cap.scale.set(1.1, 0.26, 0.9);
+  cap.position.set(0.02 * scale, 0.22 * scale, 0.02 * scale);
+  group.add(cap);
+
+  g.add(group);
+}
+
+function addFallenLog(THREE, g, x, z, rotY = 0, length = 1.4, radius = 0.12, withMoss = true) {
+  const logGroup = new THREE.Group();
+  logGroup.position.set(x, radius * 0.82, z);
+  logGroup.rotation.y = rotY;
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x523420, roughness: 0.92 });
+  const cutMat = new THREE.MeshStandardMaterial({ color: 0x9c7248, roughness: 0.88 });
+  const log = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius, length, 9), [barkMat, cutMat, cutMat]);
+  log.rotation.z = Math.PI / 2;
+  logGroup.add(log);
+  if (withMoss) {
+    const mossMat = new THREE.MeshStandardMaterial({ color: 0x3f7042, roughness: 0.92 });
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.9, 8, 6), mossMat);
+    patch.scale.set(2.2, 0.45, 0.95);
+    patch.position.set(-length * 0.16, radius * 0.78, 0);
+    logGroup.add(patch);
+  }
+  g.add(logGroup);
+}
+
 /**
  * Build geometry for one of the 14 extended stages. Returns true if matched.
  */
@@ -462,35 +687,240 @@ export function buildExtraStageGeometry(THREE, stageGroup, name) {
   }
 
   if (name === "forest_camp") {
-    const ground = new THREE.MeshStandardMaterial({ color: 0x244732, roughness: 0.92 });
-    const tentMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.78 });
-    const stone = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
-    const fireMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf97316, emissiveIntensity: 1.8 });
+    const ground = new THREE.MeshStandardMaterial({ color: 0x203f2c, roughness: 0.94 });
+    const tentMat = new THREE.MeshStandardMaterial({ color: 0xf06e1e, roughness: 0.82 });
+    const tentFlapMat = new THREE.MeshStandardMaterial({ color: 0x3a2417, roughness: 0.9 });
     ground.userData.surfaceKind = "grass";
     box(THREE, stageGroup, 36, 0.4, 42, ground, 0, -0.2, -2);
-    // Triangular tent in background
+
+    // Subtle textured forest-floor earth/moss patch under the camp clearing
+    const patchTex = createForestFloorPatchTexture(THREE);
+    const clearingMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: patchTex || undefined,
+      roughness: 0.96,
+      metalness: 0.0,
+      transparent: true,
+      opacity: patchTex ? 0.92 : 0.72,
+      depthWrite: false,
+    });
+    if (!patchTex) clearingMat.color.setHex(0x423626);
+    const clearing = new THREE.Mesh(new THREE.CircleGeometry(3.55, 36), clearingMat);
+    clearing.rotation.x = -Math.PI / 2;
+    clearing.scale.set(1.16, 0.9, 1);
+    clearing.position.set(0.1, 0.011, -1.75);
+    stageGroup.add(clearing);
+
+    // Warm radial campfire bounce-light pool on the ground
+    const fireX = 1.1;
+    const fireZ = -1.6;
+    const warmPoolTex = createCampGlowTexture(
+      THREE,
+      "rgba(255, 224, 132, 0.88)",
+      "rgba(255, 148, 46, 0.56)",
+      "rgba(196, 82, 22, 0.22)"
+    );
+    if (warmPoolTex) {
+      const bounceDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(3.15, 36),
+        new THREE.MeshBasicMaterial({
+          map: warmPoolTex,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+        })
+      );
+      bounceDisc.rotation.x = -Math.PI / 2;
+      bounceDisc.position.set(fireX, 0.018, fireZ);
+      stageGroup.add(bounceDisc);
+
+      const coreGlowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(1.75, 28),
+        new THREE.MeshBasicMaterial({
+          map: warmPoolTex,
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      coreGlowDisc.rotation.x = -Math.PI / 2;
+      coreGlowDisc.position.set(fireX, 0.024, fireZ);
+      stageGroup.add(coreGlowDisc);
+    }
+
+    // Triangular tent in background with grounded base flap
     const tent = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.85, 4), tentMat);
     tent.rotation.y = Math.PI / 4;
     tent.position.set(-1.1, 0.92, -3.2);
     stageGroup.add(tent);
-    // Glowing campfire + stone ring in midground
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const st = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), stone);
-      st.position.set(1.1 + Math.cos(a) * 0.42, 0.1, -1.6 + Math.sin(a) * 0.42);
+    const flap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.92, 3), tentFlapMat);
+    flap.position.set(-0.42, 0.45, -2.52);
+    flap.rotation.set(-0.42, Math.PI / 4, 0);
+    stageGroup.add(flap);
+
+    // Upgraded campfire: scorched ash bed, irregular stone ring, charred cross-logs, glowing embers & layered flame
+    const ashBed = new THREE.Mesh(
+      new THREE.CircleGeometry(0.44, 18),
+      new THREE.MeshStandardMaterial({ color: 0x221d1a, roughness: 1.0 })
+    );
+    ashBed.rotation.x = -Math.PI / 2;
+    ashBed.position.set(fireX, 0.026, fireZ);
+    stageGroup.add(ashBed);
+
+    const ringRng = campRand(901);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + (ringRng() - 0.5) * 0.14;
+      const rad = 0.44 + (ringRng() - 0.5) * 0.05;
+      const stTone = new THREE.Color(0x5e6974).offsetHSL((ringRng() - 0.5) * 0.04, 0, (ringRng() - 0.5) * 0.12);
+      const st = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.11 + ringRng() * 0.035, 1),
+        new THREE.MeshStandardMaterial({ color: stTone, roughness: 0.9 })
+      );
+      st.scale.set(1.15 + ringRng() * 0.3, 0.62 + ringRng() * 0.25, 0.95 + ringRng() * 0.25);
+      st.position.set(fireX + Math.cos(a) * rad, 0.075, fireZ + Math.sin(a) * rad);
+      st.rotation.y = ringRng() * Math.PI;
       stageGroup.add(st);
     }
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.65, 6), fireMat);
-    flame.position.set(1.1, 0.35, -1.6);
-    const campLight = new THREE.PointLight(0xff8c2b, 2.2, 8);
-    campLight.position.set(1.1, 0.75, -1.6);
-    stageGroup.add(flame, campLight);
-    addPineTree(THREE, stageGroup, -2.9, -2.5, 1.3, 0x163a2a);
-    addPineTree(THREE, stageGroup, 2.8, -2.8, 1.35, 0x163a2a);
-    addPineTree(THREE, stageGroup, 0.6, -5.2, 1.5, 0x102a1f);
+
+    // Charred cross-logs stacked in a teepee over the embers
+    const charredMat = new THREE.MeshStandardMaterial({ color: 0x2b1d15, roughness: 0.95 });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.35;
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.062, 0.64, 7), charredMat);
+      log.position.set(fireX + Math.cos(a) * 0.16, 0.14, fireZ + Math.sin(a) * 0.16);
+      log.rotation.order = "YXZ";
+      log.rotation.y = -a + Math.PI / 2;
+      log.rotation.x = 1.12;
+      stageGroup.add(log);
+    }
+
+    // Glowing embers bed
+    const emberRng = campRand(712);
+    for (let i = 0; i < 12; i++) {
+      const a = emberRng() * Math.PI * 2;
+      const d = Math.sqrt(emberRng()) * 0.24;
+      const emberMat = new THREE.MeshStandardMaterial({
+        color: emberRng() > 0.45 ? 0xff7b1a : 0xff3d00,
+        emissive: emberRng() > 0.5 ? 0xff6d00 : 0xd53200,
+        emissiveIntensity: 1.5 + emberRng() * 0.8,
+        roughness: 0.6,
+      });
+      const coal = new THREE.Mesh(new THREE.DodecahedronGeometry(0.042 + emberRng() * 0.025, 0), emberMat);
+      coal.position.set(fireX + Math.cos(a) * d, 0.06 + emberRng() * 0.04, fireZ + Math.sin(a) * d);
+      stageGroup.add(coal);
+    }
+
+    // Multi-layered flame: outer translucent orange + mid amber + bright yellow inner core
+    const outerFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 0.78, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xff7b1a,
+        emissive: 0xff5500,
+        emissiveIntensity: 1.6,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      })
+    );
+    outerFlame.position.set(fireX, 0.42, fireZ);
+    const midFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.19, 0.58, 7),
+      new THREE.MeshStandardMaterial({
+        color: 0xffb326,
+        emissive: 0xff8c00,
+        emissiveIntensity: 2.0,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false,
+      })
+    );
+    midFlame.position.set(fireX + 0.02, 0.36, fireZ - 0.02);
+    midFlame.rotation.z = -0.09;
+    const innerFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.36, 7),
+      new THREE.MeshStandardMaterial({
+        color: 0xfff7a8,
+        emissive: 0xfde047,
+        emissiveIntensity: 2.4,
+      })
+    );
+    innerFlame.position.set(fireX - 0.01, 0.25, fireZ + 0.01);
+    const campLight = new THREE.PointLight(0xff8c2b, 3.0, 9.5, 1.5);
+    campLight.position.set(fireX, 0.68, fireZ);
+    const emberFill = new THREE.PointLight(0xffa94d, 1.0, 4.4, 2);
+    emberFill.position.set(fireX, 0.26, fireZ + 0.22);
+    stageGroup.add(outerFlame, midFlame, innerFlame, campLight, emberFill);
+
+    // Rising spark flecks above flame
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    for (const [sx, sy, sz] of [[0.08, 0.88, -0.04], [-0.07, 1.06, 0.06]]) {
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), sparkMat);
+      spark.position.set(fireX + sx, sy, fireZ + sz);
+      stageGroup.add(spark);
+    }
+
+    // Perimeter scatter: seating log, fallen logs, mossy rocks, layered grass tufts (center actor zone stays clear!)
+    addFallenLog(THREE, stageGroup, 2.25, -1.25, 0.82, 1.25, 0.13, false);
+    addFallenLog(THREE, stageGroup, -2.55, -1.15, -0.35, 1.55, 0.12, true);
+    const twigMat = new THREE.MeshStandardMaterial({ color: 0x4b3320, roughness: 0.94 });
+    for (const [tx, tz, ry, len] of [
+      [-1.95, -0.55, 0.6, 0.52],
+      [1.95, -0.45, -0.8, 0.44],
+      [-2.35, -2.35, 1.2, 0.58],
+      [1.75, -2.65, 0.35, 0.48],
+    ]) {
+      const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, len, 6), twigMat);
+      twig.position.set(tx, 0.02, tz);
+      twig.rotation.set(0, ry, Math.PI / 2);
+      stageGroup.add(twig);
+    }
+
+    const rocks = [
+      [-2.2, -1.75, 1.15, 101],
+      [-1.85, -3.55, 1.0, 102],
+      [2.15, -2.35, 1.2, 103],
+      [2.65, -0.75, 0.85, 104],
+      [-2.85, -0.45, 0.9, 105],
+      [0.15, -4.15, 1.25, 106],
+    ];
+    for (const [rx, rz, rs, rseed] of rocks) {
+      addMossyRock(THREE, stageGroup, rx, rz, rs, rseed);
+    }
+
+    const tufts = [
+      [-2.15, -0.25, 1.1, 201],
+      [-2.75, -1.65, 1.25, 202],
+      [-2.35, -3.15, 1.15, 203],
+      [-1.65, -4.1, 1.2, 204],
+      [2.15, -0.2, 1.05, 205],
+      [2.85, -1.45, 1.2, 206],
+      [2.45, -3.2, 1.15, 207],
+      [1.35, -3.85, 1.1, 208],
+      [-0.3, -4.35, 1.15, 209],
+      [-3.15, -2.25, 1.3, 210],
+      [3.2, -2.4, 1.25, 211],
+      [1.85, -0.75, 0.88, 212],
+      [-1.95, -0.85, 0.92, 213],
+    ];
+    for (const [gx, gz, gs, gseed] of tufts) {
+      addGrassTuft(THREE, stageGroup, gx, gz, gs, gseed);
+    }
+
+    // Lush 5-tier drooping pine trees with subtle scale/rotation/tint variation
+    addLushPineTree(THREE, stageGroup, -2.95, -2.55, 1.32, 0x1a4431, 301);
+    addLushPineTree(THREE, stageGroup, 2.85, -2.8, 1.38, 0x183d2e, 302);
+    addLushPineTree(THREE, stageGroup, 0.55, -5.25, 1.54, 0x143326, 303);
+    addLushPineTree(THREE, stageGroup, -3.85, -4.6, 1.42, 0x1c3f31, 304);
+    addLushPineTree(THREE, stageGroup, 3.9, -4.8, 1.46, 0x1c3f31, 305);
     addDistantRidge(THREE, stageGroup, 0x304c43);
-    for (const [x, z, size] of [[-5.6, -8.8, 1.25], [-3.3, -9.9, 1.1], [2.7, -10.8, 1.25], [5.6, -7.9, 1.4]]) {
-      addPineTree(THREE, stageGroup, x, z, size, 0x304c43);
+    for (const [x, z, size, seed] of [
+      [-5.6, -8.8, 1.28, 401],
+      [-3.3, -9.9, 1.15, 402],
+      [2.7, -10.8, 1.3, 403],
+      [5.6, -7.9, 1.42, 404],
+    ]) {
+      addLushPineTree(THREE, stageGroup, x, z, size, 0x2c4b41, seed);
     }
     return true;
   }

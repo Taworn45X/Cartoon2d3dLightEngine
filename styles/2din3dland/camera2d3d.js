@@ -349,7 +349,7 @@ export function computeMinSafeDistance(bounds, opts = {}) {
   const maxVFill = isHero
     ? 0.72
     : isClose
-      ? 0.74
+      ? 0.86
       : isAerial
         ? (isOutdoor ? 0.42 : 0.48)
         : isOutdoorWide
@@ -373,7 +373,7 @@ export function computeMinSafeDistance(bounds, opts = {}) {
   const floorMin = isHero
     ? 3.5
     : isClose
-      ? 3.5
+      ? 2.85
       : isAerial
         ? (isOutdoor ? 7.6 : 6.8)
         : isOutdoorWide
@@ -400,11 +400,13 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   const [cx, cy, cz] = bounds.centroid;
 
   const isHero = cameraType === "explainer-hero" || cameraType === "cutaway-interior";
-  const isClose =
-    isHero ||
+  const isCloseShot =
     cameraType === "close-up" ||
     cameraType === "close-left" ||
-    cameraType === "close-right" ||
+    cameraType === "close-right";
+  const isClose =
+    isHero ||
+    isCloseShot ||
     cameraType === "over-shoulder-left" ||
     cameraType === "over-shoulder-right";
 
@@ -416,11 +418,13 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   const safeTargetX = cx + rightRailBiasX;
   const safeTargetY = isHero
     ? Math.max(1.02, Math.min(1.10, cy - 0.12))
-    : isClose
-      ? Math.max(1.12, cy + 0.16)
-      : (!isHero && !isClose && opts.outdoor && cameraType === "wide-establish")
-        ? Math.max(1.38, cy + 0.28)
-        : Math.max(0.84, cy - 0.02);
+    : isCloseShot
+      ? Math.max(1.18, cy + 0.24)
+      : isClose
+        ? Math.max(1.12, cy + 0.16)
+        : (!isHero && !isClose && opts.outdoor && cameraType === "wide-establish")
+          ? Math.max(1.38, cy + 0.28)
+          : Math.max(0.84, cy - 0.02);
   const isOutdoor = !opts.indoor && Boolean(opts.outdoor ?? opts.stageConfig?.outdoor);
   const trackBlend = isClose ? 0.65 : isOutdoor ? 0.96 : 0.88;
   const trackBlendX = opts.preserveTargetX ? 0.15 : trackBlend;
@@ -436,7 +440,7 @@ export function clampCameraToSubjectBounds(camState, bounds, opts = {}) {
   let dz = rawPos[2] - tz;
 
   // Never let the camera pass behind/over the front of the active subject cluster
-  const minActorClearZ = (bounds.maxZ - tz) + (isHero ? 3.05 : 3.2);
+  const minActorClearZ = (bounds.maxZ - tz) + (isHero ? 3.05 : isCloseShot ? 2.65 : 3.2);
   const minFrontZ = Math.max(minDist * 0.68, minActorClearZ);
   if (dz < minFrontZ) {
     dz = minFrontZ;
@@ -761,10 +765,10 @@ function clampRollDeg(deg) {
 }
 
 const PRESET_FOV_DEFAULTS = Object.freeze({
-  "ots-foreground-left": 50,
-  "ots-foreground-right": 50,
-  "extreme-close-up": 40,
-  "low-angle-hero": 50,
+  "ots-foreground-left": 48,
+  "ots-foreground-right": 48,
+  "extreme-close-up": 38,
+  "low-angle-hero": 52,
   "high-angle-dread": 52,
 });
 
@@ -849,19 +853,19 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   if (cameraType === "ots-foreground-left" || cameraType === "ots-foreground-right") {
     const side = cameraType === "ots-foreground-left" ? -1 : 1;
     const fgZ = Number.isFinite(bounds.maxZ) ? bounds.maxZ : cz + 0.8;
-    const otsZ = Math.max(fgZ + 3.4, cz + minDist * 0.92);
+    const otsZ = Math.max(fgZ + 3.05, cz + minDist * 0.85);
     const raw = {
-      position: [cx + side * 0.85, cy + 0.16, otsZ],
-      target: [cx - side * 0.08, aimY, cz - 0.25],
+      position: [cx + side * 0.78, cy + 0.16, otsZ],
+      target: [cx - side * 0.08, aimY + 0.08, cz - 0.25],
     };
     return finalize(raw);
   }
 
   if (cameraType === "extreme-close-up") {
-    const ecuZ = Math.max(minDist * 0.72, 2.35);
+    const ecuZ = Math.max(minDist * 0.58, 2.05);
     const raw = {
-      position: [cx + (ease - 0.5) * 0.12, cy + 0.36, cz + ecuZ],
-      target: [cx, cy + 0.28, cz],
+      position: [cx + (ease - 0.5) * 0.12, cy + 0.38, cz + ecuZ],
+      target: [cx, cy + 0.36, cz],
     };
     return finalize(raw);
   }
@@ -879,8 +883,8 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   if (cameraType === "low-angle-hero") {
     const heroZ = Math.max(minDist * 0.85, 3.85 - ease * 0.22);
     const raw = {
-      position: [cx + (ease - 0.5) * 0.22, 0.72, cz + heroZ],
-      target: [cx, cy + 0.32, cz],
+      position: [cx + (ease - 0.5) * 0.22, 0.52, cz + heroZ],
+      target: [cx, cy + 0.52, cz],
     };
     return finalize(raw);
   }
@@ -1100,11 +1104,12 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
       target: [cx, baseRaw.target?.[1] ?? aimY, baseRaw.target?.[2] ?? cz],
     };
   } else if (isOutdoor && (evalType === "close-up" || evalType === "close-left" || evalType === "close-right")) {
-    const closeZ = Math.max(minDist * 1.02, 4.35 - ease * 0.22);
-    const closeY = Math.max(1.28, Math.min(1.62, cy + 0.34));
+    const closeZ = Math.max(minDist * 0.78, 3.15 - ease * 0.22);
+    const closeY = Math.max(1.26, Math.min(1.56, cy + 0.30));
     baseRaw = {
       ...baseRaw,
       position: [baseRaw.position[0], Math.min(baseRaw.position[1], closeY), cz + closeZ],
+      target: [baseRaw.target?.[0] ?? cx, Math.max(aimY + 0.14, cy + 0.22), baseRaw.target?.[2] ?? cz],
     };
   }
   const raw = applyContinuousSlowPush(baseRaw, bounds, pushFactor, minDist, enableSlowPush);

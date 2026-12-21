@@ -706,9 +706,11 @@ const SKY_4STOP_PRESETS = Object.freeze({
     stops: ["#2e4d80", "#223c6b", "#142952", "#071024"],
     elevDeg: [4, 14, 32],
     theme: "night",
+    cloudTheme: "night",
     stars: 1.0,
-    showClouds: false,
+    showClouds: true,
     showSunGlow: false,
+    showMoon: true,
   }),
   "neon-rim": Object.freeze({
     stops: ["#4b164c", "#381448", "#1e1142", "#09071a"],
@@ -738,33 +740,41 @@ const SKY_4STOP_PRESETS = Object.freeze({
     stops: ["#1e293b", "#192231", "#131b26", "#090d14"],
     elevDeg: [4, 14, 32],
     theme: "night",
+    cloudTheme: "night",
     stars: 0.7,
-    showClouds: false,
+    showClouds: true,
     showSunGlow: false,
+    showMoon: true,
   }),
   "campfire-moon": Object.freeze({
     stops: ["#233658", "#182948", "#101e3c", "#060b1a"],
     elevDeg: [4, 14, 32],
     theme: "night",
+    cloudTheme: "night",
     stars: 0.9,
-    showClouds: false,
+    showClouds: true,
     showSunGlow: false,
+    showMoon: true,
   }),
   dread: Object.freeze({
     stops: ["#2a1e2e", "#201d2f", "#141b30", "#060913"],
     elevDeg: [4, 14, 32],
     theme: "night",
+    cloudTheme: "dread",
     stars: 1.0,
-    showClouds: false,
+    showClouds: true,
     showSunGlow: false,
+    showMoon: true,
   }),
   horror: Object.freeze({
     stops: ["#2a1219", "#1f141d", "#111622", "#040509"],
     elevDeg: [4, 14, 32],
     theme: "night",
+    cloudTheme: "horror",
     stars: 1.0,
-    showClouds: false,
+    showClouds: true,
     showSunGlow: false,
+    showMoon: true,
   }),
   hollow: Object.freeze({
     stops: ["#384b66", "#2c3c56", "#1d2a42", "#0a101d"],
@@ -883,6 +893,7 @@ export function resolveSkyStops(moodName = "calm", lightingName = null, effects 
     stars: preset.stars,
     showClouds: preset.showClouds,
     showSunGlow: preset.showSunGlow,
+    showMoon: Boolean(preset.showMoon),
   };
 }
 
@@ -907,9 +918,14 @@ uniform vec3 uStop2;
 uniform vec3 uStop3;
 uniform vec3 uElev;
 uniform float uStars;
+uniform float uMoon;
 
 float skyHash( vec2 p ) {
   return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453123 );
+}
+
+vec2 skyHash2( vec2 p ) {
+  return vec2( skyHash( p ), skyHash( p + vec2( 37.2, 91.7 ) ) );
 }
 
 void main() {
@@ -920,15 +936,58 @@ void main() {
   col = mix( col, uStop2, smoothstep( uElev.x, uElev.y, elev ) );
   col = mix( col, uStop3, smoothstep( uElev.y, uElev.z, elev ) );
 
-  if ( uStars > 0.01 && elev > 0.12 ) {
+  // Subtle moonlight atmospheric wash in upper-right sky band (visible in 9:16 vertical shots)
+  if ( uMoon > 0.01 && elev > -0.04 ) {
+    vec3 moonDir = normalize( vec3( 0.14, 0.215, -0.966 ) );
+    float md = max( dot( dir, moonDir ), 0.0 );
+    float wideGlow = pow( md, 5.0 ) * 0.20;
+    float midGlow = pow( md, 22.0 ) * 0.26;
+    float horizonMist = smoothstep( 0.28, 0.0, abs( elev ) ) * 0.08 * ( 0.45 + 0.55 * md );
+    col += vec3( 0.42, 0.58, 0.88 ) * wideGlow * uMoon;
+    col += vec3( 0.72, 0.84, 1.0 ) * midGlow * uMoon;
+    col += vec3( 0.36, 0.52, 0.78 ) * horizonMist * uMoon;
+  }
+
+  // Refined multi-scale starfield: tiny varied pinpoints + rare delicate 4-point twinkle stars
+  if ( uStars > 0.01 && elev > 0.08 ) {
     float az = atan( dir.x, dir.z );
-    vec2 grid = vec2( az * 42.0, elev * 64.0 );
-    vec2 cell = floor( grid );
-    vec2 f = fract( grid ) - 0.5;
-    float rnd = skyHash( cell );
-    if ( rnd > 0.968 ) {
-      float star = smoothstep( 0.24, 0.04, length( f ) ) * smoothstep( 0.12, 0.35, elev );
-      col += vec3( 0.85, 0.9, 1.0 ) * star * 0.72 * uStars;
+    float elevFade = smoothstep( 0.08, 0.30, elev );
+
+    // Layer 1: fine dust pinpoints
+    vec2 g1 = vec2( az * 92.0, elev * 138.0 );
+    vec2 c1 = floor( g1 );
+    vec2 j1 = ( skyHash2( c1 ) - 0.5 ) * 0.62;
+    vec2 f1 = fract( g1 ) - 0.5 - j1;
+    float r1 = skyHash( c1 + vec2( 11.4, 7.3 ) );
+    if ( r1 > 0.915 ) {
+      float size1 = mix( 0.035, 0.085, ( r1 - 0.915 ) / 0.085 );
+      float core1 = smoothstep( size1, size1 * 0.15, length( f1 ) );
+      float mag1 = mix( 0.16, 0.52, skyHash( c1 + vec2( 3.1, 19.7 ) ) );
+      float tint1 = skyHash( c1 + vec2( 23.9, 5.2 ) );
+      vec3 scol1 = mix( vec3( 0.72, 0.84, 1.0 ), vec3( 1.0, 0.95, 0.86 ), tint1 );
+      col += scol1 * core1 * mag1 * elevFade * uStars;
+    }
+
+    // Layer 2: sparse brighter stars with occasional tiny 4-point twinkle diamond
+    vec2 g2 = vec2( az * 38.0 + 7.1, elev * 58.0 + 3.4 );
+    vec2 c2 = floor( g2 );
+    vec2 j2 = ( skyHash2( c2 + vec2( 5.5, 13.2 ) ) - 0.5 ) * 0.52;
+    vec2 f2 = fract( g2 ) - 0.5 - j2;
+    float r2 = skyHash( c2 + vec2( 41.7, 17.9 ) );
+    if ( r2 > 0.968 ) {
+      float d2 = length( f2 );
+      float pinpoint = smoothstep( 0.072, 0.012, d2 );
+      float halo2 = smoothstep( 0.19, 0.02, d2 ) * 0.22;
+      float spark = 0.0;
+      if ( r2 > 0.990 ) {
+        float ax = abs( f2.x );
+        float ay = abs( f2.y );
+        spark = ( smoothstep( 0.18, 0.0, ax ) * smoothstep( 0.024, 0.0, ay )
+                + smoothstep( 0.18, 0.0, ay ) * smoothstep( 0.024, 0.0, ax ) ) * 0.55;
+      }
+      float tint2 = skyHash( c2 + vec2( 29.3, 8.8 ) );
+      vec3 scol2 = mix( vec3( 0.78, 0.89, 1.0 ), vec3( 1.0, 0.96, 0.88 ), tint2 );
+      col += scol2 * ( pinpoint * 0.88 + halo2 + spark ) * elevFade * uStars;
     }
   }
 
@@ -943,6 +1002,9 @@ const CLOUD_PALETTES = Object.freeze({
   sunset: { mid: "#f7b2a6", shade: "#9575b4", hi: "#ffe4bc" },
   overcast: { mid: "#d2dce7", shade: "#9eb1c5", hi: "#eef3f8" },
   storm: { mid: "#334155", shade: "#1e293b", hi: "#475569" },
+  night: { mid: "rgba(56, 86, 134, 0.38)", shade: "rgba(18, 30, 56, 0.44)", hi: "rgba(176, 204, 245, 0.34)", wispy: true },
+  dread: { mid: "rgba(58, 52, 86, 0.38)", shade: "rgba(20, 22, 42, 0.46)", hi: "rgba(154, 168, 214, 0.30)", wispy: true },
+  horror: { mid: "rgba(68, 38, 48, 0.38)", shade: "rgba(22, 16, 24, 0.46)", hi: "rgba(166, 132, 150, 0.28)", wispy: true },
 });
 const CLOUD_LOBES = Object.freeze([
   [
@@ -981,45 +1043,71 @@ function getCloudTextures(THREE, theme = "day") {
     const ctx = cv.getContext("2d");
     if (!ctx) return null;
 
-    const drawLobes = (ox, oy, sx, sy, color) => {
-      ctx.fillStyle = color;
+    const drawSoftEllipse = (cx, cy, rx, ry, color) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(rx, ry);
+      const grad = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1);
+      grad.addColorStop(0.0, color);
+      grad.addColorStop(0.55, color);
+      grad.addColorStop(1.0, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      for (const [cx, cy, rx, ry] of lobes) {
-        ctx.moveTo(cx + ox + rx * sx, cy + oy);
-        ctx.ellipse(cx + ox, cy + oy, rx * sx, ry * sy, 0, 0, Math.PI * 2);
-      }
-      ctx.ellipse(128 + ox, 94 + oy, 92 * sx, 16 * sy, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     };
 
-    // 1. Midtone cumulus silhouette
-    drawLobes(0, 0, 1.0, 1.0, pal.mid);
+    if (pal.wispy) {
+      // Soft translucent layered wispy cloud bands for moody night skies
+      for (const [cx, cy, rx, ry] of lobes) {
+        drawSoftEllipse(cx, cy + 8, rx * 1.38, ry * 0.72, pal.shade);
+        drawSoftEllipse(cx - 2, cy + 2, rx * 1.24, ry * 0.62, pal.mid);
+        drawSoftEllipse(cx - 4, cy - 5, rx * 0.96, ry * 0.44, pal.hi);
+      }
+      drawSoftEllipse(128, 86, 118, 22, pal.shade);
+      drawSoftEllipse(122, 74, 102, 14, pal.mid);
+    } else {
+      const drawLobes = (ox, oy, sx, sy, color) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (const [cx, cy, rx, ry] of lobes) {
+          ctx.moveTo(cx + ox + rx * sx, cy + oy);
+          ctx.ellipse(cx + ox, cy + oy, rx * sx, ry * sy, 0, 0, Math.PI * 2);
+        }
+        ctx.ellipse(128 + ox, 94 + oy, 92 * sx, 16 * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+      };
 
-    // 2. Crisp 3-tone shading clipped inside the cloud silhouette
-    ctx.save();
-    ctx.globalCompositeOperation = "source-atop";
-    // Cool shadow band along the underside
-    ctx.fillStyle = pal.shade;
-    ctx.beginPath();
-    ctx.ellipse(128, 108, 124, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Sunlit top-left crest highlight
-    drawLobes(-6, -9, 0.88, 0.82, pal.hi);
-    // Re-punch midtone core to separate crisp highlight band from underside shadow
-    drawLobes(2, 4, 0.9, 0.78, pal.mid);
-    ctx.fillStyle = pal.shade;
-    ctx.beginPath();
-    ctx.ellipse(132, 110, 122, 22, 0, 0, Math.PI * 2);
-    ctx.fill();
+      // 1. Midtone cumulus silhouette
+      drawLobes(0, 0, 1.0, 1.0, pal.mid);
 
-    // Soft bottom feather so cloud bases sit cleanly above horizon haze
-    ctx.globalCompositeOperation = "destination-out";
-    const fade = ctx.createLinearGradient(0, 96, 0, 124);
-    fade.addColorStop(0.0, "rgba(0,0,0,0)");
-    fade.addColorStop(1.0, "rgba(0,0,0,0.85)");
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 96, 256, 32);
-    ctx.restore();
+      // 2. Crisp 3-tone shading clipped inside the cloud silhouette
+      ctx.save();
+      ctx.globalCompositeOperation = "source-atop";
+      // Cool shadow band along the underside
+      ctx.fillStyle = pal.shade;
+      ctx.beginPath();
+      ctx.ellipse(128, 108, 124, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sunlit top-left crest highlight
+      drawLobes(-6, -9, 0.88, 0.82, pal.hi);
+      // Re-punch midtone core to separate crisp highlight band from underside shadow
+      drawLobes(2, 4, 0.9, 0.78, pal.mid);
+      ctx.fillStyle = pal.shade;
+      ctx.beginPath();
+      ctx.ellipse(132, 110, 122, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Soft bottom feather so cloud bases sit cleanly above horizon haze
+      ctx.globalCompositeOperation = "destination-out";
+      const fade = ctx.createLinearGradient(0, 96, 0, 124);
+      fade.addColorStop(0.0, "rgba(0,0,0,0)");
+      fade.addColorStop(1.0, "rgba(0,0,0,0.85)");
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, 96, 256, 32);
+      ctx.restore();
+    }
 
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1058,6 +1146,77 @@ function getSunGlowTexture(THREE) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   sunGlowTexCache.set(THREE, tex);
+  return tex;
+}
+
+const moonGlowTexCache = new WeakMap();
+
+function getMoonGlowTexture(THREE) {
+  if (typeof document === "undefined" || !THREE?.CanvasTexture) return null;
+  if (moonGlowTexCache.has(THREE)) return moonGlowTexCache.get(THREE);
+
+  const size = 512;
+  const cv = document.createElement("canvas");
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return null;
+
+  const half = size * 0.5;
+  // Multi-stop soft atmospheric radial halo
+  const halo = ctx.createRadialGradient(half, half, 0, half, half, half);
+  halo.addColorStop(0.0, "rgba(244, 248, 255, 0.95)");
+  halo.addColorStop(0.09, "rgba(222, 236, 255, 0.62)");
+  halo.addColorStop(0.20, "rgba(154, 188, 238, 0.30)");
+  halo.addColorStop(0.42, "rgba(92, 134, 202, 0.12)");
+  halo.addColorStop(0.72, "rgba(52, 86, 148, 0.04)");
+  halo.addColorStop(1.0, "rgba(32, 56, 108, 0.0)");
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, size, size);
+
+  // Softly feathered pale-silver glowing moon disc
+  const moonR = size * 0.088;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(half, half, moonR, 0, Math.PI * 2);
+  ctx.clip();
+
+  const disc = ctx.createRadialGradient(
+    half - moonR * 0.25,
+    half - moonR * 0.25,
+    moonR * 0.08,
+    half,
+    half,
+    moonR
+  );
+  disc.addColorStop(0.0, "rgba(255, 255, 252, 0.98)");
+  disc.addColorStop(0.68, "rgba(232, 240, 252, 0.96)");
+  disc.addColorStop(1.0, "rgba(186, 206, 236, 0.88)");
+  ctx.fillStyle = disc;
+  ctx.fillRect(half - moonR, half - moonR, moonR * 2, moonR * 2);
+
+  // Subtle painterly lunar maria patches
+  ctx.fillStyle = "rgba(154, 174, 206, 0.22)";
+  ctx.beginPath();
+  ctx.ellipse(half - moonR * 0.22, half - moonR * 0.14, moonR * 0.30, moonR * 0.22, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(half + moonR * 0.26, half + moonR * 0.18, moonR * 0.24, moonR * 0.18, 0.25, 0, Math.PI * 2);
+  ctx.ellipse(half + moonR * 0.12, half - moonR * 0.32, moonR * 0.18, moonR * 0.14, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Gentle limb bloom so the moon disc melts smoothly into its corona
+  const limb = ctx.createRadialGradient(half, half, moonR * 0.82, half, half, moonR * 1.24);
+  limb.addColorStop(0.0, "rgba(238, 246, 255, 0.34)");
+  limb.addColorStop(1.0, "rgba(238, 246, 255, 0.0)");
+  ctx.fillStyle = limb;
+  ctx.beginPath();
+  ctx.arc(half, half, moonR * 1.24, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  moonGlowTexCache.set(THREE, tex);
   return tex;
 }
 
@@ -1614,6 +1773,7 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
           ),
         },
         uStars: { value: initSky.stars },
+        uMoon: { value: initSky.showMoon ? 1.0 : 0.0 },
       }
     : null;
   const skyMat = skyUniforms
@@ -1639,8 +1799,9 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
   skyDome.renderOrder = -10;
   skyDome.frustumCulled = false;
 
-  // Additive sunset sun-glow halo sprite + wide horizon ring of 3-tone cloud sprites (r ~145–185m)
+  // Additive sunset sun-glow halo sprite + night moon disc/halo + wide horizon ring of clouds (r ~145–185m)
   let sunGlow = null;
+  let moonGlow = null;
   let cloudGroup = null;
   const cloudSprites = [];
   if (typeof THREE.Sprite === "function" && typeof THREE.SpriteMaterial === "function") {
@@ -1670,6 +1831,28 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
       sunGlow.scale.set(74, 74, 1);
       sunGlow.visible = false;
       skyDome.add(sunGlow);
+    }
+
+    const moonTex = getMoonGlowTexture(THREE);
+    if (moonTex) {
+      const moonMat = new THREE.SpriteMaterial({
+        map: moonTex,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      });
+      moonGlow = new THREE.Sprite(moonMat);
+      moonGlow.name = "atmosphere-moon-glow";
+      moonGlow.userData.noInk = true;
+      moonGlow.layers?.enable?.(NOINK_LAYER);
+      moonGlow.renderOrder = -9.6;
+      // Positioned in upper-right/upper-center sky band so it reads clearly in 9:16 vertical shots
+      moonGlow.position.set(26, 40, -182);
+      moonGlow.scale.set(58, 58, 1);
+      moonGlow.visible = false;
+      skyDome.add(moonGlow);
     }
 
     const initCloudTheme = initSky.cloudTheme || (initSky.theme === "sunset" || initSky.theme === "overcast" ? initSky.theme : "day");
@@ -1958,6 +2141,7 @@ export function createAtmosphereRig(THREE, scene, moodName = "calm", lightingNam
     cloudGroup,
     cloudSprites,
     sunGlow,
+    moonGlow,
     lastSkyKey: null,
     lastCloudTheme: initSky.theme,
     resolvedSky: initSky,
@@ -2240,6 +2424,7 @@ export function updateAtmosphere(rig, opts = {}) {
         skyInfo.elevDeg[2] * DEG2RAD
       );
       rig.skyUniforms.uStars.value = skyInfo.stars;
+      if (rig.skyUniforms.uMoon) rig.skyUniforms.uMoon.value = skyInfo.showMoon ? 1.0 : 0.0;
     } else if (skyMat?.color?.set) {
       skyMat.color.set(skyInfo.horizonHex);
     }
@@ -2259,6 +2444,13 @@ export function updateAtmosphere(rig, opts = {}) {
           rig.sunGlow.material.color.setRGB(1.0, 1.0, 1.0);
         }
       }
+    }
+  }
+  if (rig.moonGlow) {
+    rig.moonGlow.visible = isOutdoor && Boolean(skyInfo.showMoon);
+    if (rig.moonGlow.visible) {
+      const ms = 58 + Math.sin(t * 0.45) * 0.8;
+      rig.moonGlow.scale.set(ms, ms, 1);
     }
   }
   if (rig.cloudGroup) {
