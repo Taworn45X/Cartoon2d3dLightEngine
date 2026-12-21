@@ -41,7 +41,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "../..");
-const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland", "roblox"];
+const VALID_STYLES = ["2d-sketch", "2d-atmos", "3d-diorama", "2din3dland"];
 const VALID_LOOKS = ["standard", "toon-explainer"];
 const VALID_MACRO_THEMES = ["power_grid", "water_supply", "internet_network", "generic_town"];
 const VALID_MECHANISM_TYPES = [
