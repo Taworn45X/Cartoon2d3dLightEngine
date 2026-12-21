@@ -428,3 +428,124 @@ export function solveTorsoLocalReachIK(
     elbowRotX: +(sol.elbowRotX + elbowSocketOffset).toFixed(6),
   };
 }
+
+/**
+ * Clamp a joint angle (radians) within anatomical `[minAngle, maxAngle]` bounds
+ * to prevent unnatural elbow or knee hyperextension.
+ *
+ * @param {number} angle
+ * @param {number} minAngle
+ * @param {number} maxAngle
+ * @returns {number}
+ */
+export function clampJointAngle(angle, minAngle, maxAngle) {
+  const loRaw = Number.isFinite(Number(minAngle)) ? Number(minAngle) : -Math.PI;
+  const hiRaw = Number.isFinite(Number(maxAngle)) ? Number(maxAngle) : Math.PI;
+  const lo = Math.min(loRaw, hiRaw);
+  const hi = Math.max(loRaw, hiRaw);
+  const a = Number.isFinite(Number(angle)) ? Number(angle) : 0;
+  return clamp(a, lo, hi);
+}
+
+/**
+ * Exponential / critically-damped target smoother matching Roblox
+ * `IKControl.SmoothTime` with optional `Weight` blend (`0..1`).
+ *
+ * @param {number[]|{x:number,y:number,z:number}|null|undefined} prevTarget
+ * @param {number[]|{x:number,y:number,z:number}} desiredTarget
+ * @param {number} dt Elapsed time step in seconds.
+ * @param {number} smoothTime Smoothing time constant in seconds (`<= 0` snaps immediately).
+ * @param {number} [weight=1] Blend weight in `[0, 1]`.
+ * @returns {[number, number, number]} Finite `[x, y, z]` smoothed target.
+ */
+export function smoothIkTarget(prevTarget, desiredTarget, dt, smoothTime, weight = 1) {
+  const desiredRaw = toVec3(desiredTarget);
+  const desired = [
+    Number.isFinite(desiredRaw[0]) ? desiredRaw[0] : 0,
+    Number.isFinite(desiredRaw[1]) ? desiredRaw[1] : 0,
+    Number.isFinite(desiredRaw[2]) ? desiredRaw[2] : 0,
+  ];
+  if (prevTarget == null) {
+    return desired;
+  }
+  const prevRaw = toVec3(prevTarget);
+  const prev = [
+    Number.isFinite(prevRaw[0]) ? prevRaw[0] : desired[0],
+    Number.isFinite(prevRaw[1]) ? prevRaw[1] : desired[1],
+    Number.isFinite(prevRaw[2]) ? prevRaw[2] : desired[2],
+  ];
+
+  const w = clamp01(weight);
+  if (w === 0) return prev;
+
+  const step = Number.isFinite(Number(dt)) ? Number(dt) : 0;
+  const tau = Number.isFinite(Number(smoothTime)) ? Number(smoothTime) : 0;
+  const alpha = tau <= 0 ? 1 : step <= 0 ? 0 : 1 - Math.exp(-step / tau);
+  const blend = alpha * w;
+
+  return [
+    lerp(prev[0], desired[0], blend),
+    lerp(prev[1], desired[1], blend),
+    lerp(prev[2], desired[2], blend),
+  ];
+}
+
+/**
+ * Rotate/project a mid-joint (`elbowPos`) around the shoulder-to-wrist axis
+ * onto the half-plane defined by `polePos`, preserving both upper-limb and
+ * lower-limb lengths.
+ *
+ * @param {number[]|{x:number,y:number,z:number}} elbowPos
+ * @param {number[]|{x:number,y:number,z:number}} shoulderPos
+ * @param {number[]|{x:number,y:number,z:number}} wristPos
+ * @param {number[]|{x:number,y:number,z:number}|null|undefined} polePos
+ * @returns {[number, number, number]} Adjusted finite `[x, y, z]` elbow position.
+ */
+export function applyIkPoleHint(elbowPos, shoulderPos, wristPos, polePos) {
+  const [ex, ey, ez] = toVec3(elbowPos);
+  if (polePos == null) return [ex, ey, ez];
+
+  const [sx, sy, sz] = toVec3(shoulderPos);
+  const [wx, wy, wz] = toVec3(wristPos);
+  const [px, py, pz] = toVec3(polePos);
+
+  const ax = wx - sx;
+  const ay = wy - sy;
+  const az = wz - sz;
+  const axisLen = Math.hypot(ax, ay, az);
+  if (!Number.isFinite(axisLen) || axisLen < 1e-6) return [ex, ey, ez];
+
+  const ux = ax / axisLen;
+  const uy = ay / axisLen;
+  const uz = az / axisLen;
+
+  // Project elbow onto the shoulder->wrist axis
+  const sex = ex - sx;
+  const sey = ey - sy;
+  const sez = ez - sz;
+  const projDist = sex * ux + sey * uy + sez * uz;
+  const qx = sx + projDist * ux;
+  const qy = sy + projDist * uy;
+  const qz = sz + projDist * uz;
+
+  const eRadLen = Math.hypot(ex - qx, ey - qy, ez - qz);
+  if (!Number.isFinite(eRadLen) || eRadLen < 1e-6) return [ex, ey, ez];
+
+  // Perpendicular component of pole vector relative to shoulder->wrist axis
+  const spx = px - sx;
+  const spy = py - sy;
+  const spz = pz - sz;
+  const pDot = spx * ux + spy * uy + spz * uz;
+  const prx = spx - pDot * ux;
+  const pry = spy - pDot * uy;
+  const prz = spz - pDot * uz;
+  const pRadLen = Math.hypot(prx, pry, prz);
+  if (!Number.isFinite(pRadLen) || pRadLen < 1e-6) return [ex, ey, ez];
+
+  const scale = eRadLen / pRadLen;
+  return [
+    qx + prx * scale,
+    qy + pry * scale,
+    qz + prz * scale,
+  ];
+}
