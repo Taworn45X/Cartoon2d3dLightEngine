@@ -1,0 +1,21 @@
+{
+  "title": "ส่งพัสดุผิดห้องตอนตี 3",
+  "style": "2din3dland",
+  "setting": "haunted_corridor",
+  "mood": "horror",
+  "lighting": "dim-backlit",
+  "cast": {
+    "ton": { "character": "char_ton", "outfit": "outfit_street_jacket" },
+    "ploy": { "character": "char_ploy", "outfit": "outfit_cafe_dress" }
+  },
+  "beats": [
+    { "text": "ตีสามแล้ว ต้นยังเหลือพัสดุกล่องสุดท้ายห้อง 404", "speaker": "narrator", "emotion": "dread", "staging": "dialogue" },
+    { "text": "พี่พลอยครับ ห้องนี้มันปิดตายไปแล้วไม่ใช่เหรอ", "speaker": "ton", "emotion": "nervous", "staging": "ots_dialogue" },
+    { "text": "ไม่รู้สิ แค่เอาไปวางหน้าประตูแล้วรีบลงมา!", "speaker": "ploy", "emotion": "angry", "staging": "ots_dialogue", "action": "point_at" },
+    { "text": "แต่เสียงเคาะมันดังมาจากข้างในห้องนะ", "speaker": "ton", "emotion": "shock", "staging": "foreground_stalk", "action": "look_at" },
+    { "text": "แล้วข้างหลังต้น... มีเงาใครยืนถือใบเสร็จอยู่!", "speaker": "ploy", "emotion": "shock", "staging": "ots_dialogue" },
+    { "text": "เฮ้ย! รอด้วยพี่พลอย ต้นไม่ส่งแล้ว!", "speaker": "ton", "emotion": "nervous", "staging": "chase" },
+    { "text": "รีบวิ่งลงบันไดเลย ห้ามหันกลับไปเด็ดขาด!", "speaker": "ploy", "emotion": "angry", "staging": "chase" },
+    { "text": "พอลงมาถึงล็อบบี้... กล่องพัสดุใบเดิมวางรออยู่แล้ว", "speaker": "narrator", "emotion": "dread", "staging": "dialogue" }
+  ]
+}

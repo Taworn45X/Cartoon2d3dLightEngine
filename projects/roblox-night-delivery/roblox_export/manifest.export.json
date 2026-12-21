@@ -1,0 +1,20 @@
+{
+  "title": "ส่งพัสดุผิดห้องตอนตี 3",
+  "style": "roblox",
+  "sourceSkill": "nonlooped/roblox-suite@dd9a1daa/roblox-animation",
+  "lighting": "dim-backlit",
+  "shotCount": 8,
+  "animationKeys": [
+    "idle",
+    "look_at",
+    "point_at",
+    "pointing",
+    "scared",
+    "shocked",
+    "thinking"
+  ],
+  "castIds": [
+    "ton",
+    "ploy"
+  ]
+}

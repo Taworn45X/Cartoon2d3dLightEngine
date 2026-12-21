@@ -273,8 +273,16 @@ export function compileBeatSheet(beatSheet, opts = {}) {
   const mood = beatSheet.mood || "dread";
   const lighting = beatSheet.lighting || "campfire-moon";
   const voice = { ...DEFAULT_VOICE, ...(beatSheet.voice || {}), ...(opts.voice || {}) };
+  const MUSIC_MOOD_ALLOWED = new Set(["dread", "hollow", "calm", "playful", "none"]);
+  const musicMood = MUSIC_MOOD_ALLOWED.has(mood)
+    ? mood
+    : mood === "horror" || mood === "tense" || mood === "urgent"
+      ? "dread"
+      : mood === "warm" || mood === "clinical"
+        ? "calm"
+        : "dread";
   const music = {
-    mood,
+    mood: musicMood,
     level: 0.16,
     hushPauseSec: 1.5,
     ...(beatSheet.music || {}),
