@@ -63,8 +63,8 @@ const WHITE_HUD_FIELDS = Object.freeze([
 const PEAK_EMOTIONS = new Set(["angry", "shock", "shocked", "dread", "terror", "panic"]);
 
 const DEFAULT_VOICE = Object.freeze({
-  provider: "edge",
-  id: "th-TH-NiwatNeural",
+  provider: "kokoro", // Primary: Wayu Kokoro Thai; secondary option: "omnivoice"
+  id: "m_mid_warm",
   rateCharsPerSec: 13.8,
   pitch: "+0Hz",
 });

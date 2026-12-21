@@ -34,3 +34,4 @@ docker run --rm --entrypoint sh -v "${PWD}\projects:/workspace/projects" cartoon
 - Use `staging`: `campfire_circle`, `ots_dialogue`, `foreground_stalk`, `dialogue`, `argue`, `confront`, `chase`, `sit_talk`, `inspect`, `hand_over`, `spill`.
 - For non-preset objects or thrown arcs, pass `propSvg: "assets/svg/<name>.svg"` and (after compile) animate with `from`/`to`/`arcHeight`/`tumble`/`attachTo` (see `references/custom-svg-hud-and-props.md`).
 - Default lighting for night/drama stories: `"campfire-moon"` (warm fire key vs cool moon rim + atmospheric fog).
+- Default voiceover: **`kokoro`** (`m_mid_warm`, primary) with **`omnivoice`** (`narrator_male`, secondary / GPU). Note: stock Docker image only bundles `edge-tts`; run TTS on host Python/venv with Kokoro/OmniVoice when producing finals.
