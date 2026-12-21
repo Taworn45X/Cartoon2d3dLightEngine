@@ -3,7 +3,13 @@ name: lightengine-3d-diorama
 description: Use when building 3D cartoon/story/explainer diorama shorts with compound 3D presets, characters, architecture, or Forma-Pipe models (`style: "3d-diorama"`).
 ---
 
-# LightEngine Style: `3d-diorama`
+# LightEngine Style: `3d-diorama` *(DEPRECATED as standalone style)*
+
+> **DEPRECATED (2026-12-21):** Do not select `style: "3d-diorama"` for new projects. Use:
+> - **`2din3dland`** (`skills/lightengine-2din3dland/SKILL.md`) for Docker 2D-in-3D toon worlds & cinematic storytelling (`campfire-moon`, `back-3q`, `viral-pop`, `compile-beats`, `backdropSvg`).
+> - **`roblox`** (`skills/lightengine-roblox/SKILL.md`) for real **Roblox Studio (Luau)** exports (`export-roblox` CLI, following `nonlooped/roblox-suite@dd9a1daa/roblox-animation`).
+>
+> Internal modules under `styles/3d-diorama/` remain on disk because `styles/2din3dland/` imports shared stage, sky dome, foliage, and IK helpers from them.
 
 Pre-tuned 9:16 Three.js stages with `PCFSoftShadowMap`, compound 3D props (furniture, houses, buildings, vehicles), articulated 3D characters, and `forma-3d` `.glb` support. Follow `lightengine-core` for `init -> validate -> make`.
 
