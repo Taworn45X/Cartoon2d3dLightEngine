@@ -1,0 +1,154 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "character-interaction-proof",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 102,
+  "style": "2din3dland",
+  "mood": "calm",
+  "assets": {
+    "sign-left": "assets/svg/sign-left.svg",
+    "sign-right": "assets/svg/sign-right.svg"
+  },
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural"
+  },
+  "music": {
+    "mood": "none",
+    "level": 0
+  },
+  "cast": {
+    "actor": {
+      "character": "char_ton",
+      "outfit": "outfit_casual_hoodie",
+      "faceStyle": "bean",
+      "actingStyle": "natural"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1_interaction_seq",
+      "key": "s1",
+      "t": "",
+      "sec": 12.0,
+      "silent": true,
+      "talking": false,
+      "sfx": "ding@0.54",
+      "show": "0-2s point left sign, 2-4s look & point right sign, 4-6s lower & reach, 6-7s pick up cup, 7-9s drink, 9-11s put down, 11-12s return to rest",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "props": [
+        {
+          "id": "sign-left",
+          "svg": "assets/svg/sign-left.svg",
+          "x": -0.88,
+          "y": 0,
+          "z": -0.45,
+          "width": 0.59,
+          "height": 1.25,
+          "billboard": true
+        },
+        {
+          "id": "sign-right",
+          "svg": "assets/svg/sign-right.svg",
+          "x": 0.88,
+          "y": 0,
+          "z": -0.45,
+          "width": 0.59,
+          "height": 1.25,
+          "billboard": true
+        },
+        {
+          "id": "table1",
+          "asset": "prop_table@1.0.0",
+          "x": 0.42,
+          "z": 0.14,
+          "scale": 0.62
+        }
+      ],
+      "items": [
+        {
+          "id": "cup1",
+          "type": "coffee_cup",
+          "onProp": "table1",
+          "scale": 1.15
+        }
+      ],
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": -0.26,
+          "z": 0.24,
+          "pose": "idle",
+          "expression": "neutral",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed",
+          "sequence": [
+            {
+              "action": "point_at",
+              "target": "sign-left.label",
+              "start": 0.0,
+              "end": 0.1667
+            },
+            {
+              "action": "look_at",
+              "target": "sign-right",
+              "start": 0.1667,
+              "end": 0.2083
+            },
+            {
+              "action": "point_at",
+              "target": "sign-right.label",
+              "start": 0.2083,
+              "end": 0.3333
+            },
+            {
+              "action": "walk",
+              "from": [-0.26, 0.24],
+              "to": [-0.08, 0.24],
+              "start": 0.3333,
+              "end": 0.5
+            },
+            {
+              "action": "pick_up",
+              "object": "cup1",
+              "start": 0.5,
+              "end": 0.5833,
+              "transferAt": 0.525
+            },
+            {
+              "action": "drink",
+              "object": "cup1",
+              "start": 0.5833,
+              "end": 0.75
+            },
+            {
+              "action": "put_down",
+              "object": "cup1",
+              "onProp": "table1",
+              "start": 0.75,
+              "end": 0.9167,
+              "transferAt": 0.84
+            },
+            {
+              "action": "turn_to",
+              "angle": 0,
+              "start": 0.9167,
+              "end": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

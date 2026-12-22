@@ -8,6 +8,8 @@
  *   setting,      // scene id (e.g. "forest_camp")
  *   mood,         // e.g. "dread" | "tense" | "horror"
  *   lighting,     // e.g. "campfire-moon"
+ *   hudMode?,     // e.g. "minimal" | "off"
+ *   narrativeMode?, // defaults to "story"
  *   cast,         // { [id]: { character, outfit } }
  *   beats: [{
  *     text,
@@ -16,6 +18,12 @@
  *     action?,
  *     staging?,
  *     propSvg?,
+ *     insertSvg?,
+ *     insertMotion?,
+ *     insertSfxText?,
+ *     screenMode?,
+ *     events?,
+ *     svgAnim?,
  *     emphasis?,
  *     pause?,
  *     camera?,
@@ -68,8 +76,8 @@ const WHITE_HUD_FIELDS = Object.freeze([
 const PEAK_EMOTIONS = new Set(["angry", "shock", "shocked", "dread", "terror", "panic"]);
 
 const DEFAULT_VOICE = Object.freeze({
-  provider: "kokoro", // Primary: Wayu Kokoro Thai; secondary option: "omnivoice"
-  id: "m_mid_warm",
+  provider: "omnivoice", // Primary: OmniVoice; secondary option: "kokoro"
+  id: "narrator_male",
   rateCharsPerSec: 13.8,
   pitch: "+0Hz",
 });
@@ -252,6 +260,122 @@ function buildCameraBeats(primaryCamera, durationSec, isPeak, seedIndex) {
   return beats;
 }
 
+function isInlineSvg(value) {
+  return typeof value === "string" && /^\s*<svg[\s>]/i.test(value);
+}
+
+function compileBeatSheetV2(beatSheet, opts = {}) {
+  const aspect = beatSheet.aspect || "9:16";
+  const width = aspect === "16:9" ? 1920 : 1080;
+  const height = aspect === "16:9" ? 1080 : 1920;
+  const style = opts.style || beatSheet.style || "2din3dland";
+  const assets = beatSheet.assets && typeof beatSheet.assets === "object"
+    ? structuredClone(beatSheet.assets)
+    : {};
+  const cast = {};
+  for (const [key, ref] of Object.entries(assets)) {
+    if (typeof ref === "string" && ref.startsWith("cast/")) {
+      cast[key] = { character: ref };
+    }
+  }
+  const voice = { ...DEFAULT_VOICE, ...(beatSheet.voice || {}), ...(opts.voice || {}) };
+
+  const shots = beatSheet.beats.map((beat, i) => {
+    if (!beat || typeof beat !== "object") {
+      throw new Error(`compileBeatSheet (v2): beats[${i}] must be an object.`);
+    }
+    const id = String(beat.id || `s${i + 1}`).trim();
+    const sec = Number(beat.sec);
+    if (!Number.isFinite(sec) || sec <= 0 || sec > 60) {
+      throw new Error(`compileBeatSheet (v2): beats[${i}].sec must be a number in (0, 60].`);
+    }
+    const show = String(beat.show || "").trim();
+    if (!show) {
+      throw new Error(`compileBeatSheet (v2): beats[${i}].show must be a non-empty string.`);
+    }
+
+    const hasScene = beat.scene !== undefined;
+    const hasMontage = beat.montage !== undefined;
+    const hasInsertSvg = beat.insertSvg !== undefined;
+    const modeCount = Number(hasScene) + Number(hasMontage) + Number(hasInsertSvg);
+    if (modeCount !== 1) {
+      throw new Error(
+        `compileBeatSheet (v2): beats[${i}] ("${id}") must specify exactly one of scene, montage, or insertSvg.`
+      );
+    }
+
+    const hasText = typeof beat.text === "string" && beat.text.trim().length > 0;
+    const shot = {
+      id,
+      key: id,
+      t: hasText ? beat.text.trim() : "",
+      sec,
+      show,
+    };
+
+    if (hasText) {
+      const speaker = beat.speaker || "narrator";
+      shot.speaker = speaker;
+    } else {
+      shot.silent = true;
+    }
+
+    if (hasScene) {
+      shot.scene = beat.scene;
+      if (beat.actor !== undefined) {
+        shot.actor = beat.actor;
+        shot.actors = [
+          {
+            id: beat.actor,
+            cast: beat.actor,
+            at: "center",
+            ...(beat.action !== undefined ? { action: beat.action } : {}),
+            ...(beat.target !== undefined ? { target: structuredClone(beat.target) } : {}),
+            ...(hasText && shot.speaker === beat.actor ? {} : { mouth: "closed" }),
+          },
+        ];
+      }
+      if (beat.action !== undefined) shot.action = beat.action;
+      if (beat.target !== undefined) shot.target = structuredClone(beat.target);
+    } else if (hasMontage) {
+      shot.montage = structuredClone(beat.montage);
+      if (beat.actor !== undefined) shot.actor = beat.actor;
+      if (beat.action !== undefined) shot.action = beat.action;
+    } else if (hasInsertSvg) {
+      shot.insertSvg = isInlineSvg(beat.insertSvg) ? beat.insertSvg.trim() : beat.insertSvg;
+    }
+
+    if (beat.foreground !== undefined) shot.foreground = beat.foreground;
+    if (beat.crowd !== undefined) shot.crowd = structuredClone(beat.crowd);
+    if (beat.vfxOverlay !== undefined) shot.vfxOverlay = structuredClone(beat.vfxOverlay);
+    if (beat.hits !== undefined) shot.hits = structuredClone(beat.hits);
+    if (beat.svgAnim !== undefined) shot.svgAnim = structuredClone(beat.svgAnim);
+    if (beat.events !== undefined) shot.events = structuredClone(beat.events);
+
+    for (const hudKey of WHITE_HUD_FIELDS) {
+      delete shot[hudKey];
+    }
+    return shot;
+  });
+
+  return {
+    version: 2,
+    meta: {
+      title: beatSheet.title || "Untitled Story",
+      fps: 30,
+      width,
+      height,
+    },
+    aspect,
+    seed: Number.isInteger(beatSheet.seed) ? beatSheet.seed : 0,
+    style,
+    assets,
+    voice,
+    cast,
+    shots,
+  };
+}
+
 /**
  * Compile a compact beat sheet into a full cinematic `2din3dland` storyboard.
  * Pure & deterministic.
@@ -267,11 +391,16 @@ export function compileBeatSheet(beatSheet, opts = {}) {
   if (!Array.isArray(beatSheet.beats) || beatSheet.beats.length === 0) {
     throw new Error("compileBeatSheet: beatSheet.beats must be a non-empty array.");
   }
+  if (beatSheet.version === 2) {
+    return compileBeatSheetV2(beatSheet, opts);
+  }
 
   const style = opts.style || beatSheet.style || "2din3dland";
   const setting = beatSheet.setting || "forest_camp";
   const mood = beatSheet.mood || "dread";
   const lighting = beatSheet.lighting || "campfire-moon";
+  const narrativeMode = opts.narrativeMode || beatSheet.narrativeMode || "story";
+  const hudMode = opts.hudMode !== undefined ? opts.hudMode : beatSheet.hudMode;
   const voice = { ...DEFAULT_VOICE, ...(beatSheet.voice || {}), ...(opts.voice || {}) };
   const MUSIC_MOOD_ALLOWED = new Set(["dread", "hollow", "calm", "playful", "none"]);
   const musicMood = MUSIC_MOOD_ALLOWED.has(mood)
@@ -343,9 +472,13 @@ export function compileBeatSheet(beatSheet, opts = {}) {
       camera,
     };
 
+    const speaker = beat.speaker || (narrativeMode === "story" ? "narrator" : undefined);
+    if (speaker) shot.speaker = speaker;
+
     if (staging) shot.staging = staging;
 
-    const cameraBeats = buildCameraBeats(camera, durationSec, peak, i);
+    const isInsertShot = camera === "insert" || Boolean(beat.insertSvg);
+    const cameraBeats = isInsertShot ? undefined : buildCameraBeats(camera, durationSec, peak, i);
     if (cameraBeats) shot.cameraBeats = cameraBeats;
 
     const actors = buildActorsForBeat(beat, castIds, staging);
@@ -371,6 +504,13 @@ export function compileBeatSheet(beatSheet, opts = {}) {
     const props = normalizeProps(beat.propSvg, i);
     if (props) shot.props = props;
 
+    if (beat.screenMode !== undefined) shot.screenMode = structuredClone(beat.screenMode);
+    if (beat.insertSvg !== undefined) shot.insertSvg = structuredClone(beat.insertSvg);
+    if (beat.insertMotion !== undefined) shot.insertMotion = beat.insertMotion;
+    if (beat.insertSfxText !== undefined) shot.insertSfxText = structuredClone(beat.insertSfxText);
+    if (beat.events !== undefined) shot.events = structuredClone(beat.events);
+    if (beat.svgAnim !== undefined) shot.svgAnim = structuredClone(beat.svgAnim);
+
     if (Array.isArray(beat.effects) && beat.effects.length > 0) {
       shot.effects = [...beat.effects];
     } else if (beat.effects === undefined && EMBER_LIGHTINGS.has(shotLighting)) {
@@ -395,7 +535,8 @@ export function compileBeatSheet(beatSheet, opts = {}) {
     },
     style,
     mood,
-    narrativeMode: "story",
+    narrativeMode,
+    ...(hudMode !== undefined ? { hudMode } : {}),
     subtitleStyle: "viral-pop",
     voice,
     music,

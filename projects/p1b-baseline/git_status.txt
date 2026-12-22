@@ -1,0 +1,43 @@
+﻿ M Dockerfile
+ M core/audio/sfx.mjs
+ M core/cli.mjs
+ M core/director/compile-beats.mjs
+ M core/qa/validate.mjs
+ M core/render/browser-pipe.mjs
+ M core/render/insert-svg.mjs
+ M core/render/player.html
+ M core/render/shot-timeline.mjs
+ M core/render/subtitles.mjs
+ M styles/2din3dland/camera2d3d.js
+ M styles/2din3dland/engine.js
+ M styles/3d-diorama/character-ik.js
+ M styles/shared-2d/character2d.js
+ M tests/cinematic-camera-dof.test.mjs
+ M tests/compile-beats.test.mjs
+ M tests/story-genre-validate.test.mjs
+?? core/qa/v2-visual-qa.mjs
+?? core/qa/verify-p0-mp4.mjs
+?? core/render/montage-2d.mjs
+?? core/render/shot-events.mjs
+?? core/schemas/
+?? projects/character-design-p1a/
+?? projects/huss-p0-proof/
+?? projects/night-shift-shadow/
+?? projects/p1b-baseline/
+?? projects/test-guardrails-v41/
+?? projects/vending-2am-short/
+?? tests/compile-beats-v2.test.mjs
+?? tests/e2e-p0-repro.mjs
+?? tests/insert-svg-anim.test.mjs
+?? tests/montage-2d.test.mjs
+?? tests/p0-ik-pointing.test.mjs
+?? tests/p0-target-fg-regression.test.mjs
+?? tests/p0-timeline-regression.test.mjs
+?? tests/proxy-profile.test.mjs
+?? tests/shot-events.test.mjs
+?? tests/thai-viral-chunking.test.mjs
+?? tests/up-camera-framing.test.mjs
+?? tests/up-coords-ik.test.mjs
+?? tests/up-draft-speed.test.mjs
+?? tests/up-fg-layout.test.mjs
+?? tests/v2-qa.test.mjs

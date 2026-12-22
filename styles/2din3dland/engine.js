@@ -72,7 +72,7 @@ import {
   updateForegroundFraming,
   createBackgroundCrowd,
 } from "./sightlineAndCrowd.js";
-import { resolveShotWordTimestamps } from "../../core/render/shot-timeline.mjs";
+import { resolveShotWordTimestamps, getActorContinuityFromShotState } from "../../core/render/shot-timeline.mjs";
 import { updateWorldItemCards2D } from "./itemCards2d.js";
 import {
   buildMacroWorldForStage,
@@ -85,7 +85,15 @@ import {
   MACRO_STAGE_CONFIGS,
   interpolateCameraGlide,
 } from "../3d-diorama/stages-macro.js";
-import { resolveActorIkTarget } from "../3d-diorama/character-ik.js";
+import { resolveActorIkTarget, checkPointingRay } from "../3d-diorama/character-ik.js";
+export { checkPointingRay };
+import { computeCharacterRigMetrics, computeActingLocalOffsets } from "../shared-2d/character2d.js";
+import {
+  planActionActing,
+  blendExpressionParams,
+  resolveActingMode,
+  resolveActingStyle,
+} from "../shared-animation/acting-planner.js";
 import { projectContactToCard } from "./interaction-contact.js";
 import {
   resolvePropGlbUrl,
@@ -169,12 +177,17 @@ let activeShotId = null;
 let defaultMoodName = "calm";
 let defaultLightingName = null;
 let storyboardSeed = 1;
+let storyboardAssets = null;
+let storyboardCast = null;
 let storyboardHasCastOrSpeakers = false;
+let activeActingMode = "preview";
 let viewportWidth = 1080;
 let viewportHeight = 1920;
 let speechEnvelope = null;
 let speechEnvelopeFps = 30;
 let lastInteractionSnapshot = null;
+let lastContinuityState = null;
+let lastDebugAnchors = [];
 let activeBaseDir = "";
 let activeAssetRoot = "";
 let twoToneWorldMaterials = new Set();
@@ -217,6 +230,44 @@ function classifyCutoutInkRecursive(node) {
     }
   }
   return found;
+}
+
+export function attenuateActingForCamera(actingState, camName) {
+  if (!actingState?.active) return actingState;
+  const name = typeof camName === "string" ? camName.trim().toLowerCase() : "";
+  const isEcu = name === "extreme-close-up";
+  const isClose =
+    name === "close-up" ||
+    name === "close-left" ||
+    name === "close-right" ||
+    name === "over-shoulder-left" ||
+    name === "over-shoulder-right";
+  if (!isEcu && !isClose) return actingState;
+  const hipScale = isEcu ? 0.15 : 0.5;
+  const hipCap = isEcu ? 0.004 : 0.025;
+  const torsoScale = isEcu ? 0.25 : 0.65;
+  const headTiltScale = isEcu ? 0.35 : 0.7;
+  const headTiltCap = isEcu ? 0.035 : 0.12;
+  const gazeScale = isEcu ? 0.4 : 0.85;
+  const rawHip = Number(actingState.hipShiftX);
+  const rawTorso = Number(actingState.torsoLeanOffset);
+  const rawHeadTilt = Number(actingState.headTiltOffset);
+  const rawGazeX = Number(actingState.gazeBiasX);
+  const safeHip = Number.isFinite(rawHip) ? rawHip : 0;
+  const safeTorso = Number.isFinite(rawTorso) ? rawTorso : 0;
+  const safeHeadTilt = Number.isFinite(rawHeadTilt) ? rawHeadTilt : 0;
+  const safeGazeX = Number.isFinite(rawGazeX) ? rawGazeX : 0;
+  const clampedHip = Math.max(-hipCap, Math.min(hipCap, safeHip * hipScale));
+  const clampedTorso = safeTorso * torsoScale;
+  const clampedHeadTilt = Math.max(-headTiltCap, Math.min(headTiltCap, safeHeadTilt * headTiltScale));
+  const clampedGazeX = Math.max(-1, Math.min(1, safeGazeX * gazeScale));
+  return {
+    ...actingState,
+    hipShiftX: +clampedHip.toFixed(6),
+    torsoLeanOffset: +clampedTorso.toFixed(6),
+    ...(actingState.headTiltOffset !== undefined ? { headTiltOffset: +clampedHeadTilt.toFixed(6) } : {}),
+    ...(actingState.gazeBiasX !== undefined ? { gazeBiasX: +clampedGazeX.toFixed(6) } : {}),
+  };
 }
 
 const CLOSE_BILLBOARD_CAMERAS = new Set([
@@ -923,6 +974,11 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
       rotationY: placement.rotationY,
       scale: resolved.scale,
       height: Number(resolved.look?.body?.height ?? 1.0),
+      look: resolved.look,
+      rigMetrics: computeCharacterRigMetrics(resolved.look, {
+        actorScale: resolved.scale,
+        faceStyle: actor.faceStyle || resolved.look?.face?.style || null,
+      }),
       actor,
     });
     actorObjects.set(actorId, rig);
@@ -1011,8 +1067,53 @@ export async function init(root, storyboard, timing, opts = {}) {
     dispose();
   }
 
+  const urlParams =
+    typeof window !== "undefined" && window.location?.search
+      ? new URLSearchParams(window.location.search)
+      : null;
+  const injectedProfile =
+    typeof window !== "undefined" ? window.__LIGHTENGINE_DATA__?.renderProfile || null : null;
+  const isProxy = Boolean(
+    opts?.proxy ||
+      injectedProfile?.proxy ||
+      urlParams?.get("proxy") === "1" ||
+      urlParams?.get("proxy") === "true"
+  );
+  const rawRasterW = Number(
+    opts?.rasterWidth ?? injectedProfile?.rasterWidth ?? urlParams?.get("rasterWidth")
+  );
+  const rawRasterH = Number(
+    opts?.rasterHeight ?? injectedProfile?.rasterHeight ?? urlParams?.get("rasterHeight")
+  );
+  const rasterWidth =
+    Number.isFinite(rawRasterW) && rawRasterW > 0
+      ? Math.round(rawRasterW)
+      : isProxy
+        ? viewportWidth > viewportHeight
+          ? 480
+          : 270
+        : viewportWidth;
+  const rasterHeight =
+    Number.isFinite(rawRasterH) && rawRasterH > 0
+      ? Math.round(rawRasterH)
+      : isProxy
+        ? viewportWidth > viewportHeight
+          ? 270
+          : 480
+        : viewportHeight;
+
   defaultMoodName = storyboard?.mood || "calm";
   storyboardSeed = Number(storyboard?.seed ?? 1);
+  storyboardAssets = storyboard?.assets && typeof storyboard.assets === "object" ? storyboard.assets : null;
+  storyboardCast =
+    storyboard?.voice?.cast && typeof storyboard.voice.cast === "object"
+      ? storyboard.voice.cast
+      : storyboard?.cast && typeof storyboard.cast === "object"
+        ? storyboard.cast
+        : null;
+  activeActingMode = resolveActingMode(
+    opts?.actingMode ?? injectedProfile?.actingMode ?? urlParams?.get("actingMode")
+  );
   storyboardHasCastOrSpeakers = Boolean(
     (storyboard?.voice?.cast && Object.keys(storyboard.voice.cast).length > 0) ||
     (Array.isArray(storyboard?.shots) && storyboard.shots.some((s) => typeof s?.speaker === "string" && s.speaker.trim()))
@@ -1024,13 +1125,13 @@ export async function init(root, storyboard, timing, opts = {}) {
   speechEnvelopeFps = Number(timing?.speechEnvelopeFps || storyboard?.meta?.fps || 30);
 
   renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !isProxy,
     preserveDrawingBuffer: true,
     alpha: false,
     powerPreference: "high-performance",
   });
   renderer.setPixelRatio(1);
-  renderer.setSize(viewportWidth, viewportHeight, false);
+  renderer.setSize(rasterWidth, rasterHeight, false);
   renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1038,22 +1139,42 @@ export async function init(root, storyboard, timing, opts = {}) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const maxAnisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() ?? 16);
-  const isDraft = Boolean(opts?.draft || viewportWidth <= 540);
+  const isDraft = Boolean(
+    isProxy ||
+      opts?.draft ||
+      injectedProfile?.draft ||
+      urlParams?.get("draft") === "1" ||
+      rasterWidth <= 540
+  );
   isDraftMode = isDraft;
-  enableBloomMode = opts?.enableBloom !== false;
+  enableBloomMode = !isProxy && opts?.enableBloom !== false;
   configurePaintQuality({ maxAnisotropy, draft: isDraft });
   configureWorldQuality({ maxAnisotropy, draft: isDraft });
   configureTextures3dQuality({ maxAnisotropy, draft: isDraft });
 
-  postPipeline = createPostPipeline({
-    THREE,
-    renderer,
-    width: viewportWidth,
-    height: viewportHeight,
-    draft: isDraft,
-    enableBloom: enableBloomMode,
-  });
-  setSkipToonInkEdges(Boolean(postPipeline?.active));
+  if (isProxy) {
+    // Proxy mode skips heavy post-FX (InkPass, LensBlurPass DOF, Bloom) and renders straight to the small drawingBuffer
+    postPipeline = null;
+    setSkipToonInkEdges(false);
+  } else {
+    postPipeline = createPostPipeline({
+      THREE,
+      renderer,
+      width: rasterWidth,
+      height: rasterHeight,
+      draft: isDraft,
+      enableBloom: enableBloomMode,
+    });
+    setSkipToonInkEdges(Boolean(postPipeline?.active));
+  }
+
+  const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+  const dbWidth = gl?.drawingBufferWidth ?? renderer.domElement?.width ?? rasterWidth;
+  const dbHeight = gl?.drawingBufferHeight ?? renderer.domElement?.height ?? rasterHeight;
+  const actualPixelRatio = typeof renderer.getPixelRatio === "function" ? renderer.getPixelRatio() : 1;
+  console.log(
+    `[2din3dland] init drawingBuffer=${dbWidth}x${dbHeight} logical=${viewportWidth}x${viewportHeight} pixelRatio=${actualPixelRatio} proxy=${isProxy} draft=${isDraft} postFX=${Boolean(postPipeline?.active)}`
+  );
 
   root.innerHTML = "";
   if (root.style && (!root.style.position || root.style.position === "static")) {
@@ -1362,6 +1483,8 @@ export function seek(t, shot, ctx = {}) {
   const moodName = shot?.mood || defaultMoodName;
   const lightingName = shot?.lighting || defaultLightingName;
   lastInteractionSnapshot = null;
+  lastContinuityState = ctx?.continuityState || null;
+  lastDebugAnchors = [];
 
   // Update mood, lighting, and atmosphere first so camera direction is fresh
   const effects = Array.isArray(shot?.effects) ? shot.effects : [];
@@ -1457,6 +1580,8 @@ export function seek(t, shot, ctx = {}) {
     const navMap = getStageNavMap(itemStage.name);
     const leftPortal = navMap?.portals?.find((pt) => pt.side === "left") || null;
     const hasLeftEntrance = Boolean(leftPortal);
+    const camEvalActingMode =
+      evalCtx?.actingMode !== undefined ? resolveActingMode(evalCtx.actingMode) : activeActingMode;
     const bounds = trackActiveSubjectBounds(solved, {
       actorBasePlacements: itemObj?.actorBasePlacements,
       propPlacements: itemObj?.propPlacements,
@@ -1465,6 +1590,11 @@ export function seek(t, shot, ctx = {}) {
       fallbackTarget: itemStageCfg.baseTarget,
       indoor: isIndoorItem,
       hasLeftEntrance,
+      continuityState: evalCtx?.continuityState || null,
+      useContinuity:
+        camEvalActingMode === "preview" ||
+        shotObj?.continuity === "continue" ||
+        Boolean(evalCtx?.continuityState?.explicitContinue),
     });
 
     const charCount = itemObj ? itemObj.actorObjects.size : 0;
@@ -1682,7 +1812,7 @@ export function seek(t, shot, ctx = {}) {
     scene,
     camera,
     fgFramingRig,
-    activeShotObj?.foreground || "none",
+    resolveForegroundMode(activeShotObj?.foreground, storyboardAssets),
     subjectBounds,
     t
   );
@@ -1767,11 +1897,21 @@ export function seek(t, shot, ctx = {}) {
     whipBlurVec = [vx, vy];
   }
 
-  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const camRight3D = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  if (camRight3D.lengthSq() > 1e-6) camRight3D.normalize();
+  else camRight3D.set(1, 0, 0);
+  const camUp3D = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  if (camUp3D.lengthSq() > 1e-6) camUp3D.normalize();
+  else camUp3D.set(0, 1, 0);
+  const camForward3D = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (camForward3D.lengthSq() > 1e-6) camForward3D.normalize();
+  else camForward3D.set(0, 0, -1);
+
+  const camRight = camRight3D.clone();
   camRight.y = 0;
   if (camRight.lengthSq() > 1e-6) camRight.normalize();
   else camRight.set(1, 0, 0);
-  const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const camForward = camForward3D.clone();
   camForward.y = 0;
   if (camForward.lengthSq() > 1e-6) camForward.normalize();
   else camForward.set(0, 0, -1);
@@ -2039,11 +2179,35 @@ export function seek(t, shot, ctx = {}) {
           : speechAmp;
 
       // Determine screen-relative facing, back-view, and local eye gaze for 2D character drawing
+      const effectiveActingMode =
+        ctx?.actingMode !== undefined ? resolveActingMode(ctx.actingMode) : activeActingMode;
+      const shotContinuity = ctx?.continuityState || null;
+      const rawActorCont = shotContinuity
+        ? getActorContinuityFromShotState(shotContinuity, actorId, actorBase?.cast || null)
+        : null;
+      const useP1cContinuity = Boolean(
+        rawActorCont &&
+        !shotContinuity.reset &&
+        (effectiveActingMode === "preview" || activeShotObj?.continuity === "continue" || shotContinuity.explicitContinue)
+      );
+      const actorContinuity = useP1cContinuity ? rawActorCont : null;
+      const hasOwnDef = (obj, k) =>
+        Boolean(obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, k) && obj[k] !== undefined);
+      const hasExplicitLookAt = hasOwnDef(actorBase, "lookAt");
+      const hasExplicitFacing =
+        hasOwnDef(actorBase, "facingDir") ||
+        (typeof actorBase?.facing === "string" &&
+          (actorBase.facing.toLowerCase().includes("left") || actorBase.facing.toLowerCase().includes("right")));
+
       actorForward.set(Math.sin(st.rotationY), 0, Math.cos(st.rotationY));
       const dotRight = actorForward.dot(camRight);
       const dotForward = actorForward.dot(camForward);
       const dead = st.isWalking ? 0.14 : 0.35;
-      const facingDir = Math.abs(dotRight) <= dead ? 1 : dotRight < 0 ? -1 : 1;
+      const baseFacingDir = Math.abs(dotRight) <= dead ? 1 : dotRight < 0 ? -1 : 1;
+      const facingDir =
+        !hasExplicitFacing && Math.abs(dotRight) <= dead && actorContinuity?.facingDir
+          ? actorContinuity.facingDir
+          : baseFacingDir;
       const inVehicle =
         st.activeAction === "ride_moto" || st.pose === "ride_moto"
           ? "moto"
@@ -2057,12 +2221,14 @@ export function seek(t, shot, ctx = {}) {
           : st.lookAtYaw;
       const headYaw = st.rotationY + (leadLookAtYaw || 0);
       const headDotRight = Math.sin(headYaw) * camRight.x + Math.cos(headYaw) * camRight.z;
-      let derivedLookAt = actorBase?.lookAt || null;
+      let derivedLookAt = hasExplicitLookAt
+        ? (actorBase.lookAt || null)
+        : (actorContinuity?.lookAt || null);
       if (frontView && Math.abs(dotRight) <= 0.35) {
         derivedLookAt = "camera";
       } else if (derivedLookAt === "camera") {
-        derivedLookAt = null;
-      } else if (Math.abs(headDotRight) > 0.18) {
+        derivedLookAt = hasExplicitLookAt ? null : "camera";
+      } else if (Math.abs(headDotRight) > 0.18 && (hasExplicitLookAt || !actorContinuity?.lookAt)) {
         const screenLook = headDotRight < 0 ? -1 : 1;
         derivedLookAt = screenLook * facingDir > 0 ? "right" : "left";
       } else if (derivedLookAt === "left" || derivedLookAt === "right") {
@@ -2091,7 +2257,7 @@ export function seek(t, shot, ctx = {}) {
         st.activeAction === "approach_run" ||
         st.pose === "walking" ||
         st.pose === "running";
-      if (!actorBase?.lookAt && !frontView && !isMovingLocomotion) {
+      if (!hasExplicitLookAt && !actorContinuity?.lookAt && !frontView && !isMovingLocomotion) {
         if (actorEntries.length >= 2) {
           if (!isDesignatedSpeaker && speakerActorId && solved.actorStates.has(speakerActorId)) {
             const spk = solved.actorStates.get(speakerActorId);
@@ -2118,7 +2284,14 @@ export function seek(t, shot, ctx = {}) {
         }
       }
 
-      let effectiveExpression = actorBase?.expression || null;
+      const hasExplicitExpression = hasOwnDef(actorBase, "expression") || hasOwnDef(actorBase, "emotion");
+      let effectiveExpression =
+        actorBase?.expression ||
+        actorBase?.emotion ||
+        (!hasExplicitExpression ? actorContinuity?.emotion : null) ||
+        null;
+      let prevExpressionBeat = effectiveExpression || "neutral";
+      let exprBeatProgress = 1;
       const exprBeats = Array.isArray(activeShotObj?.actors?.[idx]?.expressionBeats)
         ? activeShotObj.actors[idx].expressionBeats
         : Array.isArray(actorBase?.expressionBeats)
@@ -2126,9 +2299,13 @@ export function seek(t, shot, ctx = {}) {
           : null;
       if (exprBeats && exprBeats.length > 0) {
         const sortedBeats = [...exprBeats].sort((a, b) => Number(a.at ?? 0) - Number(b.at ?? 0));
+        const blendDurU = Math.min(0.18, 0.22 / Math.max(0.25, Number(shotDuration) || 1));
         for (const eb of sortedBeats) {
-          if (progress >= Number(eb.at ?? 0) && eb.expression) {
+          const ebAt = Number(eb.at ?? 0);
+          if (progress >= ebAt && eb.expression) {
+            prevExpressionBeat = effectiveExpression || "neutral";
             effectiveExpression = eb.expression;
+            exprBeatProgress = blendDurU > 1e-4 ? Math.max(0, Math.min(1, (progress - ebAt) / blendDurU)) : 1;
           }
         }
       }
@@ -2176,13 +2353,20 @@ export function seek(t, shot, ctx = {}) {
         }
       }
 
-      const fallbackHold = actorBase?.hold && !managedItemTypes.has(actorBase.hold) ? actorBase.hold : null;
+      const hasExplicitHold = hasOwnDef(actorBase, "hold");
+      const fallbackHold =
+        actorBase?.hold && !managedItemTypes.has(actorBase.hold)
+          ? actorBase.hold
+          : (!hasExplicitHold && actorContinuity?.heldItem && !managedItemTypes.has(actorContinuity.heldItem)
+              ? actorContinuity.heldItem
+              : null);
       let holdItem = activeBridgeActors.has(actorId) ? null : (actorHeldItem.get(actorId) || fallbackHold);
       if (actorBase) {
         for (const step of normalizeActorSteps(actorBase, item.actorBasePlacements.get(actorId))) {
           const dur = Math.max(0.001, step.end - step.start);
           if ((step.type === "drop_spill" && progress >= step.start + dur * 0.15) ||
-              ((step.type === "throw_at" || step.type === "splash_throw") && progress >= step.start + dur * 0.35)) {
+              ((step.type === "throw_at" || step.type === "splash_throw") && progress >= step.start + dur * 0.35) ||
+              ((step.type === "put_down" || step.type === "drop" || step.type === "release" || step.type === "discard") && progress >= step.start + dur * 0.5)) {
             holdItem = null;
             break;
           }
@@ -2207,6 +2391,60 @@ export function seek(t, shot, ctx = {}) {
         }
       }
       const isBackView = pose === "back-view" || Boolean(actorBase?.silhouette);
+  const bodyHeightScaled = Number(baseMeta?.height ?? 1.0) * baseScale;
+      const rigMetrics = baseMeta?.rigMetrics || computeCharacterRigMetrics(baseMeta?.look, {
+        actorScale: baseScale,
+        faceStyle: actorBase?.faceStyle || baseMeta?.look?.face?.style || null,
+        pose: st.pose,
+        action: st.activeAction,
+      });
+      const ox = Number(item.group.position?.x || 0);
+      const oy = Number(item.group.position?.y || 0);
+      const oz = Number(item.group.position?.z || 0);
+      const frameW = Math.max(1, Number(ctx?.layoutTargets?.frame?.width || viewportWidth));
+      const frameH = Math.max(1, Number(ctx?.layoutTargets?.frame?.height || viewportHeight));
+      let rawIkTarget = st.activeTarget ?? st.target ?? actorBase?.target ?? activeShotObj?.target ?? null;
+      if (rawIkTarget === null && !hasOwnDef(actorBase, "target") && !hasOwnDef(activeShotObj, "target") && actorContinuity?.target != null) {
+        const carriedTgt = actorContinuity.target;
+        if (Array.isArray(carriedTgt)) {
+          rawIkTarget = [...carriedTgt];
+        } else if (typeof carriedTgt === "string") {
+          const carriedLayout = lookupLayoutTarget(ctx?.layoutTargets, carriedTgt);
+          const hasWorldRef =
+            item.propPlacements?.has(carriedTgt) ||
+            solved.actorStates?.has(carriedTgt) ||
+            (Array.isArray(activeShotObj?.mechanisms) && activeShotObj.mechanisms.some((m) => m && (m.id === carriedTgt || carriedTgt.startsWith(`${m.id}.`))));
+          if (hasWorldRef || (carriedLayout?.rect && !carriedLayout?.missingAnchor) || !carriedTgt.includes(".")) {
+            rawIkTarget = carriedTgt;
+          }
+        }
+      }
+      const layoutTargetEntry = lookupLayoutTarget(ctx?.layoutTargets, rawIkTarget);
+      const resolvedIkTarget =
+        typeof rawIkTarget === "string"
+          ? resolveNamedIkTargetPos(
+              rawIkTarget,
+              { x: st.x, y: yFinal, z: st.z },
+              activeShotObj || effectiveItemShot,
+              {
+                assets: storyboardAssets,
+                camPos: camera?.position,
+                camRight: camRight3D,
+                camUp: camUp3D,
+                camForward: camForward3D,
+                fovDeg: camera?.fov,
+                aspect: camera?.aspect || (viewportWidth / viewportHeight),
+                layoutTargets: ctx?.layoutTargets || null,
+                overlayRect: actorBase?.overlayRect ?? activeShotObj?.overlayRect ?? ctx?.foregroundOverlay ?? null,
+                side: actorBase?.side || actorBase?.hand || null,
+                verticalFrac: actorBase?.verticalFrac,
+                bodyHeight: bodyHeightScaled,
+                shoulderY: rigMetrics.world.shoulderY,
+                actorStates: solved.actorStates,
+                propPlacements: item.propPlacements,
+              }
+            ) ?? rawIkTarget
+          : rawIkTarget;
       const ikRaw = resolveActorIkTarget(
         {
           ...st,
@@ -2215,35 +2453,213 @@ export function seek(t, shot, ctx = {}) {
           z: st.z,
           rotationY: st.rotationY,
           side: actorBase?.side || actorBase?.hand,
+          target: resolvedIkTarget,
+          activeTarget: resolvedIkTarget,
         },
         activeShotObj || effectiveItemShot,
         progress,
         t,
         {
           durationSec: shotDuration,
-          bodyHeight: Number(baseMeta?.height ?? 1.0) * baseScale,
+          bodyHeight: bodyHeightScaled,
+          camRight: camRight3D,
           actorStates: solved.actorStates,
           propPlacements: item.propPlacements,
         }
       );
+
+      // P1-B preview acting plan (strictly bypassed in legacy mode).
+      let actingState = null;
+      let actingStyleUsed = null;
+      if (effectiveActingMode === "preview") {
+        const castDef =
+          (actorBase?.cast && storyboardCast?.[actorBase.cast]) ||
+          storyboardCast?.[actorId] ||
+          null;
+        actingStyleUsed = resolveActingStyle(
+          actorBase?.actingStyle || castDef?.actingStyle || activeShotObj?.actingStyle || actorContinuity?.actingStyle || "natural"
+        );
+        const durSec = Math.max(0.001, Number(shotDuration) || 1);
+        const sortedSteps = actorBase
+          ? normalizeActorSteps(actorBase, baseMeta).sort((a, b) => a.start - b.start)
+          : [];
+        let activeStepIdx = -1;
+        for (let si = 0; si < sortedSteps.length; si++) {
+          const step = sortedSteps[si];
+          if (progress >= step.start && progress <= step.end + 1e-6) {
+            activeStepIdx = si;
+          }
+        }
+        const activeStep = activeStepIdx >= 0 ? sortedSteps[activeStepIdx] : null;
+        const prevStep = activeStepIdx > 0 ? sortedSteps[activeStepIdx - 1] : null;
+        const nextStep = activeStepIdx >= 0 && activeStepIdx + 1 < sortedSteps.length ? sortedSteps[activeStepIdx + 1] : null;
+        const plannedAction =
+          activeStep?.type ||
+          (ikRaw?.active && ikRaw.mode === "point_at" ? "point_at" : null) ||
+          animAction ||
+          (st.isWalking ? "walk" : pose || "idle");
+        const stepStartSec = activeStep ? activeStep.start * durSec : 0;
+        const stepEndSec = activeStep ? activeStep.end * durSec : durSec;
+        const tLocalSec = progress * durSec;
+        const rawIntensity = actorBase?.acting?.intensity ?? activeShotObj?.acting?.intensity;
+        actingState = planActionActing({
+          action: plannedAction,
+          start: stepStartSec,
+          end: stepEndSec,
+          t: tLocalSec,
+          markers: Array.isArray(activeStep?.markers)
+            ? activeStep.markers
+            : Array.isArray(activeShotObj?.markers)
+              ? activeShotObj.markers
+              : undefined,
+          emotion: effectiveExpression,
+          expression: effectiveExpression,
+          prevAction: prevStep?.type || actorContinuity?.prevAction || null,
+          nextAction: nextStep?.type || actorContinuity?.nextAction || null,
+          actingStyle: actingStyleUsed,
+          intensity: rawIntensity,
+          hasHold: Boolean(holdItem),
+          isSitting: pose === "sitting" || animAction === "sit_talk",
+          isRunning:
+            animAction === "run" ||
+            animAction === "running" ||
+            animAction === "approach_run" ||
+            pose === "running",
+          isSpeaker: talking,
+          facingDir,
+          actingMode: "preview",
+        });
+        if (actingState?.active && exprBeatProgress < 0.999 && prevExpressionBeat !== effectiveExpression) {
+          const exprBlend = blendExpressionParams(prevExpressionBeat, effectiveExpression || "neutral", exprBeatProgress);
+          actingState = {
+            ...actingState,
+            exprBlend,
+            browLift: Math.max(-1, Math.min(1, Number(actingState.browLift || 0) * 0.4 + Number(exprBlend.browLift || 0) * 0.6)),
+            mouthCorner: Math.max(-1, Math.min(1, Number(actingState.mouthCorner || 0) * 0.4 + Number(exprBlend.mouthCorner || 0) * 0.6)),
+          };
+        }
+        actingState = attenuateActingForCamera(actingState, camState?.cameraTrace?.preset || camName);
+      }
+
+      const computeTransformedShoulderWorld = (useFrontArm, fDir) => {
+        const localShX = useFrontArm ? rigMetrics.local.shR : rigMetrics.local.shL;
+        if (!actingState?.active) {
+          const wShX = (useFrontArm ? rigMetrics.world.rightShoulderX : rigMetrics.world.leftShoulderX) * fDir;
+          return [
+            ox + st.x + camRight3D.x * wShX,
+            oy + yFinal + rigMetrics.world.shoulderY,
+            oz + st.z + camRight3D.z * wShX,
+          ];
+        }
+        const isSittingNow = pose === "sitting" || animAction === "sit_talk";
+        const isRunningNow =
+          animAction === "run" ||
+          animAction === "running" ||
+          animAction === "approach_run" ||
+          pose === "running";
+        const off = computeActingLocalOffsets(actingState, {
+          facingDir: fDir,
+          torsoW: rigMetrics.local.torsoW,
+          allowContrapposto: !isSittingNow && !isRunningNow && !st.isWalking && !inVehicle,
+        });
+        const leanRad = ((Number(actorBase?.leanDeg) || 0) * Math.PI) / 180 + off.torsoLeanRad;
+        const shrugLiftPx = Math.max(0, Math.min(1, Number(actorBase?.shoulderShrug) || 0)) * 14;
+        const shTilt = useFrontArm ? off.shoulderTiltPx : -off.shoulderTiltPx;
+        const localShY = rigMetrics.local.armShoulderY - shrugLiftPx - off.shoulderLiftPx + shTilt;
+        const hipYLocal = rigMetrics.local.hipY;
+        const rx = localShX;
+        const ry = localShY - hipYLocal;
+        const cL = Math.cos(leanRad);
+        const sL = Math.sin(leanRad);
+        const finalLocalX = (off.hipShiftLocalX + rx * cL - ry * sL) * off.stretchX;
+        const finalLocalY = (hipYLocal + rx * sL + ry * cL) * off.squashY;
+        const screenShX = finalLocalX * fDir * rigMetrics.pxToM;
+        const screenShY = -finalLocalY * rigMetrics.pxToM;
+        return [
+          ox + st.x + camRight3D.x * screenShX,
+          oy + yFinal + screenShY,
+          oz + st.z + camRight3D.z * screenShX,
+        ];
+      };
+
       let effectiveIk = null;
       let effectiveFacingDir = facingDir;
+      let activeShoulderWorld = null;
+      let activeTargetRectNorm = layoutTargetEntry?.rect || null;
+      const missingAnchor = Boolean(layoutTargetEntry?.missingAnchor);
       if (ikRaw.active && ikRaw.targetPos && ikRaw.shoulderPos) {
-        const ikScreenDx =
+        const targetWorldPt = [
+          ox + ikRaw.targetPos[0],
+          oy + ikRaw.targetPos[1],
+          oz + ikRaw.targetPos[2],
+        ];
+        // Refine facing direction & exact rendered shoulder/aimAngle2D in aspect-correct pixel space
+        const prelimDx =
           (ikRaw.targetPos[0] - ikRaw.shoulderPos[0]) * camRight.x +
           (ikRaw.targetPos[2] - ikRaw.shoulderPos[2]) * camRight.z;
-        const ikScreenDy = ikRaw.targetPos[1] - ikRaw.shoulderPos[1];
+        const prelimDy = ikRaw.targetPos[1] - ikRaw.shoulderPos[1];
+        let aimAngle2D = Math.atan2(prelimDy, prelimDx);
+        if (!actorBase?.facing && Math.abs(dotRight) <= 0.35) {
+          effectiveFacingDir = prelimDx < -0.05 ? -1 : 1;
+        }
+        const computeActiveShoulderWorld = (aimRad) => {
+          const useFrontArm = Math.cos(aimRad) * effectiveFacingDir >= -0.25;
+          return computeTransformedShoulderWorld(useFrontArm, effectiveFacingDir);
+        };
+
+        activeShoulderWorld = computeActiveShoulderWorld(aimAngle2D);
+        // Project exact shoulder and target center to output-normalized coords for true aspect-corrected angle
+        let targetNormCenter = activeTargetRectNorm
+          ? {
+              x: activeTargetRectNorm.x + activeTargetRectNorm.w * 0.5,
+              y: activeTargetRectNorm.y + activeTargetRectNorm.h * 0.5,
+            }
+          : null;
+        if (!targetNormCenter) {
+          const tProj = projectWorldPoint(targetWorldPt[0], targetWorldPt[1], targetWorldPt[2]);
+          if (tProj.visible || Number.isFinite(tProj.x)) {
+            targetNormCenter = { x: tProj.x / viewportWidth, y: tProj.y / viewportHeight };
+          }
+        }
+        if (targetNormCenter) {
+          for (let iter = 0; iter < 2; iter++) {
+            const sProj = projectWorldPoint(
+              activeShoulderWorld[0],
+              activeShoulderWorld[1],
+              activeShoulderWorld[2]
+            );
+            const sxPx = (sProj.x / viewportWidth) * frameW;
+            const syPx = (sProj.y / viewportHeight) * frameH;
+            const txPx = targetNormCenter.x * frameW;
+            const tyPx = targetNormCenter.y * frameH;
+            if (Math.hypot(txPx - sxPx, tyPx - syPx) > 1e-3) {
+              aimAngle2D = Math.atan2(-(tyPx - syPx), txPx - sxPx);
+              activeShoulderWorld = computeActiveShoulderWorld(aimAngle2D);
+            }
+          }
+        }
+
+        // Steer eyes toward pointing target when not explicitly overridden
+        if (!actorBase?.lookAt && ikRaw.mode === "point_at") {
+          const screenLook = Math.cos(aimAngle2D) < -0.1 ? -1 : Math.cos(aimAngle2D) > 0.1 ? 1 : 0;
+          if (screenLook !== 0) {
+            derivedLookAt = screenLook * effectiveFacingDir > 0 ? "right" : "left";
+          }
+        }
+
         effectiveIk = {
           ...ikRaw,
-          aimAngle2D: Math.atan2(ikScreenDy, ikScreenDx),
+          shoulderPos: [
+            +(activeShoulderWorld[0] - ox).toFixed(4),
+            +(activeShoulderWorld[1] - oy).toFixed(4),
+            +(activeShoulderWorld[2] - oz).toFixed(4),
+          ],
+          aimAngle2D: +aimAngle2D.toFixed(6),
         };
         if (ikRaw.mode === "grab_hold") {
           rig.faceCamera(camera.position);
           const contact = projectContactToCard(THREE, camera, item.group, rig.cardMesh, ikRaw.targetPos);
           if (contact) effectiveIk.handCardPosition = contact;
-        }
-        if (!actorBase?.facing && Math.abs(dotRight) <= 0.35) {
-          effectiveFacingDir = ikScreenDx < -0.05 ? -1 : 1;
         }
       }
       const sideDotThresh = (animAction === "hand_over" || animAction === "receive") ? 0.88 : 0.72;
@@ -2289,6 +2705,7 @@ export function seek(t, shot, ctx = {}) {
         lightAngle: Math.atan2(-keyDir.y, sunDirViewX),
         submerge: Number(actorBase?.submerge ?? 0),
         ik: effectiveIk,
+        acting: actingState,
       });
       rig.setCardShade?.({
         lighting: lightingName,
@@ -2309,6 +2726,170 @@ export function seek(t, shot, ctx = {}) {
       } else {
         rig.cardMesh.position.set(0, 0, 0);
       }
+
+      const feetPos = [+(ox + st.x).toFixed(4), +(oy + yFinal).toFixed(4), +(oz + st.z).toFixed(4)];
+      const shoulderPos = activeShoulderWorld
+        ? [+activeShoulderWorld[0].toFixed(4), +activeShoulderWorld[1].toFixed(4), +activeShoulderWorld[2].toFixed(4)]
+        : effectiveIk?.shoulderPos
+          ? [+(ox + effectiveIk.shoulderPos[0]).toFixed(4), +(oy + effectiveIk.shoulderPos[1]).toFixed(4), +(oz + effectiveIk.shoulderPos[2]).toFixed(4)]
+          : actingState?.active
+            ? computeTransformedShoulderWorld(true, effectiveFacingDir).map((n) => +n.toFixed(4))
+            : [+(ox + st.x).toFixed(4), +(oy + yFinal + rigMetrics.world.shoulderY).toFixed(4), +(oz + st.z).toFixed(4)];
+      const targetPosWorld = effectiveIk?.targetPos
+        ? [+(ox + effectiveIk.targetPos[0]).toFixed(4), +(oy + effectiveIk.targetPos[1]).toFixed(4), +(oz + effectiveIk.targetPos[2]).toFixed(4)]
+        : null;
+      let handPosWorld = null;
+      let fingertipPosWorld = null;
+      let shoulderNorm = null;
+      let handNorm = null;
+      let fingertipNorm = null;
+      const shProj = projectWorldPoint(shoulderPos[0], shoulderPos[1], shoulderPos[2]);
+      if (Number.isFinite(shProj.x) && Number.isFinite(shProj.y)) {
+        shoulderNorm = {
+          x: +(shProj.x / viewportWidth).toFixed(5),
+          y: +(shProj.y / viewportHeight).toFixed(5),
+        };
+      }
+      if (effectiveIk?.active) {
+        const aim = Number(effectiveIk.aimAngle2D ?? 0);
+        const reachBase =
+          effectiveIk.mode === "point_at"
+            ? rigMetrics.world.armReach * 0.92
+            : effectiveIk.mode === "grab_hold"
+              ? rigMetrics.world.armReach * 0.80
+              : rigMetrics.world.armReach * 0.82;
+        const fingerLen = effectiveIk.mode === "point_at" ? rigMetrics.world.pointFingerLen : 0;
+        const rawDirX = Math.cos(aim);
+        const rawDirY = Math.sin(aim);
+        const ikBlend =
+          actingState?.active && !actingState.gripLocked && Number.isFinite(Number(actingState.ikWeight))
+            ? Math.max(0, Math.min(1, Number(actingState.ikWeight)))
+            : 1;
+        // Blend hand endpoint from rest (hanging downward along -camUp) to target arm direction
+        const restDx = (rawDirX >= 0 ? 1 : -1) * 0.14 * reachBase;
+        const restDy = -0.92 * reachBase;
+        const handDx = restDx + (rawDirX * reachBase - restDx) * ikBlend;
+        const handDy = restDy + (rawDirY * reachBase - restDy) * ikBlend;
+        const tipScale = ikBlend >= 0.08 ? fingerLen : 0;
+        handPosWorld = [
+          +(shoulderPos[0] + camRight3D.x * handDx + camUp3D.x * handDy).toFixed(4),
+          +(shoulderPos[1] + camRight3D.y * handDx + camUp3D.y * handDy).toFixed(4),
+          +(shoulderPos[2] + camRight3D.z * handDx + camUp3D.z * handDy).toFixed(4),
+        ];
+        fingertipPosWorld = [
+          +(handPosWorld[0] + (camRight3D.x * rawDirX + camUp3D.x * rawDirY) * tipScale).toFixed(4),
+          +(handPosWorld[1] + (camRight3D.y * rawDirX + camUp3D.y * rawDirY) * tipScale).toFixed(4),
+          +(handPosWorld[2] + (camRight3D.z * rawDirX + camUp3D.z * rawDirY) * tipScale).toFixed(4),
+        ];
+        const hProj = projectWorldPoint(handPosWorld[0], handPosWorld[1], handPosWorld[2]);
+        const fProj = projectWorldPoint(fingertipPosWorld[0], fingertipPosWorld[1], fingertipPosWorld[2]);
+        if (Number.isFinite(hProj.x) && Number.isFinite(hProj.y)) {
+          handNorm = { x: +(hProj.x / viewportWidth).toFixed(5), y: +(hProj.y / viewportHeight).toFixed(5) };
+        }
+        if (Number.isFinite(fProj.x) && Number.isFinite(fProj.y)) {
+          fingertipNorm = { x: +(fProj.x / viewportWidth).toFixed(5), y: +(fProj.y / viewportHeight).toFixed(5) };
+        }
+      }
+      const projectWorldRectM = (centerYOffsetM, halfWM, halfHM) => {
+        const cx = ox + st.x;
+        const cy = oy + yFinal + centerYOffsetM;
+        const cz = oz + st.z;
+        const p0 = projectWorldPoint(
+          cx - camRight3D.x * halfWM - camUp3D.x * halfHM,
+          cy - camRight3D.y * halfWM - camUp3D.y * halfHM,
+          cz - camRight3D.z * halfWM - camUp3D.z * halfHM
+        );
+        const p1 = projectWorldPoint(
+          cx + camRight3D.x * halfWM + camUp3D.x * halfHM,
+          cy + camRight3D.y * halfWM + camUp3D.y * halfHM,
+          cz + camRight3D.z * halfWM + camUp3D.z * halfHM
+        );
+        const minX = Math.min(p0.x, p1.x);
+        const maxX = Math.max(p0.x, p1.x);
+        const minY = Math.min(p0.y, p1.y);
+        const maxY = Math.max(p0.y, p1.y);
+        return {
+          x: Math.round(minX * 100) / 100,
+          y: Math.round(minY * 100) / 100,
+          w: Math.round(Math.max(0, maxX - minX) * 100) / 100,
+          h: Math.round(Math.max(0, maxY - minY) * 100) / 100,
+        };
+      };
+      const pxRectToNorm = (r) => ({
+        x: +(r.x / viewportWidth).toFixed(5),
+        y: +(r.y / viewportHeight).toFixed(5),
+        w: +(r.w / viewportWidth).toFixed(5),
+        h: +(r.h / viewportHeight).toFixed(5),
+      });
+      const faceRect = projectWorldRectM(
+        rigMetrics.world.faceCenterY,
+        rigMetrics.world.faceWidth * 0.5,
+        rigMetrics.world.faceHeight * 0.5
+      );
+      const eyesRect = projectWorldRectM(
+        rigMetrics.world.eyesCenterY,
+        rigMetrics.world.eyesHalfW,
+        rigMetrics.world.eyesHalfH
+      );
+      const mouthRect = projectWorldRectM(
+        rigMetrics.world.mouthCenterY,
+        rigMetrics.world.mouthHalfW,
+        rigMetrics.world.mouthHalfH
+      );
+      lastDebugAnchors.push({
+        id: actorId,
+        screenSpace: "output-normalized",
+        faceRect,
+        eyesRect,
+        mouthRect,
+        faceRectNorm: pxRectToNorm(faceRect),
+        eyesRectNorm: pxRectToNorm(eyesRect),
+        mouthRectNorm: pxRectToNorm(mouthRect),
+        shoulderPos,
+        handPos: handPosWorld,
+        fingertipPos: fingertipPosWorld,
+        targetPos: targetPosWorld,
+        shoulderNorm,
+        handNorm,
+        fingertipNorm,
+        targetRectNorm: activeTargetRectNorm,
+        aimAngle2D: effectiveIk ? effectiveIk.aimAngle2D : null,
+        missingAnchor,
+        cameraTrace: camState?.cameraTrace || null,
+        feetPos,
+        actingState: actingState?.active
+          ? {
+              active: true,
+              mode: actingState.mode,
+              phase: actingState.phase,
+              ikWeight: actingState.ikWeight,
+              actingStyle: actingStyleUsed,
+              hipShiftX: actingState.hipShiftX,
+              torsoLeanOffset: actingState.torsoLeanOffset,
+              headTiltOffset: actingState.headTiltOffset,
+              browLift: actingState.browLift,
+              mouthCorner: actingState.mouthCorner,
+              squashY: actingState.squashY,
+              stretchX: actingState.stretchX,
+              debugTag: actingState.debugTag,
+            }
+          : null,
+        continuity: actorContinuity
+          ? {
+              carryoverActive: Boolean(actorContinuity.carryoverActive),
+              sourceShotId: actorContinuity.sourceShotId,
+              sourceShotKind: actorContinuity.sourceShotKind,
+              heldItem: holdItem || null,
+              prevAction: actorContinuity.prevAction,
+              nextAction: actorContinuity.nextAction,
+              lookAt: derivedLookAt,
+              emotion: effectiveExpression,
+              facingDir: effectiveFacingDir,
+              actingStyle: actingStyleUsed || actorContinuity.actingStyle || null,
+              target: rawIkTarget,
+            }
+          : null,
+      });
     });
 
     for (const entry of item.actorWorlds.values()) {
@@ -2659,11 +3240,14 @@ export function getActiveState() {
     doors,
     items,
     preconditionErrors: lastInteractionSnapshot?.preconditionErrors || [],
+    continuity: lastContinuityState,
   };
 }
 
 export function dispose() {
   setSkipToonInkEdges(false);
+  activeActingMode = "preview";
+  storyboardCast = null;
   if (postPipeline) {
     postPipeline.dispose();
     postPipeline = null;
@@ -2753,6 +3337,8 @@ export function dispose() {
   subjectRoot = null;
   stagesRoot = null;
   lastInteractionSnapshot = null;
+  lastContinuityState = null;
+  lastDebugAnchors = [];
   if (renderer) {
     renderer.dispose?.();
     renderer = null;
@@ -2760,7 +3346,292 @@ export function dispose() {
   scene = null;
   camera = null;
   atmosphereRig = null;
+  storyboardAssets = null;
   storyboardHasCastOrSpeakers = false;
+}
+
+export function isAssetForegroundKey(foreground, assets) {
+  if (typeof foreground !== "string") return false;
+  const key = foreground.trim();
+  if (!key || key === "none" || key === "auto") return false;
+  return Boolean(assets && typeof assets === "object" && Object.prototype.hasOwnProperty.call(assets, key));
+}
+
+export function resolveForegroundMode(foreground, assets) {
+  return isAssetForegroundKey(foreground, assets) ? "none" : (foreground || "none");
+}
+
+export function getDebugAnchors() {
+  return lastDebugAnchors.map((a) => ({
+    id: a.id,
+    screenSpace: a.screenSpace || "output-normalized",
+    faceRect: a.faceRect ? { ...a.faceRect } : null,
+    eyesRect: a.eyesRect ? { ...a.eyesRect } : null,
+    mouthRect: a.mouthRect ? { ...a.mouthRect } : null,
+    faceRectNorm: a.faceRectNorm ? { ...a.faceRectNorm } : null,
+    eyesRectNorm: a.eyesRectNorm ? { ...a.eyesRectNorm } : null,
+    mouthRectNorm: a.mouthRectNorm ? { ...a.mouthRectNorm } : null,
+    shoulderPos: a.shoulderPos ? [...a.shoulderPos] : null,
+    handPos: a.handPos ? [...a.handPos] : null,
+    fingertipPos: a.fingertipPos ? [...a.fingertipPos] : null,
+    targetPos: a.targetPos ? [...a.targetPos] : null,
+    shoulderNorm: a.shoulderNorm ? { ...a.shoulderNorm } : null,
+    handNorm: a.handNorm ? { ...a.handNorm } : null,
+    fingertipNorm: a.fingertipNorm ? { ...a.fingertipNorm } : null,
+    targetRectNorm: a.targetRectNorm ? { ...a.targetRectNorm } : null,
+    aimAngle2D: a.aimAngle2D ?? null,
+    missingAnchor: Boolean(a.missingAnchor),
+    cameraTrace: a.cameraTrace || null,
+    feetPos: a.feetPos ? [...a.feetPos] : null,
+    actingState: a.actingState ? { ...a.actingState } : null,
+  }));
+}
+
+export function lookupLayoutTarget(layoutTargets, rawTarget) {
+  if (!layoutTargets || typeof layoutTargets !== "object" || typeof rawTarget !== "string") return null;
+  const trimmed = rawTarget.trim();
+  if (!trimmed) return null;
+  const targets = layoutTargets.targets && typeof layoutTargets.targets === "object" ? layoutTargets.targets : {};
+  if (Object.prototype.hasOwnProperty.call(targets, trimmed)) {
+    return { ...targets[trimmed], key: trimmed, missingAnchor: false };
+  }
+  const dot = trimmed.indexOf(".");
+  if (dot > 0) {
+    const baseKey = trimmed.slice(0, dot);
+    if (Object.prototype.hasOwnProperty.call(targets, baseKey)) {
+      return { ...targets[baseKey], key: trimmed, fallbackFrom: baseKey, missingAnchor: true };
+    }
+  }
+  return null;
+}
+
+export function unprojectNormalizedTargetToPlane({
+  normX,
+  normY,
+  planeOrigin,
+  camPos,
+  camRight,
+  camUp,
+  camForward,
+  fovDeg = 54,
+  aspect = 1080 / 1920,
+}) {
+  const cx = Number(normX);
+  const cy = Number(normY);
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+  const cp = normalizeBasisVec3(camPos, [0, 1.5, 5]);
+  const cPosArr = Array.isArray(camPos)
+    ? [Number(camPos[0] ?? 0), Number(camPos[1] ?? 1.5), Number(camPos[2] ?? 5)]
+    : camPos && typeof camPos === "object"
+      ? [Number(camPos.x ?? 0), Number(camPos.y ?? 1.5), Number(camPos.z ?? 5)]
+      : cp;
+  const right = normalizeBasisVec3(camRight, [1, 0, 0]);
+  const fwd = normalizeBasisVec3(camForward, [0, 0, -1]);
+  const up = normalizeBasisVec3(camUp, [0, 1, 0]);
+  const po = Array.isArray(planeOrigin)
+    ? [Number(planeOrigin[0] ?? 0), Number(planeOrigin[1] ?? 1.1), Number(planeOrigin[2] ?? 0)]
+    : [Number(planeOrigin?.x ?? 0), Number(planeOrigin?.y ?? 1.1), Number(planeOrigin?.z ?? 0)];
+  const relX = po[0] - cPosArr[0];
+  const relY = po[1] - cPosArr[1];
+  const relZ = po[2] - cPosArr[2];
+  const depth = Math.max(0.25, relX * fwd[0] + relY * fwd[1] + relZ * fwd[2]);
+  const ndcX = cx * 2 - 1;
+  const ndcY = 1 - cy * 2;
+  const safeFov = Math.max(10, Math.min(140, Number(fovDeg ?? 54)));
+  const safeAspect = Math.max(0.25, Number(aspect ?? 1080 / 1920));
+  const tanHalfV = Math.tan((safeFov * Math.PI) / 360);
+  const tanHalfH = tanHalfV * safeAspect;
+  const ox = ndcX * depth * tanHalfH;
+  const oy = ndcY * depth * tanHalfV;
+  return [
+    +(cPosArr[0] + fwd[0] * depth + right[0] * ox + up[0] * oy).toFixed(4),
+    +(cPosArr[1] + fwd[1] * depth + right[1] * ox + up[1] * oy).toFixed(4),
+    +(cPosArr[2] + fwd[2] * depth + right[2] * ox + up[2] * oy).toFixed(4),
+  ];
+}
+
+function normalizeBasisVec3(v, fallback) {
+  if (!v || typeof v !== "object") return [...fallback];
+  const x = Array.isArray(v) ? Number(v[0]) : Number(v.x);
+  const y = Array.isArray(v) ? Number(v[1] ?? 0) : Number(v.y ?? 0);
+  const z = Array.isArray(v) ? Number(v[2]) : Number(v.z);
+  const fx = Number.isFinite(x) ? x : fallback[0];
+  const fy = Number.isFinite(y) ? y : fallback[1];
+  const fz = Number.isFinite(z) ? z : fallback[2];
+  const len = Math.hypot(fx, fy, fz);
+  return len > 1e-6 ? [fx / len, fy / len, fz / len] : [...fallback];
+}
+
+function cross3(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function parseOverlayRect(rect) {
+  if (!rect || typeof rect !== "object") return null;
+  const rawLeft = rect.left ?? rect.x;
+  const rawTop = rect.top ?? rect.y;
+  const rawW = rect.width ?? rect.w;
+  const rawH = rect.height ?? rect.h;
+  const left = Number(rawLeft);
+  const top = Number(rawTop);
+  const width = Number(rawW);
+  const height = Number(rawH);
+  if (
+    !Number.isFinite(left) ||
+    !Number.isFinite(top) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { left, top, width, height };
+}
+
+export function resolveNamedIkTargetPos(rawTarget, actorState, shot, opts = {}) {
+  if (Array.isArray(rawTarget) && rawTarget.length >= 3) {
+    const x = Number(rawTarget[0]);
+    const y = Number(rawTarget[1]);
+    const z = Number(rawTarget[2]);
+    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? [x, y, z] : null;
+  }
+  if (typeof rawTarget !== "string") return null;
+  const trimmed = rawTarget.trim();
+  if (!trimmed) return null;
+
+  const dot = trimmed.indexOf(".");
+  const baseKey = dot > 0 ? trimmed.slice(0, dot) : trimmed;
+  const anchorName = dot > 0 ? trimmed.slice(dot + 1) : null;
+
+  // 1. Registered 3D prop placement (exact key or baseKey before ".")
+  const propMap = opts?.propPlacements;
+  if (propMap && typeof propMap.get === "function") {
+    const prop = propMap.get(trimmed) || propMap.get(baseKey);
+    if (prop) {
+      const yOffset = anchorName === "label" ? 0.95 : 0.65;
+      return [
+        +(Number(prop.x ?? 0)).toFixed(4),
+        +(Number(prop.y ?? 0) + yOffset).toFixed(4),
+        +(Number(prop.z ?? 0)).toFixed(4),
+      ];
+    }
+  }
+
+  // 2. Registered actor state (exact key or baseKey before ".")
+  const actorMap = opts?.actorStates;
+  if (actorMap && typeof actorMap.get === "function") {
+    const other = actorMap.get(trimmed) || actorMap.get(baseKey);
+    if (other) {
+      return [
+        +(Number(other.x ?? 0)).toFixed(4),
+        +(Number(other.y ?? 0) + 1.05).toFixed(4),
+        +(Number(other.z ?? 0)).toFixed(4),
+      ];
+    }
+  }
+
+  // 3. Shared layoutTargets entry (exact camera unprojection onto actor's shoulder plane)
+  const layoutHit = lookupLayoutTarget(opts?.layoutTargets, trimmed);
+  if (layoutHit?.rect && opts?.camPos) {
+    const lr = layoutHit.rect;
+    const bodyH = Math.max(0.4, Number(opts?.bodyHeight ?? actorState?.bodyHeight ?? 1.0));
+    const shY = Number.isFinite(Number(opts?.shoulderY))
+      ? Number(actorState?.y ?? 0) + Number(opts.shoulderY)
+      : Number(actorState?.y ?? 0) + 1.02 * bodyH;
+    const projected = unprojectNormalizedTargetToPlane({
+      normX: lr.x + lr.w * 0.5,
+      normY: lr.y + lr.h * 0.5,
+      planeOrigin: [Number(actorState?.x ?? 0), shY, Number(actorState?.z ?? 0)],
+      camPos: opts.camPos,
+      camRight: opts?.camRight,
+      camUp: opts?.camUp,
+      camForward: opts?.camForward,
+      fovDeg: opts?.fovDeg,
+      aspect: opts?.aspect,
+    });
+    if (projected) return projected;
+  }
+
+  // 4. Custom foreground SVG overlay asset fallback (e.g. unit tests without live camera)
+  const assets = opts?.assets || null;
+  const fgKey = typeof shot?.foreground === "string" ? shot.foreground.trim() : "";
+  const isForegroundMatch = Boolean(fgKey && fgKey === baseKey);
+  const isAssetMatch = Boolean(
+    assets && typeof assets === "object" && Object.prototype.hasOwnProperty.call(assets, baseKey)
+  );
+  if (isForegroundMatch || isAssetMatch) {
+    const ax = Number(actorState?.x ?? 0);
+    const ay = Number(actorState?.y ?? 0);
+    const az = Number(actorState?.z ?? 0);
+    const bodyH = Math.max(0.4, Number(opts?.bodyHeight ?? actorState?.bodyHeight ?? 1.0));
+    const shoulderY = ay + 1.02 * bodyH;
+
+    // Build orthonormal camera basis (camRight, camUp, camForward)
+    const camRightVec = normalizeBasisVec3(opts?.camRight, [1, 0, 0]);
+    const camForwardVec = opts?.camForward
+      ? normalizeBasisVec3(opts.camForward, [0, 0, -1])
+      : normalizeBasisVec3(cross3([0, 1, 0], camRightVec), [0, 0, -1]);
+    const camUpVec = opts?.camUp
+      ? normalizeBasisVec3(opts.camUp, [0, 1, 0])
+      : normalizeBasisVec3(cross3(camRightVec, camForwardVec), [0, 1, 0]);
+    const towardCamVec = [-camForwardVec[0], -camForwardVec[1], -camForwardVec[2]];
+
+    const overlayRect = parseOverlayRect(opts?.overlayRect);
+    let side = opts?.side === "left" || opts?.side === "right" ? opts.side : null;
+    let sideDist;
+    if (overlayRect) {
+      const cx = overlayRect.left + overlayRect.width * 0.5;
+      if (!side) side = cx >= 0.5 ? "right" : "left";
+      const horizNorm = (cx - 0.5) * 2;
+      sideDist = horizNorm * 2.2 * Math.max(0.7, bodyH);
+    } else {
+      if (!side) side = "left";
+      const sign = side === "right" ? 1 : -1;
+      const baseDist = anchorName === "label" ? 1.15 : 1.0;
+      sideDist = sign * baseDist;
+    }
+
+    let vFrac;
+    if (opts?.verticalFrac !== undefined && Number.isFinite(Number(opts.verticalFrac))) {
+      vFrac = Number(opts.verticalFrac);
+    } else if (overlayRect) {
+      const anchorV =
+        anchorName === "top"
+          ? 0.15
+          : anchorName === "label"
+            ? 0.35
+            : anchorName === "bottom"
+              ? 0.85
+              : 0.5;
+      vFrac = overlayRect.top + overlayRect.height * anchorV;
+    } else {
+      vFrac =
+        anchorName === "top"
+          ? 0.22
+          : anchorName === "label"
+            ? 0.36
+            : anchorName === "bottom"
+              ? 0.78
+              : 0.48;
+    }
+
+    const verticalSpan = 1.4 * bodyH;
+    const upOffset = (0.5 - vFrac) * verticalSpan;
+    const towardCamDist = 0.35;
+
+    return [
+      +(ax + camRightVec[0] * sideDist + camUpVec[0] * upOffset + towardCamVec[0] * towardCamDist).toFixed(4),
+      +(shoulderY + camRightVec[1] * sideDist + camUpVec[1] * upOffset + towardCamVec[1] * towardCamDist).toFixed(4),
+      +(az + camRightVec[2] * sideDist + camUpVec[2] * upOffset + towardCamVec[2] * towardCamDist).toFixed(4),
+    ];
+  }
+
+  return null;
 }
 
 export function resolveActorDesignatedSpeaker({
@@ -2828,4 +3699,4 @@ export function evaluatePropWindowScale(showAt, hideAt, progress) {
   };
 }
 
-export default { init, seek, getSubjectBounds, getActiveState, projectWorldPoint, dispose };
+export default { init, seek, getSubjectBounds, getActiveState, getDebugAnchors, projectWorldPoint, checkPointingRay, dispose };

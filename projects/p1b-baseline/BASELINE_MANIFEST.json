@@ -1,0 +1,122 @@
+{
+    "schema":  "p1b-baseline-manifest-v1",
+    "captured_at_utc":  "2026-12-21T16:27:58Z",
+    "repo_root":  "D:/AgentWorkSpace/Projectindeveloper/Cartoon2d3dLightEngine",
+    "git":  {
+                "head":  "e77e16d4463ac740bc7418114b72057e57372ae7",
+                "dirty_status_entries":  43,
+                "modified_tracked":  17,
+                "untracked_status_entries":  26,
+                "untracked_files_expanded":  108
+            },
+    "docker_image":  {
+                         "tag":  "cartoon2d3d-lightengine:latest",
+                         "id":  "sha256:af7106ce05d074aea801c7cbeadb082c232120c474e4fa4091db6fcaae31fec1",
+                         "repo_digests":  [
+                                              "cartoon2d3d-lightengine@sha256:af7106ce05d074aea801c7cbeadb082c232120c474e4fa4091db6fcaae31fec1"
+                                          ],
+                         "created":  "2026-12-21T16:12:53.581689096Z"
+                     },
+    "baseline_tests":  {
+                           "command":  "docker run --rm --network none --entrypoint sh -v styles,core,tests,scripts,projects,skills:ro cartoon2d3d-lightengine:latest -c \"node --test tests/*.test.mjs\"",
+                           "exit_code":  0,
+                           "tests":  394,
+                           "suites":  0,
+                           "pass":  394,
+                           "fail":  0,
+                           "cancelled":  0,
+                           "skipped":  0,
+                           "todo":  0,
+                           "duration_ms":  6502.106082,
+                           "log_file":  "baseline_tests.txt"
+                       },
+    "directory_checks":  {
+                             "scripts_exists":  true,
+                             "scripts_files":  [
+                                                   "generate-10-stories.mjs",
+                                                   "render-stage-gallery.mjs"
+                                               ],
+                             "character_design_p1a_exists":  true,
+                             "character_design_p1a_files":  [
+                                                                {
+                                                                    "file":  "generate_p1a_sheet.mjs",
+                                                                    "bytes":  8076
+                                                                },
+                                                                {
+                                                                    "file":  "p1a_comparison_color.png",
+                                                                    "bytes":  294586
+                                                                },
+                                                                {
+                                                                    "file":  "p1a_comparison_grayscale.png",
+                                                                    "bytes":  239111
+                                                                }
+                                                            ]
+                         },
+    "archived_artifacts":  [
+                               {
+                                   "file":  "baseline_tests.txt",
+                                   "bytes":  95539,
+                                   "sha256":  "46675c1f70c33d7ac281e29716bb579c7115fe40f97d068054c88c92530f1abd"
+                               },
+                               {
+                                   "file":  "beats.json",
+                                   "bytes":  5543,
+                                   "sha256":  "908ba50c6a4c168dc5423f7728e9b1f3369aa66a538e1fe30c81cec4175fb542"
+                               },
+                               {
+                                   "file":  "git_diff.patch",
+                                   "bytes":  186035,
+                                   "sha256":  "5c691c6c8fb71e258f0ab65a456a254cd1b5c814fc7fe52cd1962915c1d84e82"
+                               },
+                               {
+                                   "file":  "git_head.txt",
+                                   "bytes":  45,
+                                   "sha256":  "64d6aa40dbe17acce66600a26178753bf2f44f42f6493cfc74996a726bd2d303"
+                               },
+                               {
+                                   "file":  "git_status.txt",
+                                   "bytes":  1369,
+                                   "sha256":  "9f3ef2c36f3472d852b56ebd765c2c509e7c5712e4c8547b0342486d1aa3526c"
+                               },
+                               {
+                                   "file":  "huss-p0-proof-SYSFIX-draft.mp4",
+                                   "bytes":  901697,
+                                   "sha256":  "a372b759de657a91a0c42502c08c284e0fa4f11ec75d333ba93d9465ec3ce81c"
+                               },
+                               {
+                                   "file":  "image_digest.txt",
+                                   "bytes":  3013,
+                                   "sha256":  "4cb0ea7fc96e646a11b6f1613eb3089443321dc7708a5cb2c96c489fa607715e"
+                               },
+                               {
+                                   "file":  "mp4_qa_report.json",
+                                   "bytes":  3014,
+                                   "sha256":  "96d2b26ee27f3d578b240b02bf02e3b803d3198c8130bd95fa7c1ca5f97eca44"
+                               },
+                               {
+                                   "file":  "mp4_s2_1p25s.png",
+                                   "bytes":  494126,
+                                   "sha256":  "05fceec957ccc16eb51c2e00860f436426f6e0b3e3ffe0bc95aafbbdb59b0ac7"
+                               },
+                               {
+                                   "file":  "mp4_s7_8p50s.png",
+                                   "bytes":  330473,
+                                   "sha256":  "bb691ea7ccab99c6afa03eed2829e0610c1a00c778a3bcec68ed624195f1acfe"
+                               },
+                               {
+                                   "file":  "repro_sys_v2.json",
+                                   "bytes":  6072,
+                                   "sha256":  "c461d2e1fd26b44e3b36db4620f727c8936f78620fc071c9404e0171432e397b"
+                               },
+                               {
+                                   "file":  "storyboard.json",
+                                   "bytes":  6716,
+                                   "sha256":  "2e2bf1a193a768e4a7c6d95ad5d484d7696accf827c22f52ea76c599552acb39"
+                               },
+                               {
+                                   "file":  "untracked_files.txt",
+                                   "bytes":  5678,
+                                   "sha256":  "3cc9236c8e94e16711e6f4e89b8a2c1afc6dab276e931561f8d3a6e6ca7c57b2"
+                               }
+                           ]
+}

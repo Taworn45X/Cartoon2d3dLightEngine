@@ -1,0 +1,74 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "character-body-motion-proof",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 103,
+  "style": "2din3dland",
+  "mood": "calm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural"
+  },
+  "music": {
+    "mood": "none",
+    "level": 0
+  },
+  "cast": {
+    "actor": {
+      "character": "char_ton",
+      "outfit": "outfit_casual_hoodie",
+      "faceStyle": "bean",
+      "actingStyle": "natural"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1_body_motion",
+      "key": "s1",
+      "t": "",
+      "sec": 10.0,
+      "silent": true,
+      "talking": false,
+      "sfx": "footstep@0.28",
+      "show": "Plain stage locked camera: idle weight shift -> walk -> sudden stop -> turn around",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": -0.58,
+          "z": 0.16,
+          "pose": "idle",
+          "expression": "neutral",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed",
+          "sequence": [
+            {
+              "action": "walk",
+              "from": [-0.58, 0.16],
+              "to": [0.58, 0.16],
+              "start": 0.22,
+              "end": 0.6
+            },
+            {
+              "action": "turn_to",
+              "angle": -1.57,
+              "start": 0.76,
+              "end": 0.96
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

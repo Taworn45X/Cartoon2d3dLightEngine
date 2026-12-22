@@ -172,3 +172,115 @@ test("validateStoryboard rejects invalid insertSvg, insertMotion, and insertSfxT
     assert.ok(badSfxItems.errors.some((e) => e.includes("insertSfxText[1].color")));
   });
 });
+
+test("validateStoryboard accepts valid shot.events and rejects invalid ones", () => {
+  const valid = validateStoryboard(
+    makeBaseStoryboard({
+      events: [
+        { type: "light-dip", at: 0.22, dur: 0.08, intensity: 0.8 },
+        { type: "blackout", at: 0.75, dur: 0.14, intensity: 0.92 },
+        { type: "zoom-punch", at: 0.55, dur: 0.25, amount: 0.06 },
+      ],
+    }),
+  );
+  assert.equal(valid.errors.length, 0, `valid events errors: ${valid.errors.join("; ")}`);
+
+  const notArray = validateStoryboard(makeBaseStoryboard({ events: "light-dip" }));
+  assert.ok(notArray.errors.some((e) => e.includes("events: must be an array")));
+
+  const badItems = validateStoryboard(
+    makeBaseStoryboard({
+      events: [
+        "bad",
+        { type: "lightning", at: 1.4, dur: "fast", intensity: Number.NaN, amount: Infinity },
+      ],
+    }),
+  );
+  assert.ok(badItems.errors.some((e) => e.includes("events[0]")));
+  assert.ok(badItems.errors.some((e) => e.includes("events[1].type")));
+  assert.ok(badItems.errors.some((e) => e.includes("events[1].at")));
+  assert.ok(badItems.errors.some((e) => e.includes("events[1].dur")));
+  assert.ok(badItems.errors.some((e) => e.includes("events[1].intensity")));
+  assert.ok(badItems.errors.some((e) => e.includes("events[1].amount")));
+});
+
+test("validateStoryboard accepts valid shot.svgAnim and rejects invalid ones", () => {
+  const valid = validateStoryboard(
+    makeBaseStoryboard({
+      svgAnim: [
+        {
+          target: "#buyer-reveal",
+          prop: "opacity",
+          easing: "step",
+          keyframes: [
+            { at: 0, value: 0 },
+            { at: 0.52, value: 1 },
+          ],
+        },
+        {
+          target: "#receipt",
+          prop: "y",
+          keyframes: [{ at: 0.2, value: -10 }],
+        },
+      ],
+    }),
+  );
+  assert.equal(valid.errors.length, 0, `valid svgAnim errors: ${valid.errors.join("; ")}`);
+
+  const notArray = validateStoryboard(makeBaseStoryboard({ svgAnim: {} }));
+  assert.ok(notArray.errors.some((e) => e.includes("svgAnim: must be an array")));
+
+  const badItems = validateStoryboard(
+    makeBaseStoryboard({
+      svgAnim: [
+        null,
+        { target: "", prop: "blur", easing: "bounce", keyframes: [] },
+        { target: "#ok", prop: "scale", keyframes: ["bad", { at: -0.1, value: 1.2 }] },
+      ],
+    }),
+  );
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[0]")));
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].target")));
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].prop")));
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].easing")));
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].keyframes")));
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[2].keyframes[0]")));
+  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[2].keyframes[1].at")));
+});
+
+test("validateStoryboard emits non-blocking [tell-dont-show] warning when visual action lacks events/svgAnim/sfx", () => {
+  const warned = validateStoryboard(
+    makeBaseStoryboard({
+      t: "ไฟตู้แช่กะพริบสามครั้งก่อนเงียบไป",
+    }),
+  );
+  assert.equal(warned.errors.length, 0);
+  assert.ok(warned.warnings.some((w) => w.includes("[tell-dont-show]") && w.includes("กะพริบ")));
+
+  const withEvents = validateStoryboard(
+    makeBaseStoryboard({
+      t: "ไฟตู้แช่กะพริบสามครั้งก่อนเงียบไป",
+      events: [{ type: "light-dip", at: 0.25 }],
+    }),
+  );
+  assert.equal(withEvents.errors.length, 0);
+  assert.ok(!withEvents.warnings.some((w) => w.includes("[tell-dont-show]")));
+
+  const withSvgAnim = validateStoryboard(
+    makeBaseStoryboard({
+      t: "จู่ๆ ก็มีมือโผล่ออกมาจากความมืด",
+      svgAnim: [{ target: "#hand", prop: "opacity", keyframes: [{ at: 0, value: 0 }, { at: 0.5, value: 1 }] }],
+    }),
+  );
+  assert.equal(withSvgAnim.errors.length, 0);
+  assert.ok(!withSvgAnim.warnings.some((w) => w.includes("[tell-dont-show]")));
+
+  const withSfx = validateStoryboard(
+    makeBaseStoryboard({
+      t: "เสียงปิดประตูดังสนั่นกลางดึก",
+      sfx: "thud@0.3",
+    }),
+  );
+  assert.equal(withSfx.errors.length, 0);
+  assert.ok(!withSfx.warnings.some((w) => w.includes("[tell-dont-show]")));
+});

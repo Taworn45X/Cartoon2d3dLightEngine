@@ -1,0 +1,1802 @@
+{
+  "generatedAt": "2026-12-22T00:58:52.745Z",
+  "config": {
+    "width": 540,
+    "height": 960,
+    "fps": 15,
+    "modes": [
+      "legacy",
+      "preview"
+    ]
+  },
+  "groups": {
+    "expression": {
+      "modes": {
+        "legacy": {
+          "group": "expression",
+          "mode": "legacy",
+          "outPath": "projects/p1b-proofs/expression/renders/expression-legacy-draft.mp4",
+          "duration": 10,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 150,
+            "meanMs": 428.55,
+            "medianMs": 388.69,
+            "p95Ms": 470.88,
+            "minMs": 329.87,
+            "maxMs": 4180.18,
+            "totalMs": 64282.8
+          },
+          "seekTiming": {
+            "frames": 150,
+            "meanMs": 5.99,
+            "medianMs": 5.28,
+            "p95Ms": 7.95,
+            "minMs": 3.28,
+            "maxMs": 71.44,
+            "totalMs": 897.8
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0.2,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.499
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 1.2,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49895
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 3,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49898
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 4,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49894
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 5.5333,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49898
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.6,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8.2,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49898
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 9.2,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        },
+        "preview": {
+          "group": "expression",
+          "mode": "preview",
+          "outPath": "projects/p1b-proofs/expression/renders/expression-preview-draft.mp4",
+          "duration": 10,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 150,
+            "meanMs": 475.69,
+            "medianMs": 393.12,
+            "p95Ms": 473.41,
+            "minMs": 337.85,
+            "maxMs": 6087.99,
+            "totalMs": 71353.8
+          },
+          "seekTiming": {
+            "frames": 150,
+            "meanMs": 5.9,
+            "medianMs": 5.47,
+            "p95Ms": 7.52,
+            "minMs": 3.92,
+            "maxMs": 47.92,
+            "totalMs": 885.3
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "deadpan",
+                "hipShiftX": 0.007500576595528054,
+                "torsoLeanOffset": 0.0011720230023889722,
+                "headTiltOffset": 0.0021009686804871306,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0004972218798014,
+                "stretchX": 0.9995030252269295,
+                "debugTag": "idle:deadpan:idle:p0.08:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.55395,
+                "y": 0.49876
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 1.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "deadpan",
+                "hipShiftX": 0.009594732441075175,
+                "torsoLeanOffset": 0.000983133464082147,
+                "headTiltOffset": 0.005619150501006291,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.000417086924156,
+                "stretchX": 0.9995830869648195,
+                "debugTag": "idle:deadpan:idle:p0.48:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.55695,
+                "y": 0.49864
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 3,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03626920607710439,
+                "torsoLeanOffset": 0.010953167283126251,
+                "headTiltOffset": 0.013523047292525268,
+                "browLift": 0.28,
+                "mouthCorner": 0.04,
+                "squashY": 1.0040891824523672,
+                "stretchX": 0.9959274708623194,
+                "debugTag": "thinking:natural:idle:p0.20:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56047,
+                "y": 0.49746
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 4,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03336525576087126,
+                "torsoLeanOffset": -0.003642498152501147,
+                "headTiltOffset": 0.010038306913045504,
+                "browLift": 0.28,
+                "mouthCorner": 0.04,
+                "squashY": 0.9986401340230663,
+                "stretchX": 1.0013617177305456,
+                "debugTag": "thinking:natural:idle:p0.60:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56151,
+                "y": 0.49842
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 5.5333,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.05337635474706882,
+                "torsoLeanOffset": 0.016379378184456655,
+                "headTiltOffset": 0.019842948948328006,
+                "browLift": 0.806,
+                "mouthCorner": -0.0725,
+                "squashY": 1.009488743224099,
+                "stretchX": 0.9906004467233641,
+                "debugTag": "shocked:expressive:idle:p0.21:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56372,
+                "y": 0.49612
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.6,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.04515040819036639,
+                "torsoLeanOffset": -0.008922185947989575,
+                "headTiltOffset": 0.010312197075734855,
+                "browLift": 0.806,
+                "mouthCorner": -0.0725,
+                "squashY": 0.9948312853818543,
+                "stretchX": 1.0051955690317498,
+                "debugTag": "shocked:expressive:idle:p0.64:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56349,
+                "y": 0.49883
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.05644202503766937,
+                "torsoLeanOffset": 0.017386630438932196,
+                "headTiltOffset": 0.023394897974678988,
+                "browLift": 0.24800000000000003,
+                "mouthCorner": 0.841,
+                "squashY": 1.0100722548749677,
+                "stretchX": 0.9900281837993714,
+                "debugTag": "arms_crossed:expressive:idle:p0.28:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56484,
+                "y": 0.49588
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 9.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.0416645926101411,
+                "torsoLeanOffset": -0.012092842933966586,
+                "headTiltOffset": 0.006273459024163476,
+                "browLift": 0.24800000000000003,
+                "mouthCorner": 0.841,
+                "squashY": 0.9929944909899779,
+                "stretchX": 1.007054932402533,
+                "debugTag": "arms_crossed:expressive:idle:p0.68:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5629,
+                "y": 0.4993
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        }
+      },
+      "sheet": "projects/p1b-proofs/expression/renders/expression-compare-sheet.png",
+      "comparison": {
+        "medianDeltaMs": 4.43,
+        "medianRatio": 1.011,
+        "p95DeltaMs": 2.53,
+        "p95Ratio": 1.005,
+        "seekMedianDeltaMs": 0.19
+      }
+    },
+    "interaction": {
+      "modes": {
+        "legacy": {
+          "group": "interaction",
+          "mode": "legacy",
+          "outPath": "projects/p1b-proofs/interaction/renders/interaction-legacy-draft.mp4",
+          "duration": 12,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 180,
+            "meanMs": 409.28,
+            "medianMs": 405.13,
+            "p95Ms": 442.81,
+            "minMs": 374.52,
+            "maxMs": 506.26,
+            "totalMs": 73670.3
+          },
+          "seekTiming": {
+            "frames": 180,
+            "meanMs": 6.72,
+            "medianMs": 6.39,
+            "p95Ms": 9.46,
+            "minMs": 4.32,
+            "maxMs": 12.98,
+            "totalMs": 1210
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0,
+              "actingState": null,
+              "feetPos": [
+                -0.26,
+                0,
+                0.24
+              ],
+              "aimAngle2D": -2.842182,
+              "shoulderNorm": {
+                "x": 0.43962,
+                "y": 0.49911
+              },
+              "handNorm": {
+                "x": 0.35056,
+                "y": 0.51458
+              },
+              "fingertipNorm": {
+                "x": 0.32515,
+                "y": 0.51899
+              }
+            },
+            {
+              "t": 1.3333,
+              "actingState": null,
+              "feetPos": [
+                -0.26,
+                0,
+                0.24
+              ],
+              "aimAngle2D": -2.836585,
+              "shoulderNorm": {
+                "x": 0.43558,
+                "y": 0.49905
+              },
+              "handNorm": {
+                "x": 0.34075,
+                "y": 0.51585
+              },
+              "fingertipNorm": {
+                "x": 0.31369,
+                "y": 0.52065
+              }
+            },
+            {
+              "t": 3.4667,
+              "actingState": null,
+              "feetPos": [
+                -0.26,
+                0,
+                0.24
+              ],
+              "aimAngle2D": -0.127953,
+              "shoulderNorm": {
+                "x": 0.55307,
+                "y": 0.49895
+              },
+              "handNorm": {
+                "x": 0.66193,
+                "y": 0.50682
+              },
+              "fingertipNorm": {
+                "x": 0.69301,
+                "y": 0.50908
+              }
+            },
+            {
+              "t": 5.2,
+              "actingState": null,
+              "feetPos": [
+                -0.1433,
+                0,
+                0.24
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.49492,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.6,
+              "actingState": null,
+              "feetPos": [
+                -0.064,
+                0,
+                0.2368
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.49772,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8.2,
+              "actingState": null,
+              "feetPos": [
+                -0.08,
+                0,
+                0.24
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.49716,
+                "y": 0.49894
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 10.2,
+              "actingState": null,
+              "feetPos": [
+                -0.0548,
+                0,
+                0.235
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.49806,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 11.6,
+              "actingState": null,
+              "feetPos": [
+                -0.08,
+                0,
+                0.24
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.49716,
+                "y": 0.49894
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        },
+        "preview": {
+          "group": "interaction",
+          "mode": "preview",
+          "outPath": "projects/p1b-proofs/interaction/renders/interaction-preview-draft.mp4",
+          "duration": 12,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 180,
+            "meanMs": 473.29,
+            "medianMs": 410.99,
+            "p95Ms": 469.42,
+            "minMs": 377.14,
+            "maxMs": 4805.37,
+            "totalMs": 85192.6
+          },
+          "seekTiming": {
+            "frames": 180,
+            "meanMs": 7.75,
+            "medianMs": 6.49,
+            "p95Ms": 10.87,
+            "minMs": 4.52,
+            "maxMs": 77.1,
+            "totalMs": 1395.6
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "rest",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0,
+                "torsoLeanOffset": 0,
+                "headTiltOffset": 0,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1,
+                "stretchX": 1,
+                "debugTag": "point_at:natural:rest:p0.00:ik0.00"
+              },
+              "feetPos": [
+                -0.26,
+                0,
+                0.24
+              ],
+              "aimAngle2D": -2.842182,
+              "shoulderNorm": {
+                "x": 0.43962,
+                "y": 0.49911
+              },
+              "handNorm": {
+                "x": 0.42657,
+                "y": 0.54735
+              },
+              "fingertipNorm": {
+                "x": 0.42657,
+                "y": 0.54735
+              }
+            },
+            {
+              "t": 1.3333,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "hold",
+                "ikWeight": 1,
+                "actingStyle": "natural",
+                "hipShiftX": 0.048,
+                "torsoLeanOffset": 0.07965023432204718,
+                "headTiltOffset": 0.05,
+                "browLift": 0.22,
+                "mouthCorner": 0,
+                "squashY": 0.9998251171610236,
+                "stretchX": 1.0001749134283333,
+                "debugTag": "point_at:natural:hold:p0.67:ik1.00"
+              },
+              "feetPos": [
+                -0.26,
+                0,
+                0.24
+              ],
+              "aimAngle2D": -2.83863,
+              "shoulderNorm": {
+                "x": 0.45372,
+                "y": 0.49597
+              },
+              "handNorm": {
+                "x": 0.35881,
+                "y": 0.51266
+              },
+              "fingertipNorm": {
+                "x": 0.33171,
+                "y": 0.51742
+              }
+            },
+            {
+              "t": 3.4667,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "hold",
+                "ikWeight": 1,
+                "actingStyle": "natural",
+                "hipShiftX": 0.048,
+                "torsoLeanOffset": 0.08438913650030887,
+                "headTiltOffset": 0.05,
+                "browLift": 0.22,
+                "mouthCorner": 0,
+                "squashY": 1.0021945682501545,
+                "stretchX": 0.9978102373334689,
+                "debugTag": "point_at:natural:hold:p0.64:ik1.00"
+              },
+              "feetPos": [
+                -0.26,
+                0,
+                0.24
+              ],
+              "aimAngle2D": -0.126245,
+              "shoulderNorm": {
+                "x": 0.57316,
+                "y": 0.50061
+              },
+              "handNorm": {
+                "x": 0.682,
+                "y": 0.50839
+              },
+              "fingertipNorm": {
+                "x": 0.71307,
+                "y": 0.51061
+              }
+            },
+            {
+              "t": 5.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "walk",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03692688429760059,
+                "torsoLeanOffset": 0.045,
+                "headTiltOffset": 0.014312261157120703,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9944023156363261,
+                "stretchX": 1.005629194819495,
+                "debugTag": "walk:natural:walk:p0.60:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                -0.1433,
+                0,
+                0.24
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56484,
+                "y": 0.50169
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.6,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "hold",
+                "ikWeight": 1,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03,
+                "torsoLeanOffset": 0.04156700855612368,
+                "headTiltOffset": 0,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0030998883203786,
+                "stretchX": 0.9969096912914933,
+                "debugTag": "pick_up:natural:hold:p0.60:ik1.00"
+              },
+              "feetPos": [
+                -0.064,
+                0,
+                0.2368
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.57283,
+                "y": 0.49657
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "drink",
+                "ikWeight": 1,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03,
+                "torsoLeanOffset": -0.03502023792844876,
+                "headTiltOffset": -0.15253035689267314,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0056032380685518,
+                "stretchX": 0.9944279832677211,
+                "debugTag": "drink:natural:drink:p0.60:ik1.00"
+              },
+              "feetPos": [
+                -0.08,
+                0,
+                0.24
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56132,
+                "y": 0.49014
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 10.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "lower",
+                "ikWeight": 1,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03,
+                "torsoLeanOffset": 0.05435663611310347,
+                "headTiltOffset": 0.06348700891486717,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9903365980243372,
+                "stretchX": 1.0097576944999718,
+                "debugTag": "put_down:natural:lower:p0.60:ik1.00"
+              },
+              "feetPos": [
+                -0.0548,
+                0,
+                0.235
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.57568,
+                "y": 0.50108
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 11.6,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.037776279041838584,
+                "torsoLeanOffset": 0.011780143743741516,
+                "headTiltOffset": 0.015331534850206302,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0043979203309967,
+                "stretchX": 0.9956213366814346,
+                "debugTag": "turn_to:natural:idle:p0.60:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                -0.08,
+                0,
+                0.24
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56961,
+                "y": 0.49701
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        }
+      },
+      "sheet": "projects/p1b-proofs/interaction/renders/interaction-compare-sheet.png",
+      "comparison": {
+        "medianDeltaMs": 5.86,
+        "medianRatio": 1.014,
+        "p95DeltaMs": 26.61,
+        "p95Ratio": 1.06,
+        "seekMedianDeltaMs": 0.1
+      }
+    },
+    "body-motion": {
+      "modes": {
+        "legacy": {
+          "group": "body-motion",
+          "mode": "legacy",
+          "outPath": "projects/p1b-proofs/body-motion/renders/body-motion-legacy-draft.mp4",
+          "duration": 10,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 150,
+            "meanMs": 413.51,
+            "medianMs": 377.03,
+            "p95Ms": 440,
+            "minMs": 316.16,
+            "maxMs": 4956.13,
+            "totalMs": 62026.3
+          },
+          "seekTiming": {
+            "frames": 150,
+            "meanMs": 5.49,
+            "medianMs": 4.93,
+            "p95Ms": 6.99,
+            "minMs": 3.21,
+            "maxMs": 55.76,
+            "totalMs": 823.4
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0.8,
+              "actingState": null,
+              "feetPos": [
+                -0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.48269,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 2.5333,
+              "actingState": null,
+              "feetPos": [
+                -0.5548,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.48204,
+                "y": 0.49885
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 3.8,
+              "actingState": null,
+              "feetPos": [
+                -0.1362,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.49531,
+                "y": 0.49883
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 5.2,
+              "actingState": null,
+              "feetPos": [
+                0.4474,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.51549,
+                "y": 0.49879
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.5333,
+              "actingState": null,
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.52004,
+                "y": 0.49877
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8,
+              "actingState": null,
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.52004,
+                "y": 0.49877
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8.8,
+              "actingState": null,
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.52004,
+                "y": 0.49877
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 9.6,
+              "actingState": null,
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.52004,
+                "y": 0.49877
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        },
+        "preview": {
+          "group": "body-motion",
+          "mode": "preview",
+          "outPath": "projects/p1b-proofs/body-motion/renders/body-motion-preview-draft.mp4",
+          "duration": 10,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 150,
+            "meanMs": 491.91,
+            "medianMs": 380.55,
+            "p95Ms": 463.94,
+            "minMs": 349.48,
+            "maxMs": 4340.97,
+            "totalMs": 73786.5
+          },
+          "seekTiming": {
+            "frames": 150,
+            "meanMs": 6.27,
+            "medianMs": 5.15,
+            "p95Ms": 7.62,
+            "minMs": 3.56,
+            "maxMs": 63.38,
+            "totalMs": 940.6
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0.8,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03966796903652975,
+                "torsoLeanOffset": 0.011567795953829379,
+                "headTiltOffset": 0.01760156284383569,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.004318643822763,
+                "stretchX": 0.9956999266623939,
+                "debugTag": "idle:natural:idle:p0.08:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                -0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.54456,
+                "y": 0.49723
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 2.5333,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "walk",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03864070957009732,
+                "torsoLeanOffset": 0.045,
+                "headTiltOffset": 0.01636885148411678,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9935979603084343,
+                "stretchX": 1.0064432898891804,
+                "debugTag": "walk:natural:walk:p0.09:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                -0.5548,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.54658,
+                "y": 0.50148
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 3.8,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "walk",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.022385098281655334,
+                "torsoLeanOffset": 0.045,
+                "headTiltOffset": -0.0031378820620136015,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9987727394601902,
+                "stretchX": 1.001228768558975,
+                "debugTag": "walk:natural:walk:p0.42:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                -0.1362,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56354,
+                "y": 0.50029
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 5.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "walk",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.01373519129842486,
+                "torsoLeanOffset": 0.045,
+                "headTiltOffset": -0.013517770441890169,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9947130497827275,
+                "stretchX": 1.005315050625331,
+                "debugTag": "walk:natural:walk:p0.79:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0.4474,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.58456,
+                "y": 0.49992
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.5333,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.010092372008241325,
+                "torsoLeanOffset": 0.007558322957595046,
+                "headTiltOffset": -0.01788915359011041,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0028217739041687,
+                "stretchX": 0.9971861660989041,
+                "debugTag": "idle:natural:idle:p0.65:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.58545,
+                "y": 0.49833
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.034431895360277034,
+                "torsoLeanOffset": 0.009547219440436398,
+                "headTiltOffset": 0.011318274432332442,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.003564295257763,
+                "stretchX": 0.9964483638222227,
+                "debugTag": "turn_to:natural:idle:p0.20:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.59047,
+                "y": 0.49715
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 8.8,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": -0.038378929764300684,
+                "torsoLeanOffset": -0.004468788473100639,
+                "headTiltOffset": -0.016054715717160817,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0016683476966242,
+                "stretchX": 0.9983344310514947,
+                "debugTag": "turn_to:natural:idle:p0.60:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.44938,
+                "y": 0.49736
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 9.6,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": -0.021166883469597532,
+                "torsoLeanOffset": 0.011924292043601573,
+                "headTiltOffset": 0.004599739836482961,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9955482643037221,
+                "stretchX": 1.0044716422657733,
+                "debugTag": "turn_to:natural:idle:p1.00:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0.58,
+                0,
+                0.16
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.45451,
+                "y": 0.49932
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        }
+      },
+      "sheet": "projects/p1b-proofs/body-motion/renders/body-motion-compare-sheet.png",
+      "comparison": {
+        "medianDeltaMs": 3.52,
+        "medianRatio": 1.009,
+        "p95DeltaMs": 23.94,
+        "p95Ratio": 1.054,
+        "seekMedianDeltaMs": 0.22
+      }
+    },
+    "emotion": {
+      "modes": {
+        "legacy": {
+          "group": "emotion",
+          "mode": "legacy",
+          "outPath": "projects/p1b-proofs/emotion/renders/emotion-legacy-draft.mp4",
+          "duration": 10,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 150,
+            "meanMs": 438.87,
+            "medianMs": 367.66,
+            "p95Ms": 428.65,
+            "minMs": 311.24,
+            "maxMs": 5593.11,
+            "totalMs": 65830.4
+          },
+          "seekTiming": {
+            "frames": 150,
+            "meanMs": 5.66,
+            "medianMs": 4.89,
+            "p95Ms": 7.23,
+            "minMs": 2.97,
+            "maxMs": 46.68,
+            "totalMs": 849.5
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0.8,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49897
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 1.9333,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49892
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 2.3333,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49901
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 3.2,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49896
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 4.8,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49897
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.6,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49898
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 7.6,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49893
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 9.2,
+              "actingState": null,
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.5,
+                "y": 0.49895
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        },
+        "preview": {
+          "group": "emotion",
+          "mode": "preview",
+          "outPath": "projects/p1b-proofs/emotion/renders/emotion-preview-draft.mp4",
+          "duration": 10,
+          "fps": 15,
+          "resolution": "540x960",
+          "frameTiming": {
+            "frames": 150,
+            "meanMs": 499.32,
+            "medianMs": 378.51,
+            "p95Ms": 442.43,
+            "minMs": 351.3,
+            "maxMs": 6425.05,
+            "totalMs": 74897.5
+          },
+          "seekTiming": {
+            "frames": 150,
+            "meanMs": 6.31,
+            "medianMs": 5.28,
+            "p95Ms": 8.25,
+            "minMs": 3.52,
+            "maxMs": 53.47,
+            "totalMs": 946.2
+          },
+          "consoleErrors": [],
+          "sampledStates": [
+            {
+              "t": 0.8,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03966796903652975,
+                "torsoLeanOffset": 0.011567795953829379,
+                "headTiltOffset": 0.01760156284383569,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.004318643822763,
+                "stretchX": 0.9956999266623939,
+                "debugTag": "idle:natural:idle:p0.36:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56198,
+                "y": 0.49727
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 1.9333,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.022832356089038015,
+                "torsoLeanOffset": -0.011578595189914892,
+                "headTiltOffset": -0.0026011726931543856,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 0.9956773244624317,
+                "stretchX": 1.0043414421834926,
+                "debugTag": "idle:natural:idle:p0.88:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56011,
+                "y": 0.49933
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 2.3333,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.041136691925099514,
+                "torsoLeanOffset": 0.005251483762523979,
+                "headTiltOffset": 0.005661822368391158,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0030422388693243,
+                "stretchX": 0.9969669882768311,
+                "debugTag": "shocked:expressive:idle:p0.07:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.55962,
+                "y": 0.4977
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 3.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.05781870962734119,
+                "torsoLeanOffset": 0.012975270691874931,
+                "headTiltOffset": 0.024989953223402205,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.0075167085387413,
+                "stretchX": 0.9925393708361986,
+                "debugTag": "shocked:expressive:idle:p0.56:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56565,
+                "y": 0.49621
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 4.8,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "expressive",
+                "hipShiftX": 0.057518555102968126,
+                "torsoLeanOffset": 0.016773304133052603,
+                "headTiltOffset": 0.024642187981369964,
+                "browLift": 0.8989999999999999,
+                "mouthCorner": -0.696,
+                "squashY": 1.0097169486012167,
+                "stretchX": 0.9903765618526282,
+                "debugTag": "idle:expressive:idle:p0.40:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56528,
+                "y": 0.49588
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 6.6,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": 0.03778162032924044,
+                "torsoLeanOffset": 0.011782242364468315,
+                "headTiltOffset": 0.015337944395088527,
+                "browLift": -0.18,
+                "mouthCorner": -0.08,
+                "squashY": 1.0043987038160682,
+                "stretchX": 0.9956205600431821,
+                "debugTag": "turn_to:natural:idle:p0.46:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.56109,
+                "y": 0.49735
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 7.6,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "natural",
+                "hipShiftX": -0.03113821254508027,
+                "torsoLeanOffset": 0.006153231688268672,
+                "headTiltOffset": -0.007365855054096326,
+                "browLift": -0.18,
+                "mouthCorner": -0.08,
+                "squashY": 0.9977027935030464,
+                "stretchX": 1.0023024958052766,
+                "debugTag": "idle:natural:idle:p0.80:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.43883,
+                "y": 0.49867
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            },
+            {
+              "t": 9.2,
+              "actingState": {
+                "active": true,
+                "mode": "preview",
+                "phase": "idle",
+                "ikWeight": 0,
+                "actingStyle": "deadpan",
+                "hipShiftX": 0.009594732441075176,
+                "torsoLeanOffset": 0.0009831334640821514,
+                "headTiltOffset": 0.0056191505010062945,
+                "browLift": 0,
+                "mouthCorner": 0,
+                "squashY": 1.000417086924156,
+                "stretchX": 0.9995830869648195,
+                "debugTag": "idle:deadpan:idle:p0.60:ik0.00:mupper:pr3"
+              },
+              "feetPos": [
+                0,
+                0,
+                0.15
+              ],
+              "aimAngle2D": null,
+              "shoulderNorm": {
+                "x": 0.55695,
+                "y": 0.49864
+              },
+              "handNorm": null,
+              "fingertipNorm": null
+            }
+          ]
+        }
+      },
+      "sheet": "projects/p1b-proofs/emotion/renders/emotion-compare-sheet.png",
+      "comparison": {
+        "medianDeltaMs": 10.85,
+        "medianRatio": 1.03,
+        "p95DeltaMs": 13.78,
+        "p95Ratio": 1.032,
+        "seekMedianDeltaMs": 0.39
+      }
+    }
+  }
+}

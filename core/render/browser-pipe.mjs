@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildFallbackTiming } from "./shot-timeline.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -142,6 +143,95 @@ function writeFrameWithBackpressure(stream, buffer) {
 }
 
 /**
+ * Resolve separated logical, raster/drawingBuffer, and output video dimensions + fps.
+ * Keeps existing draft and full-resolution paths intact when proxy is false.
+ */
+export function resolveRenderProfile({
+  width,
+  height,
+  fps,
+  fpsOverride,
+  proxy = false,
+  draft = false,
+  is2k = false,
+  rasterWidth,
+  rasterHeight,
+  outputWidth,
+  outputHeight,
+  pixelRatio = 1,
+  actingMode = "preview",
+} = {}) {
+  const logicalWidth = Number(width) > 0 ? Math.round(Number(width)) : 1080;
+  const logicalHeight = Number(height) > 0 ? Math.round(Number(height)) : 1920;
+  const baseFps = Number(fps) > 0 ? Number(fps) : 30;
+  const isLandscape = logicalWidth > logicalHeight;
+  const isProxy = Boolean(proxy);
+  const isDraft = Boolean(draft) && !isProxy;
+  const use2k = Boolean(is2k) && !isDraft && !isProxy;
+
+  const defaultOutW = isProxy
+    ? (isLandscape ? 480 : 270)
+    : isDraft
+      ? (isLandscape ? 960 : 540)
+      : use2k
+        ? (isLandscape ? 2560 : 1440)
+        : logicalWidth;
+  const defaultOutH = isProxy
+    ? (isLandscape ? 270 : 480)
+    : isDraft
+      ? (isLandscape ? 540 : 960)
+      : use2k
+        ? (isLandscape ? 1440 : 2560)
+        : logicalHeight;
+
+  const finalOutW = Number(outputWidth) > 0 ? Math.round(Number(outputWidth)) : defaultOutW;
+  const finalOutH = Number(outputHeight) > 0 ? Math.round(Number(outputHeight)) : defaultOutH;
+  const finalRasterW = Number(rasterWidth) > 0 ? Math.round(Number(rasterWidth)) : finalOutW;
+  const finalRasterH = Number(rasterHeight) > 0 ? Math.round(Number(rasterHeight)) : finalOutH;
+
+  const resolvedFps = Number(fpsOverride) > 0
+    ? Number(fpsOverride)
+    : isProxy
+      ? 8
+      : isDraft
+        ? 15
+        : baseFps;
+
+  const safePixelRatio = Number(pixelRatio) > 0 ? Number(pixelRatio) : 1;
+  const resolvedActingMode = actingMode === "legacy" ? "legacy" : "preview";
+
+  return {
+    logicalWidth,
+    logicalHeight,
+    rasterWidth: finalRasterW,
+    rasterHeight: finalRasterH,
+    outputWidth: finalOutW,
+    outputHeight: finalOutH,
+    fps: resolvedFps,
+    proxy: isProxy,
+    draft: isDraft,
+    is2k: use2k,
+    pixelRatio: safePixelRatio,
+    skipPostFx: isProxy,
+    actingMode: resolvedActingMode,
+  };
+}
+
+/**
+ * Build player.html URL with deterministic style, subtitle, and profile raster query params.
+ */
+export function buildPlayerUrl({ baseUrl, style, subtitles = true, profile }) {
+  const subsFlag = subtitles === false ? "false" : "true";
+  const profileParams = profile?.proxy
+    ? `&proxy=1&rasterWidth=${profile.rasterWidth}&rasterHeight=${profile.rasterHeight}`
+    : profile?.draft
+      ? `&draft=1&rasterWidth=${profile.rasterWidth}&rasterHeight=${profile.rasterHeight}`
+      : "";
+  const actingParam = profile?.actingMode === "legacy" ? "&actingMode=legacy" : "";
+  return `${baseUrl}/core/render/player.html?style=${encodeURIComponent(style)}&projectDir=${encodeURIComponent(`${baseUrl}/project`)}&subtitles=${subsFlag}${profileParams}${actingParam}`;
+}
+
+/**
  * Render storyboard + timing + optional mix.wav into final.mp4 via single-pass ffmpeg pipe.
  * @param {object} options
  * @param {string} options.storyboardPath
@@ -151,31 +241,47 @@ function writeFrameWithBackpressure(stream, buffer) {
  * @param {number} [options.width]
  * @param {number} [options.height]
  * @param {number} [options.fps]
+ * @param {boolean} [options.proxy]
+ * @param {boolean} [options.draft]
+ * @param {boolean} [options.is2k]
+ * @param {number} [options.rasterWidth]
+ * @param {number} [options.rasterHeight]
  * @param {number} [options.maxDuration]
  * @param {string} [options.style]
  * @param {boolean} [options.subtitles=true]
+ * @param {string} [options.actingMode="preview"]
  * @param {number[]} [options.speechEnvelope]
  */
 export async function renderWithBrowserPipe(options) {
+  const renderStartMs = performance.now();
   const storyboardPath = path.resolve(options.storyboardPath);
   const projectDir = path.dirname(storyboardPath);
   const storyboard = JSON.parse(fs.readFileSync(storyboardPath, "utf8"));
-  const timing = options.timingPath && fs.existsSync(options.timingPath)
+  const loadedTiming = options.timingPath && fs.existsSync(options.timingPath)
     ? JSON.parse(fs.readFileSync(path.resolve(options.timingPath), "utf8"))
-    : {
-        duration: Math.max(1, (storyboard.shots?.length || 1) * 3),
-        chunks: (storyboard.shots || []).map((s, i) => ({
-          key: s.key,
-          shotId: s.id,
-          start: i * 3,
-          end: (i + 1) * 3,
-          words: [],
-        })),
-      };
+    : null;
+  const timing = loadedTiming && Array.isArray(loadedTiming.chunks) && loadedTiming.chunks.length > 0
+    ? loadedTiming
+    : buildFallbackTiming(storyboard);
 
-  const width = Number(options.width || storyboard.meta?.width || 1080);
-  const height = Number(options.height || storyboard.meta?.height || 1920);
-  const fps = Number(options.fps || storyboard.meta?.fps || 30);
+  const profile = resolveRenderProfile({
+    width: storyboard.meta?.width || 1080,
+    height: storyboard.meta?.height || 1920,
+    fps: storyboard.meta?.fps || 30,
+    fpsOverride: options.fps,
+    proxy: options.proxy,
+    draft: options.draft,
+    is2k: options.is2k,
+    rasterWidth: options.rasterWidth,
+    rasterHeight: options.rasterHeight,
+    outputWidth: options.outputWidth ?? options.width,
+    outputHeight: options.outputHeight ?? options.height,
+    pixelRatio: options.pixelRatio,
+    actingMode: options.actingMode,
+  });
+  const width = profile.outputWidth;
+  const height = profile.outputHeight;
+  const fps = profile.fps;
 
   if (Array.isArray(options.speechEnvelope) && options.speechEnvelope.length > 0) {
     timing.speechEnvelope = options.speechEnvelope;
@@ -190,31 +296,57 @@ export async function renderWithBrowserPipe(options) {
 
   const useGpu = Boolean(options.gpu || process.env.LIGHTENGINE_GPU === "1");
   const { server, baseUrl } = await startStaticServer(ENGINE_ROOT, projectDir);
+  const browserInitStartMs = performance.now();
   const browser = await launchSwiftShaderBrowser({ gpu: useGpu });
 
   try {
     const page = await browser.newPage({
       viewport: { width, height },
-      deviceScaleFactor: 1,
+      deviceScaleFactor: profile.pixelRatio,
+    });
+
+    page.on("console", (msg) => {
+      const type = msg.type();
+      if (type !== "log" && type !== "warning") return;
+      const text = msg.text();
+      if (text.includes("[engine]") || text.includes("drawingBuffer")) {
+        if (type === "warning") console.warn(`[browser] ${text}`);
+        else console.log(`[browser] ${text}`);
+      }
     });
 
     await page.addInitScript(
-      ({ sb, tm }) => {
-        window.__LIGHTENGINE_DATA__ = { storyboard: sb, timing: tm };
+      ({ sb, tm, rp }) => {
+        window.__LIGHTENGINE_DATA__ = {
+          storyboard: sb,
+          timing: tm,
+          renderProfile: rp,
+          proxy: Boolean(rp?.proxy),
+          draft: Boolean(rp?.draft),
+        };
       },
-      { sb: storyboard, tm: timing }
+      { sb: storyboard, tm: timing, rp: profile }
     );
 
     const style = options.style || storyboard.style || "3d-diorama";
-    const subsFlag = options.subtitles === false ? "false" : "true";
-    const playerUrl = `${baseUrl}/core/render/player.html?style=${encodeURIComponent(style)}&projectDir=${encodeURIComponent(`${baseUrl}/project`)}&subtitles=${subsFlag}`;
+    const playerUrl = buildPlayerUrl({
+      baseUrl,
+      style,
+      subtitles: options.subtitles,
+      profile,
+    });
 
     await page.goto(playerUrl, { waitUntil: "networkidle" });
-    if (width !== 1080 || height !== 1920) {
-      const sx = width / 1080;
-      const sy = height / 1920;
+    if (
+      width !== profile.logicalWidth ||
+      height !== profile.logicalHeight ||
+      profile.logicalWidth !== 1080 ||
+      profile.logicalHeight !== 1920
+    ) {
+      const sx = width / profile.logicalWidth;
+      const sy = height / profile.logicalHeight;
       await page.addStyleTag({
-        content: `html, body { width: ${width}px !important; height: ${height}px !important; } #root { transform: scale(${sx}, ${sy}); transform-origin: top left; }`,
+        content: `html, body { width: ${width}px !important; height: ${height}px !important; } #root, #stage { width: ${profile.logicalWidth}px !important; height: ${profile.logicalHeight}px !important; } #root { transform: scale(${sx}, ${sy}); transform-origin: top left; }`,
       });
     }
     await page.waitForFunction(
@@ -227,6 +359,7 @@ export async function renderWithBrowserPipe(options) {
     if (bootErr) {
       throw new Error(`Player boot failed: ${bootErr}`);
     }
+    const browserInitMs = Math.round(performance.now() - browserInitStartMs);
 
     const ffArgs = [
       "-y",
@@ -255,6 +388,7 @@ export async function renderWithBrowserPipe(options) {
     }
     ffArgs.push("-movflags", "+faststart", outPath);
 
+    const ffStartMs = performance.now();
     const ff = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "pipe", "pipe"] });
     let ffStderr = "";
     ff.stderr.on("data", (d) => {
@@ -269,15 +403,34 @@ export async function renderWithBrowserPipe(options) {
       });
     });
 
+    const captureStartMs = performance.now();
     for (let f = 0; f < totalFrames; f++) {
       const t = f / fps;
-      await page.evaluate((timeSec) => window.__LIGHTENGINE__.seek(timeSec), t);
+      await page.evaluate(async (timeSec) => {
+        const api = window.__LIGHTENGINE__;
+        if (typeof api.seekAndWait === "function") await api.seekAndWait(timeSec);
+        else api.seek(timeSec);
+      }, t);
       const pngBuffer = await page.screenshot({ type: "png" });
       await writeFrameWithBackpressure(ff.stdin, pngBuffer);
     }
+    const captureTotalMs = Math.round(performance.now() - captureStartMs);
+    const captureAvgMs = Number((captureTotalMs / totalFrames).toFixed(1));
 
+    const ffFinalizeStartMs = performance.now();
     ff.stdin.end();
     await ffDone;
+    const ffmpegEncodeMs = Math.round(performance.now() - ffStartMs);
+    const ffmpegFinalizeMs = Math.round(performance.now() - ffFinalizeStartMs);
+    const totalMs = Math.round(performance.now() - renderStartMs);
+
+    console.log(
+      `[browser-pipe] profile=${profile.proxy ? "proxy" : profile.draft ? "draft" : "full"} ` +
+      `logical=${profile.logicalWidth}x${profile.logicalHeight} raster=${profile.rasterWidth}x${profile.rasterHeight} ` +
+      `output=${width}x${height} fps=${fps} | ` +
+      `init=${browserInitMs}ms capture=${captureTotalMs}ms (${captureAvgMs}ms/frame) ` +
+      `ffmpeg=${ffmpegEncodeMs}ms (finalize=${ffmpegFinalizeMs}ms) total=${totalMs}ms`
+    );
 
     return {
       ok: true,
@@ -286,6 +439,15 @@ export async function renderWithBrowserPipe(options) {
       fps,
       duration,
       hasAudio,
+      profile,
+      timings: {
+        browserInitMs,
+        captureTotalMs,
+        captureAvgMs,
+        ffmpegEncodeMs,
+        ffmpegFinalizeMs,
+        totalMs,
+      },
     };
   } finally {
     await browser.close();
@@ -302,7 +464,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const storyboardPath = getArg("--storyboard");
   const outPath = getArg("--out") || "final.mp4";
   if (!storyboardPath) {
-    console.error("Usage: node browser-pipe.mjs --storyboard <path> [--timing <path>] [--audio <mix.wav>] [--out <final.mp4>] [--fps 30]");
+    console.error("Usage: node browser-pipe.mjs --storyboard <path> [--timing <path>] [--audio <mix.wav>] [--out <final.mp4>] [--fps 30] [--proxy] [--draft]");
     process.exit(1);
   }
   renderWithBrowserPipe({
@@ -313,6 +475,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     width: getArg("--width") ? Number(getArg("--width")) : undefined,
     height: getArg("--height") ? Number(getArg("--height")) : undefined,
     fps: getArg("--fps") ? Number(getArg("--fps")) : undefined,
+    proxy: args.includes("--proxy"),
+    draft: args.includes("--draft"),
     maxDuration: getArg("--max-duration") ? Number(getArg("--max-duration")) : undefined,
     style: getArg("--style"),
   })

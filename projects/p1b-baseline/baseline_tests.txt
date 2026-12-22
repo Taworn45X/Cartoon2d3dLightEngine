@@ -1,0 +1,2374 @@
+﻿TAP version 13
+# Subtest: DEFAULT_MARKER_SFX_MAP covers required markers with valid SOUNDS keys
+ok 1 - DEFAULT_MARKER_SFX_MAP covers required markers with valid SOUNDS keys
+  ---
+  duration_ms: 2.242546
+  type: 'test'
+  ...
+# Subtest: end-to-end collectAnimationMarkers -> markersToSfxCues maps sorted deterministic cues
+ok 2 - end-to-end collectAnimationMarkers -> markersToSfxCues maps sorted deterministic cues
+  ---
+  duration_ms: 1.226624
+  type: 'test'
+  ...
+# Subtest: markersToSfxCues deduplicates identical sfx within minGapSec (0.06s)
+ok 3 - markersToSfxCues deduplicates identical sfx within minGapSec (0.06s)
+  ---
+  duration_ms: 0.824859
+  type: 'test'
+  ...
+# Subtest: markersToSfxCues ignores unknown markers and supports custom map overrides
+ok 4 - markersToSfxCues ignores unknown markers and supports custom map overrides
+  ---
+  duration_ms: 0.386796
+  type: 'test'
+  ...
+# Subtest: ANIMATION_PRIORITIES exposes frozen Roblox priority ranks
+ok 5 - ANIMATION_PRIORITIES exposes frozen Roblox priority ranks
+  ---
+  duration_ms: 2.414984
+  type: 'test'
+  ...
+# Subtest: priority override: Action2 beats Movement beats Idle
+ok 6 - priority override: Action2 beats Movement beats Idle
+  ---
+  duration_ms: 4.352901
+  type: 'test'
+  ...
+# Subtest: smoothstep fadeIn and fadeOut blend smoothly across priority transitions
+ok 7 - smoothstep fadeIn and fadeOut blend smoothly across priority transitions
+  ---
+  duration_ms: 1.52989
+  type: 'test'
+  ...
+# Subtest: mask isolation separates upper, lower, and head while full acts as base layer
+ok 8 - mask isolation separates upper, lower, and head while full acts as base layer
+  ---
+  duration_ms: 0.653924
+  type: 'test'
+  ...
+# Subtest: evaluateTrackBlend is deterministic, seekable, and handles empty/invalid inputs
+ok 9 - evaluateTrackBlend is deterministic, seekable, and handles empty/invalid inputs
+  ---
+  duration_ms: 0.898329
+  type: 'test'
+  ...
+# Subtest: collectAnimationMarkers supports speed scaling, normalized markers, sorting, and windowing
+ok 10 - collectAnimationMarkers supports speed scaling, normalized markers, sorting, and windowing
+  ---
+  duration_ms: 0.825115
+  type: 'test'
+  ...
+# Subtest: getTrackByAnimationId performs stateless live lookup and prefers highest priority
+ok 11 - getTrackByAnimationId performs stateless live lookup and prefers highest priority
+  ---
+  duration_ms: 0.415711
+  type: 'test'
+  ...
+# Subtest: validateStoryboard emits all 6 new/tightened anti-slop guardrails as non-breaking warnings
+ok 12 - validateStoryboard emits all 6 new/tightened anti-slop guardrails as non-breaking warnings
+  ---
+  duration_ms: 34.361409
+  type: 'test'
+  ...
+# Subtest: monotonic countdown contextHud.time does NOT false-positive [hud-time-regression] and CLI --strict gates exit codes
+ok 13 - monotonic countdown contextHud.time does NOT false-positive [hud-time-regression] and CLI --strict gates exit codes
+  ---
+  duration_ms: 1869.044664
+  type: 'test'
+  ...
+# Subtest: formatAssAccentLine highlights [accent] words in gold ASS tags
+ok 14 - formatAssAccentLine highlights [accent] words in gold ASS tags
+  ---
+  duration_ms: 1.890767
+  type: 'test'
+  ...
+# Subtest: buildAssSubtitles emits Kanit style in 9:16 safe lane and Dialogue lines
+ok 15 - buildAssSubtitles emits Kanit style in 9:16 safe lane and Dialogue lines
+  ---
+  duration_ms: 35.881365
+  type: 'test'
+  ...
+# Subtest: 2D ASS captions split long Thai narration at timed word boundaries
+ok 16 - 2D ASS captions split long Thai narration at timed word boundaries
+  ---
+  duration_ms: 1.488251
+  type: 'test'
+  ...
+# Subtest: same character identity can wear different outfits, hair, and accessories
+ok 17 - same character identity can wear different outfits, hair, and accessories
+  ---
+  duration_ms: 2.794712
+  type: 'test'
+  ...
+# Subtest: depth-aware placement puts houses behind characters so characters are never occluded
+ok 18 - depth-aware placement puts houses behind characters so characters are never occluded
+  ---
+  duration_ms: 0.660476
+  type: 'test'
+  ...
+# Subtest: assetLock pins exact versions and catches tampering
+ok 19 - assetLock pins exact versions and catches tampering
+  ---
+  duration_ms: 33.250846
+  type: 'test'
+  ...
+# Subtest: legacy smoke-3d and demo-smoke storyboards remain 100% valid
+ok 20 - legacy smoke-3d and demo-smoke storyboards remain 100% valid
+  ---
+  duration_ms: 51.025989
+  type: 'test'
+  ...
+# Subtest: back-3q OTS pose renders without throwing and exposes skin cheek/ear
+ok 21 - back-3q OTS pose renders without throwing and exposes skin cheek/ear
+  ---
+  duration_ms: 16.031621
+  type: 'test'
+  ...
+# Subtest: all 4 manga decals render cleanly in drawIndicator
+ok 22 - all 4 manga decals render cleanly in drawIndicator
+  ---
+  duration_ms: 14.578962
+  type: 'test'
+  ...
+# Subtest: anger_vein pulses with t and sweat_drops animate across time
+ok 23 - anger_vein pulses with t and sweat_drops animate across time
+  ---
+  duration_ms: 8.99223
+  type: 'test'
+  ...
+# Subtest: leanDeg and shoulderShrug alter upper-torso rotate transform and geometry
+ok 24 - leanDeg and shoulderShrug alter upper-torso rotate transform and geometry
+  ---
+  duration_ms: 5.20216
+  type: 'test'
+  ...
+# Subtest: IK_ACTION_NAMES lists point_at, grab_hold, crank_target
+ok 25 - IK_ACTION_NAMES lists point_at, grab_hold, crank_target
+  ---
+  duration_ms: 1.857935
+  type: 'test'
+  ...
+# Subtest: solveTwoBoneArmIK matches analytical law-of-cosines and forward kinematics
+ok 26 - solveTwoBoneArmIK matches analytical law-of-cosines and forward kinematics
+  ---
+  duration_ms: 0.763092
+  type: 'test'
+  ...
+# Subtest: solveTwoBoneArmIK clamps out-of-reach targets cleanly without detaching
+ok 27 - solveTwoBoneArmIK clamps out-of-reach targets cleanly without detaching
+  ---
+  duration_ms: 0.233343
+  type: 'test'
+  ...
+# Subtest: resolveActorIkTarget supports point_at, grab_hold, and mechanism.socket targets
+ok 28 - resolveActorIkTarget supports point_at, grab_hold, and mechanism.socket targets
+  ---
+  duration_ms: 1.31928
+  type: 'test'
+  ...
+# Subtest: grab_hold follows a moving mechanism throughout the shot
+ok 29 - grab_hold follows a moving mechanism throughout the shot
+  ---
+  duration_ms: 0.815482
+  type: 'test'
+  ...
+# Subtest: grab_hold follows the descending potato knife grip
+ok 30 - grab_hold follows the descending potato knife grip
+  ---
+  duration_ms: 0.477308
+  type: 'test'
+  ...
+# Subtest: resolveActorIkTarget crank_target orbits crank handle synced with evaluateRotatorAngle
+ok 31 - resolveActorIkTarget crank_target orbits crank handle synced with evaluateRotatorAngle
+  ---
+  duration_ms: 0.826222
+  type: 'test'
+  ...
+# Subtest: applyArmIkToRig3D applies rotations to both rig.rightArm and rig.rightShoulder/rightElbow
+ok 32 - applyArmIkToRig3D applies rotations to both rig.rightArm and rig.rightShoulder/rightElbow
+  ---
+  duration_ms: 0.378561
+  type: 'test'
+  ...
+# Subtest: solveTorsoLocalReachIK accounts for elbow and forward handSocket offset via FK
+ok 33 - solveTorsoLocalReachIK accounts for elbow and forward handSocket offset via FK
+  ---
+  duration_ms: 0.677008
+  type: 'test'
+  ...
+# Subtest: running approaches alternate grounded impacts on a shared seekable cadence
+ok 34 - running approaches alternate grounded impacts on a shared seekable cadence
+  ---
+  duration_ms: 2.862836
+  type: 'test'
+  ...
+# Subtest: running and shocked deformation have brief pulses and return to rest
+ok 35 - running and shocked deformation have brief pulses and return to rest
+  ---
+  duration_ms: 0.836792
+  type: 'test'
+  ...
+# Subtest: all new cinematic camera presets return finite { position, target, fov, roll }
+ok 36 - all new cinematic camera presets return finite { position, target, fov, roll }
+  ---
+  duration_ms: 4.959195
+  type: 'test'
+  ...
+# Subtest: preset geometry, fov, and dutch tilt match spec
+ok 37 - preset geometry, fov, and dutch tilt match spec
+  ---
+  duration_ms: 1.280977
+  type: 'test'
+  ...
+# Subtest: shot.rollDeg and beat.rollDeg clamp to +-15 deg and beat.fov overrides fov
+ok 38 - shot.rollDeg and beat.rollDeg clamp to +-15 deg and beat.fov overrides fov
+  ---
+  duration_ms: 1.343466
+  type: 'test'
+  ...
+# Subtest: resolveCameraDofConfig calibrates new camera types and scales by dofStrength
+ok 39 - resolveCameraDofConfig calibrates new camera types and scales by dofStrength
+  ---
+  duration_ms: 0.388339
+  type: 'test'
+  ...
+# Subtest: resolveGradeConfig maps lighting 'campfire-moon' to campfire_moon preset
+ok 40 - resolveGradeConfig maps lighting 'campfire-moon' to campfire_moon preset
+  ---
+  duration_ms: 1.611196
+  type: 'test'
+  ...
+# Subtest: 1. Real voice lip-sync: 3D animateCharacter3D responds to speechAmp and falls back to sine wave
+ok 41 - 1. Real voice lip-sync: 3D animateCharacter3D responds to speechAmp and falls back to sine wave
+  ---
+  duration_ms: 21.267998
+  type: 'test'
+  ...
+# Subtest: 1b. Real voice lip-sync: 2D drawCharacter2D responds to speechAmp and falls back cleanly
+ok 42 - 1b. Real voice lip-sync: 2D drawCharacter2D responds to speechAmp and falls back cleanly
+  ---
+  duration_ms: 17.177936
+  type: 'test'
+  ...
+# Subtest: 2. GLB hair loader: normalizes to R15 head, caches by URL, and falls back to procedural hair
+ok 43 - 2. GLB hair loader: normalizes to R15 head, caches by URL, and falls back to procedural hair
+  ---
+  duration_ms: 47.521871
+  type: 'test'
+  ...
+# Subtest: 3. Knockback / fall_down & vehicle riding (ride_moto, drive_car): validation, 3D kinematics & vehicle sync
+ok 44 - 3. Knockback / fall_down & vehicle riding (ride_moto, drive_car): validation, 3D kinematics & vehicle sync
+  ---
+  duration_ms: 186.347061
+  type: 'test'
+  ...
+# Subtest: 4. Dynamic Camera Impact Punch: active in [0.40..0.72] for sword_clash & cast_spell, zero outside
+ok 45 - 4. Dynamic Camera Impact Punch: active in [0.40..0.72] for sword_clash & cast_spell, zero outside
+  ---
+  duration_ms: 3.702088
+  type: 'test'
+  ...
+# Subtest: beats-v2.schema.json exists and is valid draft/2020-12 JSON
+ok 46 - beats-v2.schema.json exists and is valid draft/2020-12 JSON
+  ---
+  duration_ms: 11.060242
+  type: 'test'
+  ...
+# Subtest: legacy compileBeatSheet path remains intact when version is omitted or !== 2
+ok 47 - legacy compileBeatSheet path remains intact when version is omitted or !== 2
+  ---
+  duration_ms: 2.259479
+  type: 'test'
+  ...
+# Subtest: v2 compileBeatSheet compiles s2, s5, s6, s7 accurately and forwards v2 fields
+ok 48 - v2 compileBeatSheet compiles s2, s5, s6, s7 accurately and forwards v2 fields
+  ---
+  duration_ms: 3.242116
+  type: 'test'
+  ...
+# Subtest: v2 rejects beat with missing or multiple of scene | montage | insertSvg
+ok 49 - v2 rejects beat with missing or multiple of scene | montage | insertSvg
+  ---
+  duration_ms: 1.190565
+  type: 'test'
+  ...
+# Subtest: shot-timeline preserves silent beat duration sec with empty words
+ok 50 - shot-timeline preserves silent beat duration sec with empty words
+  ---
+  duration_ms: 1.935648
+  type: 'test'
+  ...
+# Subtest: sfx bridge converts shot.events[].sfx at start + at * (end - start) and deduplicates
+ok 51 - sfx bridge converts shot.events[].sfx at start + at * (end - start) and deduplicates
+  ---
+  duration_ms: 1.458249
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet compiles 10-beat campfire story with >=16 cuts, no repeats, viral-pop, and no white HUD
+ok 52 - compileBeatSheet compiles 10-beat campfire story with >=16 cuts, no repeats, viral-pop, and no white HUD
+  ---
+  duration_ms: 6.638731
+  type: 'test'
+  ...
+# Subtest: mapEmotionToActing maps core cinematic emotions accurately
+ok 53 - mapEmotionToActing maps core cinematic emotions accurately
+  ---
+  duration_ms: 0.496063
+  type: 'test'
+  ...
+# Subtest: cinematic_story template uses campfire-moon, ots_dialogue, viral-pop, and narrativeMode story
+ok 54 - cinematic_story template uses campfire-moon, ots_dialogue, viral-pop, and narrativeMode story
+  ---
+  duration_ms: 8.129476
+  type: 'test'
+  ...
+# Subtest: CLI compile-beats writes compiled storyboard JSON
+ok 55 - CLI compile-beats writes compiled storyboard JSON
+  ---
+  duration_ms: 799.042818
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet forwards hudMode, screenMode, insertSvg, insertMotion, insertSfxText
+ok 56 - compileBeatSheet forwards hudMode, screenMode, insertSvg, insertMotion, insertSfxText
+  ---
+  duration_ms: 0.797798
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet defaults shot.speaker to narrator in story mode and keeps explicit speaker
+ok 57 - compileBeatSheet defaults shot.speaker to narrator in story mode and keeps explicit speaker
+  ---
+  duration_ms: 0.312294
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet does not auto-inject cameraBeats onto insert or insertSvg shots
+ok 58 - compileBeatSheet does not auto-inject cameraBeats onto insert or insertSvg shots
+  ---
+  duration_ms: 0.475144
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet defaults voice.provider to omnivoice with id narrator_male
+ok 59 - compileBeatSheet defaults voice.provider to omnivoice with id narrator_male
+  ---
+  duration_ms: 0.270013
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet forwards and clones events and svgAnim
+ok 60 - compileBeatSheet forwards and clones events and svgAnim
+  ---
+  duration_ms: 0.807016
+  type: 'test'
+  ...
+# Subtest: composition checker detects overlapping foreground actors
+ok 61 - composition checker detects overlapping foreground actors
+  ---
+  duration_ms: 16.60445
+  type: 'test'
+  ...
+# Subtest: composition checker detects tall prop placed in front of actor
+ok 62 - composition checker detects tall prop placed in front of actor
+  ---
+  duration_ms: 5.403387
+  type: 'test'
+  ...
+# Subtest: composition checker passes well-spaced 3-character shot with distinct poses/actions
+ok 63 - composition checker passes well-spaced 3-character shot with distinct poses/actions
+  ---
+  duration_ms: 2.590241
+  type: 'test'
+  ...
+# Subtest: P0: smooth sit_talk transition, persistent seated state after action ends, and smooth stand_up
+ok 64 - P0: smooth sit_talk transition, persistent seated state after action ends, and smooth stand_up
+  ---
+  duration_ms: 17.426264
+  type: 'test'
+  ...
+# Subtest: P1: cross-shot continuity preserves item ownership, open door angle, and actor positions
+ok 65 - P1: cross-shot continuity preserves item ownership, open door angle, and actor positions
+  ---
+  duration_ms: 3.725147
+  type: 'test'
+  ...
+# Subtest: P2: validator rejects hand_over of unowned item, out-of-reach receiver, and duplicate seat slot
+ok 66 - P2: validator rejects hand_over of unowned item, out-of-reach receiver, and duplicate seat slot
+  ---
+  duration_ms: 74.178783
+  type: 'test'
+  ...
+# Subtest: P3: waypoint walk curves around table without collision while straight walk triggers walk-prop-collision
+ok 67 - P3: waypoint walk curves around table without collision while straight walk triggers walk-prop-collision
+  ---
+  duration_ms: 4.050005
+  type: 'test'
+  ...
+# Subtest: 1. Ground put_down without placePos freezes world coordinates when actor walks away + seek determinism
+ok 68 - 1. Ground put_down without placePos freezes world coordinates when actor walks away + seek determinism
+  ---
+  duration_ms: 21.969733
+  type: 'test'
+  ...
+# Subtest: 2. 3+ shot continuity preserves doors, props, items, and actors when Shot 2 and Shot 3 omit props, and resets on scene change
+ok 69 - 2. 3+ shot continuity preserves doors, props, items, and actors when Shot 2 and Shot 3 omit props, and resets on scene change
+  ---
+  duration_ms: 88.278638
+  type: 'test'
+  ...
+# Subtest: 3. Out-of-reach pick_up and hand_over NEVER transfer ownership even when seeking past step.end
+ok 70 - 3. Out-of-reach pick_up and hand_over NEVER transfer ownership even when seeking past step.end
+  ---
+  duration_ms: 0.879644
+  type: 'test'
+  ...
+# Subtest: 4. Validator rejects missing required fields, non-numeric coords, overlapping/out-of-order steps, and wrong target types with shot/actor/action context
+ok 71 - 4. Validator rejects missing required fields, non-numeric coords, overlapping/out-of-order steps, and wrong target types with shot/actor/action context
+  ---
+  duration_ms: 70.496667
+  type: 'test'
+  ...
+# Subtest: resolveProjectSvgPath enforces relative project-scoped .svg paths
+ok 72 - resolveProjectSvgPath enforces relative project-scoped .svg paths
+  ---
+  duration_ms: 3.075426
+  type: 'test'
+  ...
+# Subtest: validateSvgXml enforces viewBox, XML integrity, security sandbox, size/node budgets, and Thai font warning
+ok 73 - validateSvgXml enforces viewBox, XML integrity, security sandbox, size/node budgets, and Thai font warning
+  ---
+  duration_ms: 16.983201
+  type: 'test'
+  ...
+# Subtest: All 4 starter SVG templates in custom-svg-hud-and-props.md pass svg-guard with 0 errors and 0 warnings
+ok 74 - All 4 starter SVG templates in custom-svg-hud-and-props.md pass svg-guard with 0 errors and 0 warnings
+  ---
+  duration_ms: 15.091232
+  type: 'test'
+  ...
+# Subtest: validateStoryboard validates svgOverlays[], props[].svg, new P0 SFX, twist, and emits collision/subtitle/font warnings
+ok 75 - validateStoryboard validates svgOverlays[], props[].svg, new P0 SFX, twist, and emits collision/subtitle/font warnings
+  ---
+  duration_ms: 128.626506
+  type: 'test'
+  ...
+# Subtest: evaluateStoryHudState and DOM mounting render all 4 svgOverlays slots and 5 motions inside 9:16 safe zone
+ok 76 - evaluateStoryHudState and DOM mounting render all 4 svgOverlays slots and 5 motions inside 9:16 safe zone
+  ---
+  duration_ms: 17.89411
+  type: 'test'
+  ...
+# Subtest: svgPropBillboard builds CanvasTexture billboard / framed sign meshes, preserves aspect ratio, and tracks camera when yaw mode
+ok 77 - svgPropBillboard builds CanvasTexture billboard / framed sign meshes, preserves aspect ratio, and tracks camera when yaw mode
+  ---
+  duration_ms: 5.56123
+  type: 'test'
+  ...
+# Subtest: ambienceTrack lowers room-tone target to -32 LUFS and softens thai_market/alley high-frequency hiss
+ok 78 - ambienceTrack lowers room-tone target to -32 LUFS and softens thai_market/alley high-frequency hiss
+  ---
+  duration_ms: 1870.097348
+  type: 'test'
+  ...
+# Subtest: validateStoryboard emits [missing-speaker] and [static-actors-all-shots] as non-breaking warnings and omits on well-directed storyboards
+ok 79 - validateStoryboard emits [missing-speaker] and [static-actors-all-shots] as non-breaking warnings and omits on well-directed storyboards
+  ---
+  duration_ms: 40.054408
+  type: 'test'
+  ...
+# Subtest: resolveActorTalking3D defaults omitted shot.speaker to narrator-silent when hasCastOrSpeakers is true and preserves legacy default when false
+ok 80 - resolveActorTalking3D defaults omitted shot.speaker to narrator-silent when hasCastOrSpeakers is true and preserves legacy default when false
+  ---
+  duration_ms: 0.269693
+  type: 'test'
+  ...
+# Subtest: animateCharacter3D delivers alive idle breathing/sway, speech-driven talking gestures, and grounded fall_down
+ok 81 - animateCharacter3D delivers alive idle breathing/sway, speech-driven talking gestures, and grounded fall_down
+  ---
+  duration_ms: 44.448615
+  type: 'test'
+  ...
+# Subtest: a paragraph of narration warns the editor while preserving storyboard compatibility
+ok 82 - a paragraph of narration warns the editor while preserving storyboard compatibility
+  ---
+  duration_ms: 34.141355
+  type: 'test'
+  ...
+# Subtest: safe-area QA flags caption content clipped by its own lane inside the frame
+ok 83 - safe-area QA flags caption content clipped by its own lane inside the frame
+  ---
+  duration_ms: 0.401704
+  type: 'test'
+  ...
+# Subtest: safe-area QA samples both early and late cues of a single narration chunk
+ok 84 - safe-area QA samples both early and late cues of a single narration chunk
+  ---
+  duration_ms: 2.249049
+  type: 'test'
+  ...
+# Subtest: 2d-sketch and 2d-atmos export full Host Contract
+ok 85 - 2d-sketch and 2d-atmos export full Host Contract
+  ---
+  duration_ms: 1.897655
+  type: 'test'
+  ...
+# Subtest: 2d-sketch validates catalog cast, actors, effects, and shared scenes without 3D-only warnings
+ok 86 - 2d-sketch validates catalog cast, actors, effects, and shared scenes without 3D-only warnings
+  ---
+  duration_ms: 33.824807
+  type: 'test'
+  ...
+# Subtest: 2d-atmos validates horror scenes, lighting, effects, and actors without 3D-only warnings
+ok 87 - 2d-atmos validates horror scenes, lighting, effects, and actors without 3D-only warnings
+  ---
+  duration_ms: 10.552832
+  type: 'test'
+  ...
+# Subtest: evaluatePopInScale is deterministic with 0 before start, overshoot > 1, and settles to 1
+ok 88 - evaluatePopInScale is deterministic with 0 before start, overshoot > 1, and settles to 1
+  ---
+  duration_ms: 1.810525
+  type: 'test'
+  ...
+# Subtest: evaluateRotatorAngle integrates constant and ramped RPM deterministically
+ok 89 - evaluateRotatorAngle integrates constant and ramped RPM deterministically
+  ---
+  duration_ms: 0.419378
+  type: 'test'
+  ...
+# Subtest: evaluateBulbIntensity supports off, steady, blink, and blow states
+ok 90 - evaluateBulbIntensity supports off, steady, blink, and blow states
+  ---
+  duration_ms: 0.440072
+  type: 'test'
+  ...
+# Subtest: evaluateSwitchClosedFactor handles closedAt and openAt windows
+ok 91 - evaluateSwitchClosedFactor handles closedAt and openAt windows
+  ---
+  duration_ms: 0.296705
+  type: 'test'
+  ...
+# Subtest: getMechanismFootprint returns exact spatial footprints for all 6 mechanism types
+ok 92 - getMechanismFootprint returns exact spatial footprints for all 6 mechanism types
+  ---
+  duration_ms: 1.588788
+  type: 'test'
+  ...
+# Subtest: rotator builds stand, red/blue rim, spokes, hub, crank, attachments and animates staggered popIn + spin
+ok 93 - rotator builds stand, red/blue rim, spokes, hub, crank, attachments and animates staggered popIn + spin
+  ---
+  duration_ms: 5.487477
+  type: 'test'
+  ...
+# Subtest: energy_wire builds CatmullRomCurve3 + TubeGeometry and animates HDR NOINK_LAYER pulse beads across modes
+ok 94 - energy_wire builds CatmullRomCurve3 + TubeGeometry and animates HDR NOINK_LAYER pulse beads across modes
+  ---
+  duration_ms: 2.041252
+  type: 'test'
+  ...
+# Subtest: bulb builds cord, brass socket, glass bulb, filament, soft radial glow sprites on NOINK_LAYER, and graceful headless fallback
+ok 95 - bulb builds cord, brass socket, glass bulb, filament, soft radial glow sprites on NOINK_LAYER, and graceful headless fallback
+  ---
+  duration_ms: 1.664778
+  type: 'test'
+  ...
+# Subtest: transformer_core builds wooden base, iron core, copper primary & electric blue-white secondary coils with popIn
+ok 96 - transformer_core builds wooden base, iron core, copper primary & electric blue-white secondary coils with popIn
+  ---
+  duration_ms: 1.586569
+  type: 'test'
+  ...
+# Subtest: switch_cutaway animates lever at closedAt/openAt and updates contact glow
+ok 97 - switch_cutaway animates lever at closedAt/openAt and updates contact glow
+  ---
+  duration_ms: 1.383382
+  type: 'test'
+  ...
+# Subtest: breaker_box toggles main breaker and swaps green/red indicator strips at tripAt
+ok 98 - breaker_box toggles main breaker and swaps green/red indicator strips at tripAt
+  ---
+  duration_ms: 0.822575
+  type: 'test'
+  ...
+# Subtest: buildExplainerMechanism rejects unknown mechanism type
+ok 99 - buildExplainerMechanism rejects unknown mechanism type
+  ---
+  duration_ms: 0.474994
+  type: 'test'
+  ...
+# Subtest: getMechanismFootprint and getMechanismSockets support all 12 mechanism types
+ok 100 - getMechanismFootprint and getMechanismSockets support all 12 mechanism types
+  ---
+  duration_ms: 2.635439
+  type: 'test'
+  ...
+# Subtest: resolveShotMechanisms resolves from/to IDs into curved 3D points between sockets
+ok 101 - resolveShotMechanisms resolves from/to IDs into curved 3D points between sockets
+  ---
+  duration_ms: 0.958584
+  type: 'test'
+  ...
+# Subtest: flow_conduit supports all 6 media (electricity, water, blood, air, data, heat) on NOINK_LAYER
+ok 102 - flow_conduit supports all 6 media (electricity, water, blood, air, data, heat) on NOINK_LAYER
+  ---
+  duration_ms: 1.820093
+  type: 'test'
+  ...
+# Subtest: rotor_unit supports gear_tooth attachments and stand: false
+ok 103 - rotor_unit supports gear_tooth attachments and stand: false
+  ---
+  duration_ms: 0.876798
+  type: 'test'
+  ...
+# Subtest: vessel_tank animates fillFrom -> fillTo level, tick marks, and cutaway shell
+ok 104 - vessel_tank animates fillFrom -> fillTo level, tick marks, and cutaway shell
+  ---
+  duration_ms: 1.148245
+  type: 'test'
+  ...
+# Subtest: piston_pump reciprocates piston rod and opens valve plate at valveOpenAt
+ok 105 - piston_pump reciprocates piston rod and opens valve plate at valveOpenAt
+  ---
+  duration_ms: 1.101255
+  type: 'test'
+  ...
+# Subtest: process_box animates inner rotor and status strip across idle, active, and overload states
+ok 106 - process_box animates inner rotor and status strip across idle, active, and overload states
+  ---
+  duration_ms: 1.265468
+  type: 'test'
+  ...
+# Subtest: emitter_indicator supports bulb, flame, signal, and sound with soft glow sprites on NOINK_LAYER
+ok 107 - emitter_indicator supports bulb, flame, signal, and sound with soft glow sprites on NOINK_LAYER
+  ---
+  duration_ms: 2.5666
+  type: 'test'
+  ...
+# Subtest: storyboard.schema.json defines look, titleStamp, meters, and callouts while keeping additionalProperties: false
+ok 108 - storyboard.schema.json defines look, titleStamp, meters, and callouts while keeping additionalProperties: false
+  ---
+  duration_ms: 16.756401
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts valid look, titleStamp, meters, and callouts
+ok 109 - validateStoryboard accepts valid look, titleStamp, meters, and callouts
+  ---
+  duration_ms: 38.739446
+  type: 'test'
+  ...
+# Subtest: validateStoryboard rejects invalid look, titleStamp, meters, and callouts
+ok 110 - validateStoryboard rejects invalid look, titleStamp, meters, and callouts
+  ---
+  duration_ms: 20.120069
+  type: 'test'
+  ...
+# Subtest: evaluateExplainerOverlayState is deterministic with spring overshoot, meter interpolation, and worldPos projection
+ok 111 - evaluateExplainerOverlayState is deterministic with spring overshoot, meter interpolation, and worldPos projection
+  ---
+  duration_ms: 7.351452
+  type: 'test'
+  ...
+# Subtest: titleStamp, meters, and callouts strictly obey 9:16 safe-area bounds even with extreme y/positions
+ok 112 - titleStamp, meters, and callouts strictly obey 9:16 safe-area bounds even with extreme y/positions
+  ---
+  duration_ms: 4.136966
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts all 6 mechanisms[] types and optional fields
+ok 113 - validateStoryboard accepts all 6 mechanisms[] types and optional fields
+  ---
+  duration_ms: 13.168333
+  type: 'test'
+  ...
+# Subtest: validateStoryboard rejects invalid mechanisms[] fields cleanly
+ok 114 - validateStoryboard rejects invalid mechanisms[] fields cleanly
+  ---
+  duration_ms: 16.872395
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts camera: explainer-hero for both 3d-diorama and 2din3dland
+ok 115 - validateStoryboard accepts camera: explainer-hero for both 3d-diorama and 2din3dland
+  ---
+  duration_ms: 45.54741
+  type: 'test'
+  ...
+# Subtest: validateStoryboard warns on actor-mechanism-overlap and sanitizeStoryboard nudges actors clear
+ok 116 - validateStoryboard warns on actor-mechanism-overlap and sanitizeStoryboard nudges actors clear
+  ---
+  duration_ms: 73.756144
+  type: 'test'
+  ...
+# Subtest: validateStoryboard flags bulb-face-overlap when bulb glass overlaps actor head band
+ok 117 - validateStoryboard flags bulb-face-overlap when bulb glass overlaps actor head band
+  ---
+  duration_ms: 19.553141
+  type: 'test'
+  ...
+# Subtest: evaluateExplainerOverlayState nudges callouts clear of character upper-40% head/face zone inside safe area
+ok 118 - evaluateExplainerOverlayState nudges callouts clear of character upper-40% head/face zone inside safe area
+  ---
+  duration_ms: 1.004401
+  type: 'test'
+  ...
+# Subtest: Zero-Math explainerLayout presets & universal 6 mechanisms validate with 0 overlap warnings and resolve from/to conduits
+ok 119 - Zero-Math explainerLayout presets & universal 6 mechanisms validate with 0 overlap warnings and resolve from/to conduits
+  ---
+  duration_ms: 42.146495
+  type: 'test'
+  ...
+# Subtest: Phase 3: valley_cutaway, macro cameras, cameraContinuity glide/cut, and radial Thai title outline validate cleanly
+ok 120 - Phase 3: valley_cutaway, macro cameras, cameraContinuity glide/cut, and radial Thai title outline validate cleanly
+  ---
+  duration_ms: 59.96223
+  type: 'test'
+  ...
+# Subtest: Phase 4: loop: true and IK actions (point_at, grab_hold, crank_target) with mechanism targets validate cleanly
+ok 121 - Phase 4: loop: true and IK actions (point_at, grab_hold, crank_target) with mechanism targets validate cleanly
+  ---
+  duration_ms: 83.335358
+  type: 'test'
+  ...
+# Subtest: macroTheme accepts all 4 causal-chain themes, snaps typos, and rejects invalid values
+ok 122 - macroTheme accepts all 4 causal-chain themes, snaps typos, and rejects invalid values
+  ---
+  duration_ms: 83.916504
+  type: 'test'
+  ...
+# Subtest: 5 universal visual explanation widgets validate cleanly and reject invalid fields
+ok 123 - 5 universal visual explanation widgets validate cleanly and reject invalid fields
+  ---
+  duration_ms: 47.42634
+  type: 'test'
+  ...
+# Subtest: evaluateExplainerOverlayState renders all 5 universal widgets deterministically inside SAFE_OVERLAY_BOUNDS
+ok 124 - evaluateExplainerOverlayState renders all 5 universal widgets deterministically inside SAFE_OVERLAY_BOUNDS
+  ---
+  duration_ms: 35.083337
+  type: 'test'
+  ...
+# Subtest: glb_hero mechanism schema and validator accept valid glb/motion/clip/targetHeight and reject invalid values
+ok 125 - glb_hero mechanism schema and validator accept valid glb/motion/clip/targetHeight and reject invalid values
+  ---
+  duration_ms: 12.918265
+  type: 'test'
+  ...
+# Subtest: evaluateFourBeatMotion drives all 6 motions with 4-beat peak in Impact/Hold (0.45..0.65)
+ok 126 - evaluateFourBeatMotion drives all 6 motions with 4-beat peak in Impact/Hold (0.45..0.65)
+  ---
+  duration_ms: 4.626913
+  type: 'test'
+  ...
+# Subtest: applyFourBeatMotion is seek-deterministic without drift and updateGlbAnimation scrubs AnimationMixer
+ok 127 - applyFourBeatMotion is seek-deterministic without drift and updateGlbAnimation scrubs AnimationMixer
+  ---
+  duration_ms: 1.632356
+  type: 'test'
+  ...
+# Subtest: preloadPropGlb preserves gltf.animations on cached & cloned groups and glb_hero integrates cleanly
+ok 128 - preloadPropGlb preserves gltf.animations on cached & cloned groups and glb_hero integrates cleanly
+  ---
+  duration_ms: 9.221715
+  type: 'test'
+  ...
+# Subtest: clampJointAngle bounds elbow/knee angles and handles swapped/non-finite inputs
+ok 129 - clampJointAngle bounds elbow/knee angles and handles swapped/non-finite inputs
+  ---
+  duration_ms: 1.464687
+  type: 'test'
+  ...
+# Subtest: smoothIkTarget follows SmoothTime exponential damping and Weight blend
+ok 130 - smoothIkTarget follows SmoothTime exponential damping and Weight blend
+  ---
+  duration_ms: 1.916722
+  type: 'test'
+  ...
+# Subtest: applyIkPoleHint rotates mid-joint into pole plane while preserving limb lengths
+ok 131 - applyIkPoleHint rotates mid-joint into pole plane while preserving limb lengths
+  ---
+  duration_ms: 0.639416
+  type: 'test'
+  ...
+# Subtest: VALID_SVG_ANIM_PROPS and VALID_SVG_ANIM_EASINGS are frozen and complete
+ok 132 - VALID_SVG_ANIM_PROPS and VALID_SVG_ANIM_EASINGS are frozen and complete
+  ---
+  duration_ms: 4.145211
+  type: 'test'
+  ...
+# Subtest: evaluateSvgAnim returns empty array for missing, empty, or invalid inputs
+ok 133 - evaluateSvgAnim returns empty array for missing, empty, or invalid inputs
+  ---
+  duration_ms: 0.966148
+  type: 'test'
+  ...
+# Subtest: evaluateSvgAnim handles 3x opacity blink with step easing
+ok 134 - evaluateSvgAnim handles 3x opacity blink with step easing
+  ---
+  duration_ms: 3.129929
+  type: 'test'
+  ...
+# Subtest: evaluateSvgAnim distinguishes linear, smooth, and step easings
+ok 135 - evaluateSvgAnim distinguishes linear, smooth, and step easings
+  ---
+  duration_ms: 0.551199
+  type: 'test'
+  ...
+# Subtest: evaluateSvgAnim evaluates transform props (x, y, scale, rotate) and clamps opacity
+ok 136 - evaluateSvgAnim evaluates transform props (x, y, scale, rotate) and clamps opacity
+  ---
+  duration_ms: 0.675465
+  type: 'test'
+  ...
+# Subtest: evaluateSvgAnim handles fill color switch with step transition
+ok 137 - evaluateSvgAnim handles fill color switch with step transition
+  ---
+  duration_ms: 0.390072
+  type: 'test'
+  ...
+# Subtest: evaluateSvgAnim is pure, sorts unsorted keyframes, and clamps progress
+ok 138 - evaluateSvgAnim is pure, sorts unsorted keyframes, and clamps progress
+  ---
+  duration_ms: 0.79406
+  type: 'test'
+  ...
+# Subtest: VALID_INSERT_MOTIONS is frozen and lists all 5 motions
+ok 139 - VALID_INSERT_MOTIONS is frozen and lists all 5 motions
+  ---
+  duration_ms: 2.277803
+  type: 'test'
+  ...
+# Subtest: evaluateInsertSvgState returns inactive when shot.insertSvg is missing or blank
+ok 140 - evaluateInsertSvgState returns inactive when shot.insertSvg is missing or blank
+  ---
+  duration_ms: 2.743556
+  type: 'test'
+  ...
+# Subtest: evaluateInsertSvgState handles all 5 Ken Burns motions with smoothstep endpoints
+ok 141 - evaluateInsertSvgState handles all 5 Ken Burns motions with smoothstep endpoints
+  ---
+  duration_ms: 1.616715
+  type: 'test'
+  ...
+# Subtest: evaluateInsertSvgState fades in over first 8% and holds at 1
+ok 142 - evaluateInsertSvgState fades in over first 8% and holds at 1
+  ---
+  duration_ms: 0.564173
+  type: 'test'
+  ...
+# Subtest: evaluateInsertSvgState evaluates insertSfxText timing and pop-in overshoot
+ok 143 - evaluateInsertSvgState evaluates insertSfxText timing and pop-in overshoot
+  ---
+  duration_ms: 0.611143
+  type: 'test'
+  ...
+# Subtest: evaluateInsertSvgState is pure and deterministic
+ok 144 - evaluateInsertSvgState is pure and deterministic
+  ---
+  duration_ms: 0.725946
+  type: 'test'
+  ...
+# Subtest: createInsertSvgOverlay is a safe no-op without document
+ok 145 - createInsertSvgOverlay is a safe no-op without document
+  ---
+  duration_ms: 0.739266
+  type: 'test'
+  ...
+# Subtest: projects different world targets onto the billboard without changing screen position
+ok 146 - projects different world targets onto the billboard without changing screen position
+  ---
+  duration_ms: 4.699932
+  type: 'test'
+  ...
+# Subtest: clamps out-of-reach contact rather than stretching the arm
+ok 147 - clamps out-of-reach contact rather than stretching the arm
+  ---
+  duration_ms: 1.131643
+  type: 'test'
+  ...
+# Subtest: rejects targets behind the camera instead of projecting a false contact
+ok 148 - rejects targets behind the camera instead of projecting a false contact
+  ---
+  duration_ms: 0.533214
+  type: 'test'
+  ...
+# Subtest: walk -> pick_up -> hand_over transfers item from table to actor A to actor B deterministically
+ok 149 - walk -> pick_up -> hand_over transfers item from table to actor A to actor B deterministically
+  ---
+  duration_ms: 21.850286
+  type: 'test'
+  ...
+# Subtest: open_door opens ONLY the targeted door when multiple doors exist in the shot
+ok 150 - open_door opens ONLY the targeted door when multiple doors exist in the shot
+  ---
+  duration_ms: 0.90158
+  type: 'test'
+  ...
+# Subtest: sit_talk snaps actor onto real furniture seat height and slot coordinates
+ok 151 - sit_talk snaps actor onto real furniture seat height and slot coordinates
+  ---
+  duration_ms: 0.556549
+  type: 'test'
+  ...
+# Subtest: strict assetLock rejects empty lock and newly added unlocked assets
+ok 152 - strict assetLock rejects empty lock and newly added unlocked assets
+  ---
+  duration_ms: 54.259761
+  type: 'test'
+  ...
+# Subtest: validator rejects bad targets, wrong target types, missing items, and invalid time ranges
+ok 153 - validator rejects bad targets, wrong target types, missing items, and invalid time ranges
+  ---
+  duration_ms: 26.342124
+  type: 'test'
+  ...
+# Subtest: pick_up and put_down expose smooth reachWeight peaking at transferAt and face target
+ok 154 - pick_up and put_down expose smooth reachWeight peaking at transferAt and face target
+  ---
+  duration_ms: 1.407596
+  type: 'test'
+  ...
+# Subtest: room left window clears room backWall (-4.3) and has zero coplanar Z faces
+ok 155 - room left window clears room backWall (-4.3) and has zero coplanar Z faces
+  ---
+  duration_ms: 3.39033
+  type: 'test'
+  ...
+# Subtest: Thai lang auto-detection parity handles offline voices across ASS, SRT, and safe-area
+ok 156 - Thai lang auto-detection parity handles offline voices across ASS, SRT, and safe-area
+  ---
+  duration_ms: 29.8154
+  type: 'test'
+  ...
+# Subtest: left-hand pick_up -> walk -> ground put_down and door_left continuity behave deterministically
+ok 157 - left-hand pick_up -> walk -> ground put_down and door_left continuity behave deterministically
+  ---
+  duration_ms: 2.72257
+  type: 'test'
+  ...
+# Subtest: buildAssSubtitles 1920x1080 landscape scales fontSize and marginV from height
+ok 158 - buildAssSubtitles 1920x1080 landscape scales fontSize and marginV from height
+  ---
+  duration_ms: 26.640254
+  type: 'test'
+  ...
+# Subtest: buildAssSubtitles 1280x720 landscape scales proportionally
+ok 159 - buildAssSubtitles 1280x720 landscape scales proportionally
+  ---
+  duration_ms: 1.219543
+  type: 'test'
+  ...
+# Subtest: buildAssSubtitles portrait 1080x1920 remains identical
+ok 160 - buildAssSubtitles portrait 1080x1920 remains identical
+  ---
+  duration_ms: 0.910768
+  type: 'test'
+  ...
+# Subtest: buildCaptionCues viral-pop supports wider maxChars=24 in landscape only
+ok 161 - buildCaptionCues viral-pop supports wider maxChars=24 in landscape only
+  ---
+  duration_ms: 0.445387
+  type: 'test'
+  ...
+# Subtest: createSubtitleRenderer toggles le-landscape safely on mock DOM and injects CSS
+ok 162 - createSubtitleRenderer toggles le-landscape safely on mock DOM and injects CSS
+  ---
+  duration_ms: 2.558132
+  type: 'test'
+  ...
+# Subtest: resolveLightingPreset maps warm-cool-rim alias to campfire-moon
+ok 163 - resolveLightingPreset maps warm-cool-rim alias to campfire-moon
+  ---
+  duration_ms: 5.84737
+  type: 'test'
+  ...
+# Subtest: getMoodPostGrade returns campfire-moon bloom and warm/cool atmosphereWash
+ok 164 - getMoodPostGrade returns campfire-moon bloom and warm/cool atmosphereWash
+  ---
+  duration_ms: 1.860714
+  type: 'test'
+  ...
+# Subtest: resolveSkyStops uses dark night sky for campfire-moon and warm-cool-rim
+ok 165 - resolveSkyStops uses dark night sky for campfire-moon and warm-cool-rim
+  ---
+  duration_ms: 0.701855
+  type: 'test'
+  ...
+# Subtest: isDarkWorldPreset returns true for campfire-moon string and object forms
+ok 166 - isDarkWorldPreset returns true for campfire-moon string and object forms
+  ---
+  duration_ms: 0.608778
+  type: 'test'
+  ...
+# Subtest: updateAtmosphere applies FogExp2 and deterministic campfire flicker with steady moon rim
+ok 167 - updateAtmosphere applies FogExp2 and deterministic campfire flicker with steady moon rim
+  ---
+  duration_ms: 2.260621
+  type: 'test'
+  ...
+# Subtest: Outdoor wide-establish expands scale & horizontal span vs close-up and indoor wide-establish
+ok 168 - Outdoor wide-establish expands scale & horizontal span vs close-up and indoor wide-establish
+  ---
+  duration_ms: 8.471247
+  type: 'test'
+  ...
+# Subtest: Outdoor cameras smoothly track lateral x runs across [-5, +5] deterministically without edge clipping
+ok 169 - Outdoor cameras smoothly track lateral x runs across [-5, +5] deterministically without edge clipping
+  ---
+  duration_ms: 5.964112
+  type: 'test'
+  ...
+# Subtest: isaan_rice_field stage builds cleanly with expanded open-countryside layout and zero wireframes
+ok 170 - isaan_rice_field stage builds cleanly with expanded open-countryside layout and zero wireframes
+  ---
+  duration_ms: 93.504365
+  type: 'test'
+  ...
+# Subtest: drawCharacter2D supports distance-synced strideDist and narrow-track isBackView depth gait
+ok 171 - drawCharacter2D supports distance-synced strideDist and narrow-track isBackView depth gait
+  ---
+  duration_ms: 52.768138
+  type: 'test'
+  ...
+# Subtest: MACRO_STAGE_CONFIGS, MACRO_STAGE_NAMES, MACRO_THEMES, and MACRO_CAMERA_NAMES expose all presets
+ok 172 - MACRO_STAGE_CONFIGS, MACRO_STAGE_NAMES, MACRO_THEMES, and MACRO_CAMERA_NAMES expose all presets
+  ---
+  duration_ms: 2.954816
+  type: 'test'
+  ...
+# Subtest: buildMacroStageGeometry builds high-detail 2-story cutaway house with clear acting lane across all 4 themes
+ok 173 - buildMacroStageGeometry builds high-detail 2-story cutaway house with clear acting lane across all 4 themes
+  ---
+  duration_ms: 15.121028
+  type: 'test'
+  ...
+# Subtest: buildMacroStageGeometry builds isolated causal chains for power_grid, water_supply, and internet_network
+ok 174 - buildMacroStageGeometry builds isolated causal chains for power_grid, water_supply, and internet_network
+  ---
+  duration_ms: 21.519101
+  type: 'test'
+  ...
+# Subtest: evaluateMacroCamera evaluates all 5 macro cameras deterministically
+ok 175 - evaluateMacroCamera evaluates all 5 macro cameras deterministically
+  ---
+  duration_ms: 1.877753
+  type: 'test'
+  ...
+# Subtest: interpolateCameraGlide guarantees zero jump (jump === 0) at progress === 0 and clears house roof
+ok 176 - interpolateCameraGlide guarantees zero jump (jump === 0) at progress === 0 and clears house roof
+  ---
+  duration_ms: 1.45347
+  type: 'test'
+  ...
+# Subtest: focus tracks a moving potato in the stage coordinate system
+ok 177 - focus tracks a moving potato in the stage coordinate system
+  ---
+  duration_ms: 3.485592
+  type: 'test'
+  ...
+# Subtest: focus resolves a socket on a different mechanism and rejects unknown references
+ok 178 - focus resolves a socket on a different mechanism and rejects unknown references
+  ---
+  duration_ms: 0.829388
+  type: 'test'
+  ...
+# Subtest: focus follows the moving knife grip and rejects an absent knife
+ok 179 - focus follows the moving knife grip and rejects an absent knife
+  ---
+  duration_ms: 2.111377
+  type: 'test'
+  ...
+# Subtest: insert camera sizes distance to the focus object's projected bounds
+ok 180 - insert camera sizes distance to the focus object's projected bounds
+  ---
+  duration_ms: 3.251325
+  type: 'test'
+  ...
+# Subtest: validation rejects missing focus references and nonexistent sockets
+ok 181 - validation rejects missing focus references and nonexistent sockets
+  ---
+  duration_ms: 119.218376
+  type: 'test'
+  ...
+# Subtest: montage-2d has zero Three.js dependency
+ok 182 - montage-2d has zero Three.js dependency
+  ---
+  duration_ms: 11.399728
+  type: 'test'
+  ...
+# Subtest: MONTAGE_LAYER_ORDER matches exact required render order
+ok 183 - MONTAGE_LAYER_ORDER matches exact required render order
+  ---
+  duration_ms: 1.111304
+  type: 'test'
+  ...
+# Subtest: createSeededRng (mulberry32) is strictly deterministic for same seed
+ok 184 - createSeededRng (mulberry32) is strictly deterministic for same seed
+  ---
+  duration_ms: 1.050869
+  type: 'test'
+  ...
+# Subtest: evaluateMontageState returns inactive neutral state when shot lacks montage
+ok 185 - evaluateMontageState returns inactive neutral state when shot lacks montage
+  ---
+  duration_ms: 0.99321
+  type: 'test'
+  ...
+# Subtest: evaluateMontageState evaluates B&W grade, radial blur/vignette, textBehind, and subject/foreground
+ok 186 - evaluateMontageState evaluates B&W grade, radial blur/vignette, textBehind, and subject/foreground
+  ---
+  duration_ms: 0.860548
+  type: 'test'
+  ...
+# Subtest: evaluateMontageState handles vfxOverlay ring, lightning, speedlines, confetti, fire, debris deterministically
+ok 187 - evaluateMontageState handles vfxOverlay ring, lightning, speedlines, confetti, fire, debris deterministically
+  ---
+  duration_ms: 7.20602
+  type: 'test'
+  ...
+# Subtest: crowd layout supports n=10..300 and stare/wave/idle deterministically across seek
+ok 188 - crowd layout supports n=10..300 and stare/wave/idle deterministically across seek
+  ---
+  duration_ms: 10.278876
+  type: 'test'
+  ...
+# Subtest: player.html skips Three.js for 2D-only storyboards and handles proxy/montage/silent beats
+ok 189 - player.html skips Three.js for 2D-only storyboards and handles proxy/montage/silent beats
+  ---
+  duration_ms: 10.818878
+  type: 'test'
+  ...
+# Subtest: 3d-diorama: validator accepts expression, new poses, moods, and multi-effects
+ok 190 - 3d-diorama: validator accepts expression, new poses, moods, and multi-effects
+  ---
+  duration_ms: 34.978004
+  type: 'test'
+  ...
+# Subtest: 3d-diorama: validator rejects invalid actor.expression with closestMatch hint
+ok 191 - 3d-diorama: validator rejects invalid actor.expression with closestMatch hint
+  ---
+  duration_ms: 12.158312
+  type: 'test'
+  ...
+# Subtest: 3d-diorama: validator accepts new poses, handItems, and actions (with and without target)
+ok 192 - 3d-diorama: validator accepts new poses, handItems, and actions (with and without target)
+  ---
+  duration_ms: 167.86572
+  type: 'test'
+  ...
+# Subtest: 3d-diorama: validator accepts isaan_village, provincial_town, and new action/pose vocabulary
+ok 193 - 3d-diorama: validator accepts isaan_village, provincial_town, and new action/pose vocabulary
+  ---
+  duration_ms: 277.6617
+  type: 'test'
+  ...
+# Subtest: 2d-sketch: validator accepts expression, new poses, moods, and multi-effects
+ok 194 - 2d-sketch: validator accepts expression, new poses, moods, and multi-effects
+  ---
+  duration_ms: 13.366956
+  type: 'test'
+  ...
+# Subtest: 2d-sketch: validator rejects invalid actor.expression with closestMatch hint
+ok 195 - 2d-sketch: validator rejects invalid actor.expression with closestMatch hint
+  ---
+  duration_ms: 11.305734
+  type: 'test'
+  ...
+# Subtest: 2d-sketch: validator accepts new poses, handItems, and actions (with and without target)
+ok 196 - 2d-sketch: validator accepts new poses, handItems, and actions (with and without target)
+  ---
+  duration_ms: 168.18279
+  type: 'test'
+  ...
+# Subtest: 2d-sketch: validator accepts isaan_village, provincial_town, and new action/pose vocabulary
+ok 197 - 2d-sketch: validator accepts isaan_village, provincial_town, and new action/pose vocabulary
+  ---
+  duration_ms: 260.222599
+  type: 'test'
+  ...
+# Subtest: 2d-atmos: validator accepts expression, new poses, moods, and multi-effects
+ok 198 - 2d-atmos: validator accepts expression, new poses, moods, and multi-effects
+  ---
+  duration_ms: 8.606777
+  type: 'test'
+  ...
+# Subtest: 2d-atmos: validator rejects invalid actor.expression with closestMatch hint
+ok 199 - 2d-atmos: validator rejects invalid actor.expression with closestMatch hint
+  ---
+  duration_ms: 12.639345
+  type: 'test'
+  ...
+# Subtest: 2d-atmos: validator accepts new poses, handItems, and actions (with and without target)
+ok 200 - 2d-atmos: validator accepts new poses, handItems, and actions (with and without target)
+  ---
+  duration_ms: 100.936871
+  type: 'test'
+  ...
+# Subtest: 2d-atmos: validator accepts isaan_village, provincial_town, and new action/pose vocabulary
+ok 201 - 2d-atmos: validator accepts isaan_village, provincial_town, and new action/pose vocabulary
+  ---
+  duration_ms: 160.767334
+  type: 'test'
+  ...
+# Subtest: 3d-diorama MOOD_PRESETS and getMoodPostGrade cover all moods with luma-safe bounds
+ok 202 - 3d-diorama MOOD_PRESETS and getMoodPostGrade cover all moods with luma-safe bounds
+  ---
+  duration_ms: 1.087408
+  type: 'test'
+  ...
+# Subtest: storytelling rails add repeatable micro shake while static stays locked
+ok 203 - storytelling rails add repeatable micro shake while static stays locked
+  ---
+  duration_ms: 2.587964
+  type: 'test'
+  ...
+# Subtest: close-up foreground edge clears the caption lane and fades near actors
+ok 204 - close-up foreground edge clears the caption lane and fades near actors
+  ---
+  duration_ms: 0.293759
+  type: 'test'
+  ...
+# Subtest: SOUNDS registers procedural drama/horror SFX (heart, creak, sting, boom) and synthesizes valid WAVs
+ok 205 - SOUNDS registers procedural drama/horror SFX (heart, creak, sting, boom) and synthesizes valid WAVs
+  ---
+  duration_ms: 1673.633097
+  type: 'test'
+  ...
+# Subtest: resolveSfxCues supports explicit drama/horror SFX and semantic auto-cue hooks with deduplication
+ok 206 - resolveSfxCues supports explicit drama/horror SFX and semantic auto-cue hooks with deduplication
+  ---
+  duration_ms: 3.867007
+  type: 'test'
+  ...
+# Subtest: MUSIC_MOOD_EXPR upgrades dread & calm beds and executes cleanly through FFmpeg + mixAudio
+ok 207 - MUSIC_MOOD_EXPR upgrades dread & calm beds and executes cleanly through FFmpeg + mixAudio
+  ---
+  duration_ms: 522.673537
+  type: 'test'
+  ...
+# Subtest: --own human voiceover override skips TTS API synthesis and runs align + envelope + mixAudio (-14 LUFS)
+ok 208 - --own human voiceover override skips TTS API synthesis and runs align + envelope + mixAudio (-14 LUFS)
+  ---
+  duration_ms: 1396.087609
+  type: 'test'
+  ...
+# Subtest: CLI voice --own works in both flag positions without invoking TTS API
+ok 209 - CLI voice --own works in both flag positions without invoking TTS API
+  ---
+  duration_ms: 1560.387294
+  type: 'test'
+  ...
+# Subtest: custom asset foreground suppresses built-in 3D placeholder prop
+ok 210 - custom asset foreground suppresses built-in 3D placeholder prop
+  ---
+  duration_ms: 2.32574
+  type: 'test'
+  ...
+# Subtest: old actor without target produces inactive IK
+ok 211 - old actor without target produces inactive IK
+  ---
+  duration_ms: 0.712796
+  type: 'test'
+  ...
+# Subtest: named target 'ban-sign.label' resolves to finite left-side coordinate and activates IK
+ok 212 - named target 'ban-sign.label' resolves to finite left-side coordinate and activates IK
+  ---
+  duration_ms: 2.30207
+  type: 'test'
+  ...
+# Subtest: named target 'ban-sign' and dotted registered propPlacement resolve cleanly
+ok 213 - named target 'ban-sign' and dotted registered propPlacement resolve cleanly
+  ---
+  duration_ms: 0.579803
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet v2 forwards beat.target onto actor and shot
+ok 214 - compileBeatSheet v2 forwards beat.target onto actor and shot
+  ---
+  duration_ms: 2.933467
+  type: 'test'
+  ...
+# Subtest: compileBeatSheet v2 clones array target coordinates onto actor and shot
+ok 215 - compileBeatSheet v2 clones array target coordinates onto actor and shot
+  ---
+  duration_ms: 1.657519
+  type: 'test'
+  ...
+# Subtest: validateStoryboard fails on s2 / chief / point_at / target missing in v2
+ok 216 - validateStoryboard fails on s2 / chief / point_at / target missing in v2
+  ---
+  duration_ms: 42.516775
+  type: 'test'
+  ...
+# Subtest: validateStoryboard fails on empty string or invalid array target for v2 point_at
+ok 217 - validateStoryboard fails on empty string or invalid array target for v2 point_at
+  ---
+  duration_ms: 25.412243
+  type: 'test'
+  ...
+# Subtest: validateStoryboard passes when v2 point_at has valid asset/anchor key or [x,y,z] target
+ok 218 - validateStoryboard passes when v2 point_at has valid asset/anchor key or [x,y,z] target
+  ---
+  duration_ms: 38.808133
+  type: 'test'
+  ...
+# Subtest: player.html renders asset-keyed foreground SVG overlay, suppresses 3D railing placeholder, and accumulates shot.sec in fallback timing
+ok 219 - player.html renders asset-keyed foreground SVG overlay, suppresses 3D railing placeholder, and accumulates shot.sec in fallback timing
+  ---
+  duration_ms: 12.22315
+  type: 'test'
+  ...
+# Subtest: huss-p0-proof without timing sums s2(2.5)+s5(2.8)+s6(2.3)+s7(1.8) = 9.4s with exact boundaries
+ok 220 - huss-p0-proof without timing sums s2(2.5)+s5(2.8)+s6(2.3)+s7(1.8) = 9.4s with exact boundaries
+  ---
+  duration_ms: 15.209602
+  type: 'test'
+  ...
+# Subtest: legacy shots without valid positive sec fall back to 3.0s each
+ok 221 - legacy shots without valid positive sec fall back to 3.0s each
+  ---
+  duration_ms: 0.646109
+  type: 'test'
+  ...
+# Subtest: mixed real TTS + silent beat preserves both real speech duration and silent sec
+ok 222 - mixed real TTS + silent beat preserves both real speech duration and silent sec
+  ---
+  duration_ms: 0.738164
+  type: 'test'
+  ...
+# Subtest: all-matched real TTS timing is never truncated
+ok 223 - all-matched real TTS timing is never truncated
+  ---
+  duration_ms: 0.640108
+  type: 'test'
+  ...
+# Subtest: all 4 new story mechanisms build, expose footprints/sockets, and update deterministically via explainer-props.js
+ok 224 - all 4 new story mechanisms build, expose footprints/sockets, and update deterministically via explainer-props.js
+  ---
+  duration_ms: 33.698978
+  type: 'test'
+  ...
+# Subtest: all 7 new finance/everyday props build cleanly in props3d.js (regular and handItem)
+ok 225 - all 7 new finance/everyday props build cleanly in props3d.js (regular and handItem)
+  ---
+  duration_ms: 3.475047
+  type: 'test'
+  ...
+# Subtest: evaluatePropWindowScale supports deterministic showAt/hideAt prop swaps across both engines
+ok 226 - evaluatePropWindowScale supports deterministic showAt/hideAt prop swaps across both engines
+  ---
+  duration_ms: 0.927535
+  type: 'test'
+  ...
+# Subtest: fxCards.js does NOT auto-emit notes on pose 'cheering', while keeping dance notes
+ok 227 - fxCards.js does NOT auto-emit notes on pose 'cheering', while keeping dance notes
+  ---
+  duration_ms: 0.690184
+  type: 'test'
+  ...
+# Subtest: shot-timeline.mjs resolveAtWordProgress matches { w, s, e } from align.mjs and legacy { word, start, end }
+ok 228 - shot-timeline.mjs resolveAtWordProgress matches { w, s, e } from align.mjs and legacy { word, start, end }
+  ---
+  duration_ms: 1.305303
+  type: 'test'
+  ...
+# Subtest: schema & validateStoryboard accept new P0 primitives and reject invalid showAt/hideAt or bad bars
+ok 229 - schema & validateStoryboard accept new P0 primitives and reject invalid showAt/hideAt or bad bars
+  ---
+  duration_ms: 53.313185
+  type: 'test'
+  ...
+# Subtest: resolveRenderProfile: 9:16 proxy profile separates logical, raster, and output sizes at 8 fps
+ok 230 - resolveRenderProfile: 9:16 proxy profile separates logical, raster, and output sizes at 8 fps
+  ---
+  duration_ms: 2.252125
+  type: 'test'
+  ...
+# Subtest: resolveRenderProfile: 16:9 proxy profile uses 480x270 at 8 fps
+ok 231 - resolveRenderProfile: 16:9 proxy profile uses 480x270 at 8 fps
+  ---
+  duration_ms: 0.400051
+  type: 'test'
+  ...
+# Subtest: resolveRenderProfile: allows independent logical, raster, and output overrides
+ok 232 - resolveRenderProfile: allows independent logical, raster, and output overrides
+  ---
+  duration_ms: 0.315821
+  type: 'test'
+  ...
+# Subtest: resolveRenderProfile: non-proxy draft and full paths retain parity
+ok 233 - resolveRenderProfile: non-proxy draft and full paths retain parity
+  ---
+  duration_ms: 0.551219
+  type: 'test'
+  ...
+# Subtest: review keeps technical facts separate from unreviewed visual quality and covers final partial interval
+ok 234 - review keeps technical facts separate from unreviewed visual quality and covers final partial interval
+  ---
+  duration_ms: 2.179066
+  type: 'test'
+  ...
+# Subtest: review identifies absent audio and rejects missing video or invalid intervals
+ok 235 - review identifies absent audio and rejects missing video or invalid intervals
+  ---
+  duration_ms: 3.022155
+  type: 'test'
+  ...
+# Subtest: resolveSpeakerLabel and subtitle renderer never render raw speaker IDs and render explicit Thai speakerLabel
+ok 236 - resolveSpeakerLabel and subtitle renderer never render raw speaker IDs and render explicit Thai speakerLabel
+  ---
+  duration_ms: 22.23098
+  type: 'test'
+  ...
+# Subtest: subtitle seek keeps all words in active cue visible at opacity 1 while highlighting active word window
+ok 237 - subtitle seek keeps all words in active cue visible at opacity 1 while highlighting active word window
+  ---
+  duration_ms: 2.024641
+  type: 'test'
+  ...
+# Subtest: validateStoryboard emits all 4 anti-slop warnings on sloppy storyboard and none on well-crafted storyboard
+ok 238 - validateStoryboard emits all 4 anti-slop warnings on sloppy storyboard and none on well-crafted storyboard
+  ---
+  duration_ms: 29.120278
+  type: 'test'
+  ...
+# Subtest: thai-vernacular3d.js addFishTrap does not use wireframe: true
+ok 239 - thai-vernacular3d.js addFishTrap does not use wireframe: true
+  ---
+  duration_ms: 16.782139
+  type: 'test'
+  ...
+# Subtest: scene ambience follows picture cuts and sustains across adjacent shots in the same room
+ok 240 - scene ambience follows picture cuts and sustains across adjacent shots in the same room
+  ---
+  duration_ms: 3.10677
+  type: 'test'
+  ...
+# Subtest: footsteps follow shared foot contacts and stop at the end of each style's run window
+ok 241 - footsteps follow shared foot contacts and stop at the end of each style's run window
+  ---
+  duration_ms: 2.946005
+  type: 'test'
+  ...
+# Subtest: 3D sequences only emit footsteps in authored running intervals
+ok 242 - 3D sequences only emit footsteps in authored running intervals
+  ---
+  duration_ms: 1.014821
+  type: 'test'
+  ...
+# Subtest: VALID_SCREEN_MODES is frozen and includes all 4 modes
+ok 243 - VALID_SCREEN_MODES is frozen and includes all 4 modes
+  ---
+  duration_ms: 3.914332
+  type: 'test'
+  ...
+# Subtest: normalizeScreenModeSpec handles strings, objects, falsy, and invalid values
+ok 244 - normalizeScreenModeSpec handles strings, objects, falsy, and invalid values
+  ---
+  duration_ms: 4.041515
+  type: 'test'
+  ...
+# Subtest: evaluateScreenModeState returns inactive state for none/falsy/invalid
+ok 245 - evaluateScreenModeState returns inactive state for none/falsy/invalid
+  ---
+  duration_ms: 2.547913
+  type: 'test'
+  ...
+# Subtest: evaluateScreenModeState cctv mode blinks recOn and preserves fields
+ok 246 - evaluateScreenModeState cctv mode blinks recOn and preserves fields
+  ---
+  duration_ms: 1.170206
+  type: 'test'
+  ...
+# Subtest: evaluateScreenModeState frost mode breathes within [0.64, 0.80]
+ok 247 - evaluateScreenModeState frost mode breathes within [0.64, 0.80]
+  ---
+  duration_ms: 0.744096
+  type: 'test'
+  ...
+# Subtest: evaluateScreenModeState flashlight sways subtly and stays bounded in [0, 1]
+ok 248 - evaluateScreenModeState flashlight sways subtly and stays bounded in [0, 1]
+  ---
+  duration_ms: 1.152793
+  type: 'test'
+  ...
+# Subtest: evaluateScreenModeState is strictly deterministic
+ok 249 - evaluateScreenModeState is strictly deterministic
+  ---
+  duration_ms: 1.647349
+  type: 'test'
+  ...
+# Subtest: createScreenModeOverlay is a safe no-op without document
+ok 250 - createScreenModeOverlay is a safe no-op without document
+  ---
+  duration_ms: 0.668562
+  type: 'test'
+  ...
+# Subtest: VALID_SHOT_EVENT_TYPES contains the expected 8 frozen event types
+ok 251 - VALID_SHOT_EVENT_TYPES contains the expected 8 frozen event types
+  ---
+  duration_ms: 2.645503
+  type: 'test'
+  ...
+# Subtest: empty, missing, and invalid events degrade gracefully to neutral state
+ok 252 - empty, missing, and invalid events degrade gracefully to neutral state
+  ---
+  duration_ms: 1.148505
+  type: 'test'
+  ...
+# Subtest: 3-pulse cooler flicker (light-dip at 0.20, 0.45, 0.70) peaks on each pulse and clears between
+ok 253 - 3-pulse cooler flicker (light-dip at 0.20, 0.45, 0.70) peaks on each pulse and clears between
+  ---
+  duration_ms: 1.087298
+  type: 'test'
+  ...
+# Subtest: blackout holds near full dim through mid-envelope and releases smoothly
+ok 254 - blackout holds near full dim through mid-envelope and releases smoothly
+  ---
+  duration_ms: 0.400702
+  type: 'test'
+  ...
+# Subtest: flash supports custom color and crisp fast-attack envelope
+ok 255 - flash supports custom color and crisp fast-attack envelope
+  ---
+  duration_ms: 0.422113
+  type: 'test'
+  ...
+# Subtest: spot-pulse normalizes fractional and percentage coordinates and radius
+ok 256 - spot-pulse normalizes fractional and percentage coordinates and radius
+  ---
+  duration_ms: 0.433655
+  type: 'test'
+  ...
+# Subtest: shake produces deterministic non-zero sin/cos offsets for identical inputs
+ok 257 - shake produces deterministic non-zero sin/cos offsets for identical inputs
+  ---
+  duration_ms: 0.547973
+  type: 'test'
+  ...
+# Subtest: zoom-punch boosts scale and returns cleanly to 1 outside event window
+ok 258 - zoom-punch boosts scale and returns cleanly to 1 outside event window
+  ---
+  duration_ms: 0.24169
+  type: 'test'
+  ...
+# Subtest: glitch and vignette-hit activate independently and can stack cleanly
+ok 259 - glitch and vignette-hit activate independently and can stack cleanly
+  ---
+  duration_ms: 0.717154
+  type: 'test'
+  ...
+# Subtest: createShotEventsOverlay is a safe no-op without document and returns evaluated state
+ok 260 - createShotEventsOverlay is a safe no-op without document and returns evaluated state
+  ---
+  duration_ms: 0.986547
+  type: 'test'
+  ...
+# Subtest: pre-speech lead-in shows shot 1 (regression: t=0.0333 used to select s2)
+ok 261 - pre-speech lead-in shows shot 1 (regression: t=0.0333 used to select s2)
+  ---
+  duration_ms: 7.297554
+  type: 'test'
+  ...
+# Subtest: every frame of the first second stays on s1 (no flash)
+ok 262 - every frame of the first second stays on s1 (no flash)
+  ---
+  duration_ms: 0.979514
+  type: 'test'
+  ...
+# Subtest: gap between lines belongs to the next shot (its pause), cut at previous chunk end
+ok 263 - gap between lines belongs to the next shot (its pause), cut at previous chunk end
+  ---
+  duration_ms: 0.418266
+  type: 'test'
+  ...
+# Subtest: outro after the last line holds the last shot in tail phase
+ok 264 - outro after the last line holds the last shot in tail phase
+  ---
+  duration_ms: 0.358422
+  type: 'test'
+  ...
+# Subtest: camera progress is continuous inside a window and spans the whole window
+ok 265 - camera progress is continuous inside a window and spans the whole window
+  ---
+  duration_ms: 1.967262
+  type: 'test'
+  ...
+# Subtest: three shots with a long hush pause in the middle
+ok 266 - three shots with a long hush pause in the middle
+  ---
+  duration_ms: 0.355697
+  type: 'test'
+  ...
+# Subtest: chunks are matched by key even if timing order differs; legacy fallback by index
+ok 267 - chunks are matched by key even if timing order differs; legacy fallback by index
+  ---
+  duration_ms: 0.533345
+  type: 'test'
+  ...
+# Subtest: WP4 shot-timeline exposes timeToSpeechSec, timeToEndSec, and nextShot across lead, speech, and tail
+ok 268 - WP4 shot-timeline exposes timeToSpeechSec, timeToEndSec, and nextShot across lead, speech, and tail
+  ---
+  duration_ms: 0.324998
+  type: 'test'
+  ...
+# Subtest: isArchitecturePropForbiddenOnStage blocks house/building/tree/streetlamp on prebuilt worlds but allows pedestal
+ok 269 - isArchitecturePropForbiddenOnStage blocks house/building/tree/streetlamp on prebuilt worlds but allows pedestal
+  ---
+  duration_ms: 1.148164
+  type: 'test'
+  ...
+# Subtest: checkComposition catches architecture-on-prebuilt-stage, prop-on-road, prop-overlap, and prop-intersects-actor
+ok 270 - checkComposition catches architecture-on-prebuilt-stage, prop-on-road, prop-overlap, and prop-intersects-actor
+  ---
+  duration_ms: 8.975375
+  type: 'test'
+  ...
+# Subtest: isPropOnRoad allows vehicles on road lanes but flags static props on road
+ok 271 - isPropOnRoad allows vehicles on road lanes but flags static props on road
+  ---
+  duration_ms: 0.239265
+  type: 'test'
+  ...
+# Subtest: sanitizeStoryboard (--fix) strips forbidden architecture props and upgrades static running pose
+ok 272 - sanitizeStoryboard (--fix) strips forbidden architecture props and upgrades static running pose
+  ---
+  duration_ms: 31.156556
+  type: 'test'
+  ...
+# Subtest: evaluate2d3dCamera clamps indoor living_room camera Z and Y for 3 actors across static, slow-push, and wide-establish
+ok 273 - evaluate2d3dCamera clamps indoor living_room camera Z and Y for 3 actors across static, slow-push, and wide-establish
+  ---
+  duration_ms: 3.721751
+  type: 'test'
+  ...
+# Subtest: expandShotStaging produces inward facing, real locomotion (>1m), and zero overlap across presets
+ok 274 - expandShotStaging produces inward facing, real locomotion (>1m), and zero overlap across presets
+  ---
+  duration_ms: 3.375016
+  type: 'test'
+  ...
+# Subtest: all 2din3dland golden examples pass validateStoryboard and checkComposition with zero violations
+ok 275 - all 2din3dland golden examples pass validateStoryboard and checkComposition with zero violations
+  ---
+  duration_ms: 62.631624
+  type: 'test'
+  ...
+# Subtest: sanitizeStoryboard nudges on-road crate off isaan_village road, fixes static talking walk, and clears living_room coffee table
+ok 276 - sanitizeStoryboard nudges on-road crate off isaan_village road, fixes static talking walk, and clears living_room coffee table
+  ---
+  duration_ms: 3.845546
+  type: 'test'
+  ...
+# Subtest: expandShotStaging supports inspect preset toward living_room window and passes validateStoryboard
+ok 277 - expandShotStaging supports inspect preset toward living_room window and passes validateStoryboard
+  ---
+  duration_ms: 14.770472
+  type: 'test'
+  ...
+# Subtest: VALID_STAGING_PRESETS includes campfire_circle, ots_dialogue, foreground_stalk
+ok 278 - VALID_STAGING_PRESETS includes campfire_circle, ots_dialogue, foreground_stalk
+  ---
+  duration_ms: 3.672788
+  type: 'test'
+  ...
+# Subtest: ots_dialogue creates deep Z separation >= 1.2m with auto OTS camera and beat flip
+ok 279 - ots_dialogue creates deep Z separation >= 1.2m with auto OTS camera and beat flip
+  ---
+  duration_ms: 1.699644
+  type: 'test'
+  ...
+# Subtest: campfire_circle places semicircle with deep Z separation >= 1.2m and inward facing
+ok 280 - campfire_circle places semicircle with deep Z separation >= 1.2m and inward facing
+  ---
+  duration_ms: 0.583571
+  type: 'test'
+  ...
+# Subtest: foreground_stalk places actor 0 foreground and actor 1 background with low-angle-hero
+ok 281 - foreground_stalk places actor 0 foreground and actor 1 background with low-angle-hero
+  ---
+  duration_ms: 0.263611
+  type: 'test'
+  ...
+# Subtest: dialogue, argue, confront in 2din3dland enforce Z separation >= 0.65m
+ok 282 - dialogue, argue, confront in 2din3dland enforce Z separation >= 0.65m
+  ---
+  duration_ms: 3.209974
+  type: 'test'
+  ...
+# Subtest: buildCaptionCues viral-pop enforces <= 3 words and <= 16 chars per cue
+ok 283 - buildCaptionCues viral-pop enforces <= 3 words and <= 16 chars per cue
+  ---
+  duration_ms: 2.46246
+  type: 'test'
+  ...
+# Subtest: buildCaptionCues viral-pop hard-caps explicit maxWords at 3
+ok 284 - buildCaptionCues viral-pop hard-caps explicit maxWords at 3
+  ---
+  duration_ms: 0.612806
+  type: 'test'
+  ...
+# Subtest: buildAssSubtitles uses larger font size and outline=8 in viral-pop mode
+ok 285 - buildAssSubtitles uses larger font size and outline=8 in viral-pop mode
+  ---
+  duration_ms: 26.046043
+  type: 'test'
+  ...
+# Subtest: narrativeMode: story and hudMode: clean suppress white/cream HUD cards unless forceShow
+ok 286 - narrativeMode: story and hudMode: clean suppress white/cream HUD cards unless forceShow
+  ---
+  duration_ms: 5.245074
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts valid screenMode strings and objects
+ok 287 - validateStoryboard accepts valid screenMode strings and objects
+  ---
+  duration_ms: 72.498701
+  type: 'test'
+  ...
+# Subtest: validateStoryboard rejects invalid screenMode specs
+ok 288 - validateStoryboard rejects invalid screenMode specs
+  ---
+  duration_ms: 24.495794
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts valid insertSvg, insertMotion, and insertSfxText
+ok 289 - validateStoryboard accepts valid insertSvg, insertMotion, and insertSfxText
+  ---
+  duration_ms: 46.397307
+  type: 'test'
+  ...
+# Subtest: validateStoryboard rejects invalid insertSvg, insertMotion, and insertSfxText
+ok 290 - validateStoryboard rejects invalid insertSvg, insertMotion, and insertSfxText
+  ---
+  duration_ms: 39.478014
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts valid shot.events and rejects invalid ones
+ok 291 - validateStoryboard accepts valid shot.events and rejects invalid ones
+  ---
+  duration_ms: 32.032112
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts valid shot.svgAnim and rejects invalid ones
+ok 292 - validateStoryboard accepts valid shot.svgAnim and rejects invalid ones
+  ---
+  duration_ms: 23.45563
+  type: 'test'
+  ...
+# Subtest: validateStoryboard emits non-blocking [tell-dont-show] warning when visual action lacks events/svgAnim/sfx
+ok 293 - validateStoryboard emits non-blocking [tell-dont-show] warning when visual action lacks events/svgAnim/sfx
+  ---
+  duration_ms: 31.104337
+  type: 'test'
+  ...
+# Subtest: resolveShotVoice handles narrator default, explicit cast, and shot.voice override
+ok 294 - resolveShotVoice handles narrator default, explicit cast, and shot.voice override
+  ---
+  duration_ms: 3.680657
+  type: 'test'
+  ...
+# Subtest: resolveShotVoice auto-assigns distinct character voices for edge and kokoro without duplicating narrator
+ok 295 - resolveShotVoice auto-assigns distinct character voices for edge and kokoro without duplicating narrator
+  ---
+  duration_ms: 2.39645
+  type: 'test'
+  ...
+# Subtest: synthesizeShots strips [!red pill!] markup cleanly and separates SHA1 cache keys per speaker/voice
+ok 296 - synthesizeShots strips [!red pill!] markup cleanly and separates SHA1 cache keys per speaker/voice
+  ---
+  duration_ms: 9.702981
+  type: 'test'
+  ...
+# Subtest: parseAccentText and buildCaptionCues support 3-tier highlights including red-pill
+ok 297 - parseAccentText and buildCaptionCues support 3-tier highlights including red-pill
+  ---
+  duration_ms: 18.989367
+  type: 'test'
+  ...
+# Subtest: ass-subtitles formats [!red pill!] with red ASS emphasis and zero leftover !
+ok 298 - ass-subtitles formats [!red pill!] with red ASS emphasis and zero leftover !
+  ---
+  duration_ms: 2.597757
+  type: 'test'
+  ...
+# Subtest: evaluateStoryHudState and evaluateExplainerOverlayState evaluate all 6 widgets deterministically inside SAFE_OVERLAY_BOUNDS
+ok 299 - evaluateStoryHudState and evaluateExplainerOverlayState evaluate all 6 widgets deterministically inside SAFE_OVERLAY_BOUNDS
+  ---
+  duration_ms: 12.087111
+  type: 'test'
+  ...
+# Subtest: storyboard.schema.json keeps additionalProperties: false and includes Story HUD + multi-voice fields
+ok 300 - storyboard.schema.json keeps additionalProperties: false and includes Story HUD + multi-voice fields
+  ---
+  duration_ms: 11.099868
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts valid multi-voice, Story HUD widgets, new SFX, and [!red pill!]
+ok 301 - validateStoryboard accepts valid multi-voice, Story HUD widgets, new SFX, and [!red pill!]
+  ---
+  duration_ms: 25.302203
+  type: 'test'
+  ...
+# Subtest: validateStoryboard emits speaker-same-voice-as-narrator warning and rejects malformed Story HUD / voice.cast
+ok 302 - validateStoryboard emits speaker-same-voice-as-narrator warning and rejects malformed Story HUD / voice.cast
+  ---
+  duration_ms: 21.718903
+  type: 'test'
+  ...
+# Subtest: validateStoryboard emits [weak-opening-hook] only on flat Story HUD openings
+ok 303 - validateStoryboard emits [weak-opening-hook] only on flat Story HUD openings
+  ---
+  duration_ms: 13.528461
+  type: 'test'
+  ...
+# Subtest: omnivoice schema, OMNIVOICE_OVERRIDE_ALL, auto-distinct voice pool, and instruct pass-through
+ok 304 - omnivoice schema, OMNIVOICE_OVERRIDE_ALL, auto-distinct voice pool, and instruct pass-through
+  ---
+  duration_ms: 30.835881
+  type: 'test'
+  ...
+# Subtest: StoryPacks: all 9 new scenes validate across 3d-diorama, 2d-sketch, 2d-atmos, and 2din3dland
+ok 305 - StoryPacks: all 9 new scenes validate across 3d-diorama, 2d-sketch, 2d-atmos, and 2din3dland
+  ---
+  duration_ms: 56.434829
+  type: 'test'
+  ...
+# Subtest: StoryPacks Guardrail: built-in door scenes reject floating doorframe/window_frame and --fix strips them
+ok 306 - StoryPacks Guardrail: built-in door scenes reject floating doorframe/window_frame and --fix strips them
+  ---
+  duration_ms: 52.829995
+  type: 'test'
+  ...
+# Subtest: StoryPacks 2D: drawStoryPackScene2D & drawScene2D render all 9 scenes x 2 modes cleanly
+ok 307 - StoryPacks 2D: drawStoryPackScene2D & drawScene2D render all 9 scenes x 2 modes cleanly
+  ---
+  duration_ms: 7.113779
+  type: 'test'
+  ...
+# Subtest: StoryPacks World Continuity: warns on cross-world jump without transition and allows same-family transitions
+ok 308 - StoryPacks World Continuity: warns on cross-world jump without transition and allows same-family transitions
+  ---
+  duration_ms: 15.753246
+  type: 'test'
+  ...
+# Subtest: 2din3dland manifest exists and is valid
+ok 309 - 2din3dland manifest exists and is valid
+  ---
+  duration_ms: 7.956178
+  type: 'test'
+  ...
+# Subtest: 2din3dland storyboard passes validateStoryboard and checkComposition
+ok 310 - 2din3dland storyboard passes validateStoryboard and checkComposition
+  ---
+  duration_ms: 24.085691
+  type: 'test'
+  ...
+# Subtest: buildTemplateStoryboard supports 2din3dland
+ok 311 - buildTemplateStoryboard supports 2din3dland
+  ---
+  duration_ms: 9.140994
+  type: 'test'
+  ...
+# Subtest: 2din3dland dynamic camera tracks moving subjects and enforces 9:16 margin guard
+ok 312 - 2din3dland dynamic camera tracks moving subjects and enforces 9:16 margin guard
+  ---
+  duration_ms: 7.778779
+  type: 'test'
+  ...
+# Subtest: 2din3dland wide-map placement widens actor/prop spacing and composition QA checks billboard bounds
+ok 313 - 2din3dland wide-map placement widens actor/prop spacing and composition QA checks billboard bounds
+  ---
+  duration_ms: 9.543617
+  type: 'test'
+  ...
+# Subtest: 2din3dland macro world classifies themes and protects active play zone and camera corridor
+ok 314 - 2din3dland macro world classifies themes and protects active play zone and camera corridor
+  ---
+  duration_ms: 0.416492
+  type: 'test'
+  ...
+# Subtest: 2din3dland GLB prop loader normalizes height, caches by URL, and falls back to procedural prop
+ok 315 - 2din3dland GLB prop loader normalizes height, caches by URL, and falls back to procedural prop
+  ---
+  duration_ms: 2.983396
+  type: 'test'
+  ...
+# Subtest: Spatial NavMap enforces road lane alignment, A* obstacle avoidance, and pre-start vehicle heading
+ok 316 - Spatial NavMap enforces road lane alignment, A* obstacle avoidance, and pre-start vehicle heading
+  ---
+  duration_ms: 3.914888
+  type: 'test'
+  ...
+# Subtest: WP1 configureTextureQuality clamps maxAnisotropy [1, 16], merges partial opts, and isolates texture caches
+ok 317 - WP1 configureTextureQuality clamps maxAnisotropy [1, 16], merges partial opts, and isolates texture caches
+  ---
+  duration_ms: 42.499176
+  type: 'test'
+  ...
+# Subtest: WP2 exposes CUTOUT_INK_LAYER, mood bloom presets, and clean createPostPipeline fallbacks
+ok 318 - WP2 exposes CUTOUT_INK_LAYER, mood bloom presets, and clean createPostPipeline fallbacks
+  ---
+  duration_ms: 1.832797
+  type: 'test'
+  ...
+# Subtest: WP3 supports faceStyle bean schema/validation, drawCharacter2D, and BillboardCanvasPool lifecycle
+ok 319 - WP3 supports faceStyle bean schema/validation, drawCharacter2D, and BillboardCanvasPool lifecycle
+  ---
+  duration_ms: 34.82741
+  type: 'test'
+  ...
+# Subtest: WP4 smootherstep C2 boundaries, 0.15%/f push FOV + 9:16 bounds, and deterministic whip-pan sweep
+ok 320 - WP4 smootherstep C2 boundaries, 0.15%/f push FOV + 9:16 bounds, and deterministic whip-pan sweep
+  ---
+  duration_ms: 1.187459
+  type: 'test'
+  ...
+# Subtest: svg-guard limits are upgraded to 64 KB and 180 nodes
+ok 321 - svg-guard limits are upgraded to 64 KB and 180 nodes
+  ---
+  duration_ms: 1.607308
+  type: 'test'
+  ...
+# Subtest: validateSvgXml accepts 120-node SVG and still enforces security rules and 180-node cap
+ok 322 - validateSvgXml accepts 120-node SVG and still enforces security rules and 180-node cap
+  ---
+  duration_ms: 7.869782
+  type: 'test'
+  ...
+# Subtest: evaluateSvgPropMotion exports expected enums and static default
+ok 323 - evaluateSvgPropMotion exports expected enums and static default
+  ---
+  duration_ms: 1.568075
+  type: 'test'
+  ...
+# Subtest: evaluateSvgPropMotion handles from->to smoothstep interpolation, arcHeight peak, and tumble
+ok 324 - evaluateSvgPropMotion handles from->to smoothstep interpolation, arcHeight peak, and tumble
+  ---
+  duration_ms: 0.428175
+  type: 'test'
+  ...
+# Subtest: evaluateSvgPropMotion handles attachTo + attachPart with custom attachOffset
+ok 325 - evaluateSvgPropMotion handles attachTo + attachPart with custom attachOffset
+  ---
+  duration_ms: 0.411052
+  type: 'test'
+  ...
+# Subtest: evaluateSvgPropMotion handles combined flight-then-attach transition
+ok 326 - evaluateSvgPropMotion handles combined flight-then-attach transition
+  ---
+  duration_ms: 0.306893
+  type: 'test'
+  ...
+# Subtest: evaluateSvgPropMotion applies bob, float, bounce, spin, wobble, and pulse modes
+ok 327 - evaluateSvgPropMotion applies bob, float, bounce, spin, wobble, and pulse modes
+  ---
+  duration_ms: 0.363702
+  type: 'test'
+  ...
+# Subtest: validateStoryboard validates shot.backdropSvg and prop motion/attach fields
+ok 328 - validateStoryboard validates shot.backdropSvg and prop motion/attach fields
+  ---
+  duration_ms: 49.280205
+  type: 'test'
+  ...
+# Subtest: all 5 beat-blueprint templates validate cleanly across all 3 styles (15 combos)
+ok 329 - all 5 beat-blueprint templates validate cleanly across all 3 styles (15 combos)
+  ---
+  duration_ms: 177.441703
+  type: 'test'
+  ...
+# Subtest: sanitizeStoryboard (--fix) repairs typos, missing keys, and overlapping actor slots
+ok 330 - sanitizeStoryboard (--fix) repairs typos, missing keys, and overlapping actor slots
+  ---
+  duration_ms: 14.667516
+  type: 'test'
+  ...
+# Subtest: 3D auto look-at glances toward peer actors when lookAt is unset and respects lookAt: camera
+ok 331 - 3D auto look-at glances toward peer actors when lookAt is unset and respects lookAt: camera
+  ---
+  duration_ms: 0.378279
+  type: 'test'
+  ...
+# Subtest: tokenizeLine keeps Thai loanword tails (ปริ้นต์) and repetition marks (ติดๆ) intact
+ok 332 - tokenizeLine keeps Thai loanword tails (ปริ้นต์) and repetition marks (ติดๆ) intact
+  ---
+  duration_ms: 21.781871
+  type: 'test'
+  ...
+# Subtest: buildCaptionCues viral-pop chunks Thai phrases cleanly on word & clause boundaries (1-3 words, <=16 chars)
+ok 333 - buildCaptionCues viral-pop chunks Thai phrases cleanly on word & clause boundaries (1-3 words, <=16 chars)
+  ---
+  duration_ms: 3.850095
+  type: 'test'
+  ...
+# Subtest: tokenizeLine falls back gracefully without throwing when Intl.Segmenter is unavailable
+ok 334 - tokenizeLine falls back gracefully without throwing when Intl.Segmenter is unavailable
+  ---
+  duration_ms: 2.404665
+  type: 'test'
+  ...
+# Subtest: buildAssSubtitles viral-pop inherits clean Thai clause boundaries
+ok 335 - buildAssSubtitles viral-pop inherits clean Thai clause boundaries
+  ---
+  duration_ms: 2.315666
+  type: 'test'
+  ...
+# Subtest: createSubtitleRenderer viral-pop CSS adds word padding and stroke safety to prevent overlap
+ok 336 - createSubtitleRenderer viral-pop CSS adds word padding and stroke safety to prevent overlap
+  ---
+  duration_ms: 3.54049
+  type: 'test'
+  ...
+# Subtest: evaluateCameraBeats blends smoothly across beats, supports hard cuts, and clamps indoor rooms
+ok 337 - evaluateCameraBeats blends smoothly across beats, supports hard cuts, and clamps indoor rooms
+  ---
+  duration_ms: 3.28989
+  type: 'test'
+  ...
+# Subtest: collectActiveFxCards auto-generates burst, stars, splash, notes, dust and resolves explicit fxCards
+ok 338 - collectActiveFxCards auto-generates burst, stars, splash, notes, dust and resolves explicit fxCards
+  ---
+  duration_ms: 1.06159
+  type: 'test'
+  ...
+# Subtest: cullSightLineBlockers hides blocker between camera and target, keeps background, and restores next frame
+ok 339 - cullSightLineBlockers hides blocker between camera and target, keeps background, and restores next frame
+  ---
+  duration_ms: 1.332906
+  type: 'test'
+  ...
+# Subtest: buildCrowdSpecs places extras outside active play zone
+ok 340 - buildCrowdSpecs places extras outside active play zone
+  ---
+  duration_ms: 1.025851
+  type: 'test'
+  ...
+# Subtest: analyzeFrameStats detects black, unplanned white, frozen >=12f, and pops while respecting planned cuts/flashes
+ok 341 - analyzeFrameStats detects black, unplanned white, frozen >=12f, and pops while respecting planned cuts/flashes
+  ---
+  duration_ms: 2.32839
+  type: 'test'
+  ...
+# Subtest: validateStoryboard accepts cameraBeats, fxCards, transition flash/crossfade, foreground, and crowd
+ok 342 - validateStoryboard accepts cameraBeats, fxCards, transition flash/crossfade, foreground, and crowd
+  ---
+  duration_ms: 21.791048
+  type: 'test'
+  ...
+# Subtest: EASING_FNS exposes all required curves with valid endpoints and shapes
+ok 343 - EASING_FNS exposes all required curves with valid endpoints and shapes
+  ---
+  duration_ms: 2.712688
+  type: 'test'
+  ...
+# Subtest: play() cancels conflicting active tween on the exact (targetId, prop)
+ok 344 - play() cancels conflicting active tween on the exact (targetId, prop)
+  ---
+  duration_ms: 1.126042
+  type: 'test'
+  ...
+# Subtest: multi-property tweens on the same target and across targets are independent
+ok 345 - multi-property tweens on the same target and across targets are independent
+  ---
+  duration_ms: 0.336631
+  type: 'test'
+  ...
+# Subtest: explicit cancel() supports single-property and full-target cancellation
+ok 346 - explicit cancel() supports single-property and full-target cancellation
+  ---
+  duration_ms: 1.417204
+  type: 'test'
+  ...
+# Subtest: reducedMotion: true snaps immediately to `to` when t >= startTime
+ok 347 - reducedMotion: true snaps immediately to `to` when t >= startTime
+  ---
+  duration_ms: 0.405681
+  type: 'test'
+  ...
+# Subtest: play() validates unknown easing functions
+ok 348 - play() validates unknown easing functions
+  ---
+  duration_ms: 0.580655
+  type: 'test'
+  ...
+# Subtest: estimateFaceFrameRatio matches analytical perspective projection and guards degenerate camera
+ok 349 - estimateFaceFrameRatio matches analytical perspective projection and guards degenerate camera
+  ---
+  duration_ms: 3.098555
+  type: 'test'
+  ...
+# Subtest: extreme-close-up frames head tightly for standard, tall, and short actors in 9:16 and 16:9
+ok 350 - extreme-close-up frames head tightly for standard, tall, and short actors in 9:16 and 16:9
+  ---
+  duration_ms: 5.192033
+  type: 'test'
+  ...
+# Subtest: extreme-close-up is much tighter than close-up, ots, and wide-establish (and excludes boots)
+ok 351 - extreme-close-up is much tighter than close-up, ots, and wide-establish (and excludes boots)
+  ---
+  duration_ms: 1.869964
+  type: 'test'
+  ...
+# Subtest: multi-actor bounds do not push extreme-close-up back out to a wide shot
+ok 352 - multi-actor bounds do not push extreme-close-up back out to a wide shot
+  ---
+  duration_ms: 0.638054
+  type: 'test'
+  ...
+# Subtest: evaluate2d3dCamera extreme-close-up is strictly deterministic (no jitter)
+ok 353 - evaluate2d3dCamera extreme-close-up is strictly deterministic (no jitter)
+  ---
+  duration_ms: 2.925396
+  type: 'test'
+  ...
+# Subtest: moving overlay target (upper-left, upper-right, below-shoulder) updates arm side and aim direction
+ok 354 - moving overlay target (upper-left, upper-right, below-shoulder) updates arm side and aim direction
+  ---
+  duration_ms: 3.305904
+  type: 'test'
+  ...
+# Subtest: rotated camera basis projects target along camRight/camUp/camForward and selects camera-relative arm side
+ok 355 - rotated camera basis projects target along camRight/camUp/camForward and selects camera-relative arm side
+  ---
+  duration_ms: 0.447361
+  type: 'test'
+  ...
+# Subtest: tall vs short character both hit the same world target with shoulder-relative pointing ray
+ok 356 - tall vs short character both hit the same world target with shoulder-relative pointing ray
+  ---
+  duration_ms: 0.853123
+  type: 'test'
+  ...
+# Subtest: out-of-reach, missing, and non-finite targets degrade cleanly without distorting arm
+ok 357 - out-of-reach, missing, and non-finite targets degrade cleanly without distorting arm
+  ---
+  duration_ms: 0.325168
+  type: 'test'
+  ...
+# Subtest: checkPointingRay handles 2D/3D hits, tolerances, misses, and engine re-export + getDebugAnchors
+ok 358 - checkPointingRay handles 2D/3D hits, tolerances, misses, and engine re-export + getDebugAnchors
+  ---
+  duration_ms: 2.661764
+  type: 'test'
+  ...
+# Subtest: draft 9:16 profile draws WebGL directly at 540x960 @ 15fps and emits draft raster URL params
+ok 359 - draft 9:16 profile draws WebGL directly at 540x960 @ 15fps and emits draft raster URL params
+  ---
+  duration_ms: 2.151714
+  type: 'test'
+  ...
+# Subtest: draft 16:9 profile draws WebGL directly at 960x540 @ 15fps and emits draft raster URL params
+ok 360 - draft 16:9 profile draws WebGL directly at 960x540 @ 15fps and emits draft raster URL params
+  ---
+  duration_ms: 0.414308
+  type: 'test'
+  ...
+# Subtest: proxy profile stays 270x480 (9:16) / 480x270 (16:9) @ 8fps with skipPostFx and proxy URL params
+ok 361 - proxy profile stays 270x480 (9:16) / 480x270 (16:9) @ 8fps with skipPostFx and proxy URL params
+  ---
+  duration_ms: 0.421993
+  type: 'test'
+  ...
+# Subtest: full render retains 1080x1920 @ 30fps parity with no draft/proxy query overrides
+ok 362 - full render retains 1080x1920 @ 30fps parity with no draft/proxy query overrides
+  ---
+  duration_ms: 0.43631
+  type: 'test'
+  ...
+# Subtest: checkFaceFramingSize catches fully visible face that is too small for extreme-close-up
+ok 363 - checkFaceFramingSize catches fully visible face that is too small for extreme-close-up
+  ---
+  duration_ms: 3.623834
+  type: 'test'
+  ...
+# Subtest: checkFaceFramingSize validates all shotType framing ranges accurately
+ok 364 - checkFaceFramingSize validates all shotType framing ranges accurately
+  ---
+  duration_ms: 2.146004
+  type: 'test'
+  ...
+# Subtest: checkPointingRay2D passes on left-high and right-high target hits
+ok 365 - checkPointingRay2D passes on left-high and right-high target hits
+  ---
+  duration_ms: 0.631025
+  type: 'test'
+  ...
+# Subtest: checkPointingRay2D fails when pointing horizontally below upper-left target or away
+ok 366 - checkPointingRay2D fails when pointing horizontally below upper-left target or away
+  ---
+  duration_ms: 0.555276
+  type: 'test'
+  ...
+# Subtest: checkPointingRay2D honors tolerancePct for near misses and handles degenerate inputs
+ok 367 - checkPointingRay2D honors tolerancePct for near misses and handles degenerate inputs
+  ---
+  duration_ms: 0.576387
+  type: 'test'
+  ...
+# Subtest: player.html grounds foreground SVG overlay, supports foregroundSide, and exposes getDebugAnchors
+ok 368 - player.html grounds foreground SVG overlay, supports foregroundSide, and exposes getDebugAnchors
+  ---
+  duration_ms: 8.40757
+  type: 'test'
+  ...
+# Subtest: player.html honors draft/rasterWidth/rasterHeight from query params and renderProfile
+ok 369 - player.html honors draft/rasterWidth/rasterHeight from query params and renderProfile
+  ---
+  duration_ms: 7.012301
+  type: 'test'
+  ...
+# Subtest: computeRegionLumaDelta catches subtitles changing while lamp region did not flicker
+ok 370 - computeRegionLumaDelta catches subtitles changing while lamp region did not flicker
+  ---
+  duration_ms: 1.944319
+  type: 'test'
+  ...
+# Subtest: computeRegionLumaDelta and evaluateEventVisibility pass when target region actually flickers
+ok 371 - computeRegionLumaDelta and evaluateEventVisibility pass when target region actually flickers
+  ---
+  duration_ms: 0.439346
+  type: 'test'
+  ...
+# Subtest: checkSubtitleCollision catches subtitle covering stamp or amount rect >5%
+ok 372 - checkSubtitleCollision catches subtitle covering stamp or amount rect >5%
+  ---
+  duration_ms: 0.351228
+  type: 'test'
+  ...
+# Subtest: checkFaceVisibleRatio catches cropped face (<90% visible)
+ok 373 - checkFaceVisibleRatio catches cropped face (<90% visible)
+  ---
+  duration_ms: 0.202275
+  type: 'test'
+  ...
+# Subtest: validateStoryboard enforces v2 base mode mutual exclusivity
+ok 374 - validateStoryboard enforces v2 base mode mutual exclusivity
+  ---
+  duration_ms: 22.518086
+  type: 'test'
+  ...
+# Subtest: validateStoryboard v2 validates event at+dur, svgAnim requires insertSvg, speaker text, crowd.n, and silent shots
+ok 375 - validateStoryboard v2 validates event at+dur, svgAnim requires insertSvg, speaker text, crowd.n, and silent shots
+  ---
+  duration_ms: 37.023443
+  type: 'test'
+  ...
+# Subtest: long Thai lines produce short SRT cues anchored to speech
+ok 376 - long Thai lines produce short SRT cues anchored to speech
+  ---
+  duration_ms: 22.662551
+  type: 'test'
+  ...
+# Subtest: automatic voice alignment preserves a take faster than the requested rate
+ok 377 - automatic voice alignment preserves a take faster than the requested rate
+  ---
+  duration_ms: 668.019457
+  type: 'test'
+  ...
+# Subtest: Thai Edge TTS jobs reach the synthesizer intact with a non-UTF-8 Python console
+ok 378 - Thai Edge TTS jobs reach the synthesizer intact with a non-UTF-8 Python console
+  ---
+  duration_ms: 135.688502
+  type: 'test'
+  ...
+# Subtest: Wave A: staging uses three-quarter for standing dialogue/argue, staggers Z >= 0.14m, tightens hand_over, and auto-generates cameraBeats
+ok 379 - Wave A: staging uses three-quarter for standing dialogue/argue, staggers Z >= 0.14m, tightens hand_over, and auto-generates cameraBeats
+  ---
+  duration_ms: 2.146757
+  type: 'test'
+  ...
+# Subtest: Wave A: resolveAtWordProgress and resolveShotWordTimestamps resolve Thai atWord timings
+ok 380 - Wave A: resolveAtWordProgress and resolveShotWordTimestamps resolve Thai atWord timings
+  ---
+  duration_ms: 1.359737
+  type: 'test'
+  ...
+# Subtest: Wave A: parseEbur128Summary reads Summary block instead of first-frame -70 LUFS
+ok 381 - Wave A: parseEbur128Summary reads Summary block instead of first-frame -70 LUFS
+  ---
+  duration_ms: 0.538324
+  type: 'test'
+  ...
+# Subtest: Wave C: computeHandOverBridgePos interpolates smoothly during u in [0.35..0.65]
+ok 382 - Wave C: computeHandOverBridgePos interpolates smoothly during u in [0.35..0.65]
+  ---
+  duration_ms: 0.37298
+  type: 'test'
+  ...
+# Subtest: Wave C: evaluate2d3dCamera supports insert focusTarget, punchPush, and emphasis roll
+ok 383 - Wave C: evaluate2d3dCamera supports insert focusTarget, punchPush, and emphasis roll
+  ---
+  duration_ms: 2.448468
+  type: 'test'
+  ...
+# Subtest: Wave C: checkComposition allows actor behind counter/market_stall without false prop-occludes-actor
+ok 384 - Wave C: checkComposition allows actor behind counter/market_stall without false prop-occludes-actor
+  ---
+  duration_ms: 9.694909
+  type: 'test'
+  ...
+# Subtest: Wave A-C: validateStoryboard accepts expressionBeats, atWord, limbStyle, submerge, focusTarget, insert
+ok 385 - Wave A-C: validateStoryboard accepts expressionBeats, atWord, limbStyle, submerge, focusTarget, insert
+  ---
+  duration_ms: 16.188174
+  type: 'test'
+  ...
+# Subtest: Visual Polish: evaluate2d3dCamera tight framing, oblique wide-establish, and close insert
+ok 386 - Visual Polish: evaluate2d3dCamera tight framing, oblique wide-establish, and close insert
+  ---
+  duration_ms: 0.354224
+  type: 'test'
+  ...
+# Subtest: Visual Polish: expandShotStaging auto cameraBeats for argue/hand_over and 3-actor arc for dialogue
+ok 387 - Visual Polish: expandShotStaging auto cameraBeats for argue/hand_over and 3-actor arc for dialogue
+  ---
+  duration_ms: 0.530149
+  type: 'test'
+  ...
+# Subtest: Visual Polish: 9:16 ASS subtitles use >= 68px font size
+ok 388 - Visual Polish: 9:16 ASS subtitles use >= 68px font size
+  ---
+  duration_ms: 26.457517
+  type: 'test'
+  ...
+# Subtest: Stage & LLM Guardrails: narrow corridor clamp, living_room sofa sit_talk, and sfx validation/fix
+ok 389 - Stage & LLM Guardrails: narrow corridor clamp, living_room sofa sit_talk, and sfx validation/fix
+  ---
+  duration_ms: 12.955518
+  type: 'test'
+  ...
+# Subtest: Stage & LLM Guardrails: scene world continuity warns on teleport and --fix repairs
+ok 390 - Stage & LLM Guardrails: scene world continuity warns on teleport and --fix repairs
+  ---
+  duration_ms: 13.619722
+  type: 'test'
+  ...
+# Subtest: TTS ElevenLabs: schema validation, alignment conversion, and toggle-off fallback
+ok 391 - TTS ElevenLabs: schema validation, alignment conversion, and toggle-off fallback
+  ---
+  duration_ms: 15.160593
+  type: 'test'
+  ...
+# Subtest: TTS MakHam: schema validation and MAKHAM_OVERRIDE_ALL resolution
+ok 392 - TTS MakHam: schema validation and MAKHAM_OVERRIDE_ALL resolution
+  ---
+  duration_ms: 5.001356
+  type: 'test'
+  ...
+# Subtest: TTS Thonburian: schema validation and THONBURIAN_OVERRIDE_ALL resolution
+ok 393 - TTS Thonburian: schema validation and THONBURIAN_OVERRIDE_ALL resolution
+  ---
+  duration_ms: 5.928048
+  type: 'test'
+  ...
+# Subtest: TTS Kokoro Wayu: schema validation and KOKORO_OVERRIDE_ALL resolution
+ok 394 - TTS Kokoro Wayu: schema validation and KOKORO_OVERRIDE_ALL resolution
+  ---
+  duration_ms: 4.870457
+  type: 'test'
+  ...
+1..394
+# tests 394
+# suites 0
+# pass 394
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6502.106082

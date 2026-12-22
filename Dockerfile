@@ -54,10 +54,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Python venv with edge-tts
+# Python venv with edge-tts (fallback) and Wayu Kokoro Thai v1 dependencies
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir edge-tts
+    && /opt/venv/bin/pip install --no-cache-dir \
+        edge-tts \
+        onnxruntime \
+        huggingface_hub \
+        numpy \
+        tltk \
+        sklearn-crfsuite \
+        nltk \
+        gensim \
+        pythainlp
 
 WORKDIR /workspace
 
@@ -70,6 +79,15 @@ RUN npm install --omit=dev \
 # Kanit fonts for Thai subtitles and SVG rendering
 COPY assets/fonts/ /usr/share/fonts/kanit/
 RUN fc-cache -f
+
+# OmniVoice TTS dependencies (CPU-only PyTorch to avoid multi-GB CUDA wheels)
+RUN /opt/venv/bin/pip install --no-cache-dir \
+        --index-url https://download.pytorch.org/whl/cpu \
+        torch \
+        torchaudio \
+    && /opt/venv/bin/pip install --no-cache-dir \
+        soundfile \
+        omnivoice
 
 # Optional compiled Rust 2D binary + runtime core, styles & asset catalog
 COPY --from=rust-artifacts /out/ /usr/local/bin/

@@ -66,8 +66,10 @@ test("preset geometry, fov, and dutch tilt match spec", () => {
 
   const ecu = evaluate2d3dCamera("extreme-close-up", railCfg, 0.5, 0, bounds, null);
   const ecuMinDist = computeMinSafeDistance(bounds, { fovDeg: 38, aspect: 1080 / 1920, cameraType: "extreme-close-up" });
-  assert.ok(Math.abs(ecu.position[1] - (cy + 0.38)) < 1e-6);
-  assert.ok(Math.abs(ecu.position[2] - (cz + Math.max(ecuMinDist * 0.58, 2.05))) < 1e-6);
+  assert.ok(ecu.cameraTrace && ecu.cameraTrace.predictedFaceRatio >= 0.70 && ecu.cameraTrace.predictedFaceRatio <= 0.96, `expected ECU face ratio in [0.70,0.96], got ${ecu.cameraTrace?.predictedFaceRatio}`);
+  assert.ok(ecu.cameraTrace.eyesInFrame === true);
+  assert.ok(Math.abs(ecu.position[2] - (cz + ecuMinDist)) < 1e-3);
+  assert.ok(ecu.position[2] < cz + 1.5, `expected tight ECU z < cz+1.5, got ${ecu.position[2]}`);
   assert.equal(ecu.fov, 38);
 
   const dutchL = evaluate2d3dCamera("dutch-left", railCfg, 0.5, 0, bounds, null);

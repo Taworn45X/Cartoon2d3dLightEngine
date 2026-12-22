@@ -244,11 +244,34 @@ async function cmdRender(args) {
   const mixPath = path.join(projectDir, "mix.wav");
   const outPath = flags.out ? path.resolve(flags.out) : path.join(projectDir, "renders", `${slug}-final.mp4`);
   const style = flags.style || v.storyboard.style;
-  const isDraft = Boolean(flags.draft);
-  const is2k = Boolean(flags["2k"]) && !isDraft;
-  const draftWidth = isDraft ? 540 : is2k ? 1440 : undefined;
-  const draftHeight = isDraft ? 960 : is2k ? 2560 : undefined;
-  const effectiveFps = flags.fps ? Number(flags.fps) : (isDraft ? 15 : Number(v.storyboard.meta?.fps || 30));
+  const isProxy = Boolean(flags.proxy);
+  const isDraft = Boolean(flags.draft) && !isProxy;
+  const is2k = Boolean(flags["2k"]) && !isDraft && !isProxy;
+  const rawActingMode = flags["acting-mode"];
+  if (rawActingMode !== undefined && rawActingMode !== "legacy" && rawActingMode !== "preview") {
+    throw new Error(`Invalid --acting-mode "${rawActingMode}". Expected "legacy" or "preview".`);
+  }
+  const actingMode = rawActingMode === "legacy" ? "legacy" : "preview";
+  const logicalW = Number(v.storyboard.meta?.width || 1080);
+  const logicalH = Number(v.storyboard.meta?.height || 1920);
+  const isLandscape = logicalW > logicalH;
+  const draftWidth = isProxy
+    ? (isLandscape ? 480 : 270)
+    : isDraft
+      ? (isLandscape ? 960 : 540)
+      : is2k
+        ? (isLandscape ? 2560 : 1440)
+        : undefined;
+  const draftHeight = isProxy
+    ? (isLandscape ? 270 : 480)
+    : isDraft
+      ? (isLandscape ? 540 : 960)
+      : is2k
+        ? (isLandscape ? 1440 : 2560)
+        : undefined;
+  const effectiveFps = flags.fps
+    ? Number(flags.fps)
+    : (isProxy ? 8 : isDraft ? 15 : Number(v.storyboard.meta?.fps || 30));
   const voiceoverPath = path.join(projectDir, "assets", "voice", "voiceover.wav");
   const timing = fs.existsSync(timingPath) ? JSON.parse(fs.readFileSync(timingPath, "utf8")) : null;
   const speechEnvelope = fs.existsSync(voiceoverPath) ? extractWavEnvelope(voiceoverPath, effectiveFps) : [];
@@ -314,7 +337,11 @@ async function cmdRender(args) {
       outPath,
       width: draftWidth,
       height: draftHeight,
-      fps: flags.fps ? Number(flags.fps) : (isDraft ? 15 : undefined),
+      fps: flags.fps ? Number(flags.fps) : undefined,
+      proxy: isProxy,
+      draft: isDraft,
+      is2k,
+      actingMode,
       maxDuration: flags["max-duration"] ? Number(flags["max-duration"]) : undefined,
       style,
       gpu: Boolean(flags.gpu || process.env.LIGHTENGINE_GPU === "1"),
@@ -405,8 +432,8 @@ Usage:
   node core/cli.mjs validate <storyboard.json> [--fix] [--strict]
   node core/cli.mjs lock <storyboard.json> [--seed <int>]
   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict] [--own]
-  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft] [--2k]
-  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k] [--strict] [--own]
+  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--proxy] [--draft] [--2k] [--acting-mode legacy|preview]
+  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--proxy] [--draft] [--2k] [--acting-mode legacy|preview] [--strict] [--own]
   node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
   node core/cli.mjs doctor`);
 }

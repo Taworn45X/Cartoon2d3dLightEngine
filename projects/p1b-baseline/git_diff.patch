@@ -1,0 +1,4426 @@
+﻿diff --git a/Dockerfile b/Dockerfile
+index 88d670f..1ffa1e7 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -54,10 +54,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
+     && apt-get update && apt-get install -y --no-install-recommends nodejs \
+     && rm -rf /var/lib/apt/lists/*
+ 
+-# Python venv with edge-tts
++# Python venv with edge-tts (fallback) and Wayu Kokoro Thai v1 dependencies
+ RUN python3 -m venv /opt/venv \
+     && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
+-    && /opt/venv/bin/pip install --no-cache-dir edge-tts
++    && /opt/venv/bin/pip install --no-cache-dir \
++        edge-tts \
++        onnxruntime \
++        huggingface_hub \
++        numpy \
++        tltk \
++        sklearn-crfsuite \
++        nltk \
++        gensim \
++        pythainlp
+ 
+ WORKDIR /workspace
+ 
+@@ -71,6 +80,15 @@ RUN npm install --omit=dev \
+ COPY assets/fonts/ /usr/share/fonts/kanit/
+ RUN fc-cache -f
+ 
++# OmniVoice TTS dependencies (CPU-only PyTorch to avoid multi-GB CUDA wheels)
++RUN /opt/venv/bin/pip install --no-cache-dir \
++        --index-url https://download.pytorch.org/whl/cpu \
++        torch \
++        torchaudio \
++    && /opt/venv/bin/pip install --no-cache-dir \
++        soundfile \
++        omnivoice
++
+ # Optional compiled Rust 2D binary + runtime core, styles & asset catalog
+ COPY --from=rust-artifacts /out/ /usr/local/bin/
+ COPY core/ ./core/
+diff --git a/core/audio/sfx.mjs b/core/audio/sfx.mjs
+index 7179ac2..607d116 100644
+--- a/core/audio/sfx.mjs
++++ b/core/audio/sfx.mjs
+@@ -194,6 +194,28 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
+   });
+ 
+   const windowByKey = new Map(windows.map((w) => [w.shot.key, w]));
++  const seenCueKeys = new Set();
++  const pushDedupedCue = (cue) => {
++    const key = `${cue.name}@${Number(cue.t).toFixed(3)}`;
++    if (seenCueKeys.has(key)) return;
++    seenCueKeys.add(key);
++    cues.push(cue);
++  };
++
++  const parseSfxSpec = (rawSpec) => {
++    const [head, panSpec = ""] = String(rawSpec).split("|");
++    const [name, off = ""] = head.split("@");
++    const [panStr, gainStr] = panSpec.split("*");
++    const pan = !panStr
++      ? 0
++      : panStr === "L"
++        ? -0.7
++        : panStr === "R"
++          ? 0.7
++          : Math.max(-1, Math.min(1, Number(panStr) || 0));
++    const gainMul = gainStr !== undefined ? Number(gainStr) || 1 : 1;
++    return { name, off, pan, gainMul };
++  };
+ 
+   storyboard.shots.forEach((shot, idx) => {
+     const win = windowByKey.get(shot.key) || windows[idx] || null;
+@@ -203,8 +225,7 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
+     if (shot.sfx) {
+       const specs = Array.isArray(shot.sfx) ? shot.sfx : [shot.sfx];
+       for (const rawSpec of specs) {
+-        const [head, panSpec = ""] = String(rawSpec).split("|");
+-        const [name, off = ""] = head.split("@");
++        const { name, off, pan, gainMul } = parseSfxSpec(rawSpec);
+         if (!SOUNDS[name]) {
+           throw new Error(`Shot "${shot.key}": unknown sfx "${name}". Allowed: ${Object.keys(SOUNDS).join(", ")}`);
+         }
+@@ -222,11 +243,7 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
+           t = chunk.start + Number(off || 0);
+         }
+ 
+-        const [panStr, gainStr] = panSpec.split("*");
+-        const pan = !panStr ? 0 : panStr === "L" ? -0.7 : panStr === "R" ? 0.7 : Math.max(-1, Math.min(1, Number(panStr) || 0));
+-        const gainMul = gainStr !== undefined ? Number(gainStr) || 1 : 1;
+-
+-        cues.push({
++        pushDedupedCue({
+           t: +Math.max(0, t).toFixed(3),
+           name,
+           pan,
+@@ -242,6 +259,27 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
+     const shotDuration = Math.max(0.05, windowEnd - windowStart);
+     const clampCueTime = (val) => +Math.max(0, Math.min(windowEnd, val)).toFixed(3);
+ 
++    // Bridge v2 shot.events[].sfx into mixer cues at start + at * (end - start)
++    if (Array.isArray(shot.events)) {
++      for (const ev of shot.events) {
++        if (!ev || typeof ev.sfx !== "string" || !ev.sfx.trim()) continue;
++        const { name, pan, gainMul } = parseSfxSpec(ev.sfx.trim());
++        if (!SOUNDS[name]) {
++          throw new Error(`Shot "${shot.key}": unknown event sfx "${name}". Allowed: ${Object.keys(SOUNDS).join(", ")}`);
++        }
++        const atNorm = Math.max(0, Math.min(1, Number(ev.at ?? 0) || 0));
++        const t = clampCueTime(windowStart + atNorm * (windowEnd - windowStart));
++        explicitNames.add(name);
++        pushDedupedCue({
++          t,
++          name,
++          pan,
++          gain: +(SOUNDS[name].gain * gainMul).toFixed(3),
++          why: `${shot.key} (event:${ev.type || "event"}:${ev.sfx.trim()})`,
++        });
++      }
++    }
++
+     const hudCards = [shot.statCard, shot.rankCard, shot.factToast].filter(
+       (c) => c && typeof c === "object" && !Array.isArray(c)
+     );
+diff --git a/core/cli.mjs b/core/cli.mjs
+index 6cf4fbf..dc02cba 100644
+--- a/core/cli.mjs
++++ b/core/cli.mjs
+@@ -244,11 +244,29 @@ async function cmdRender(args) {
+   const mixPath = path.join(projectDir, "mix.wav");
+   const outPath = flags.out ? path.resolve(flags.out) : path.join(projectDir, "renders", `${slug}-final.mp4`);
+   const style = flags.style || v.storyboard.style;
+-  const isDraft = Boolean(flags.draft);
+-  const is2k = Boolean(flags["2k"]) && !isDraft;
+-  const draftWidth = isDraft ? 540 : is2k ? 1440 : undefined;
+-  const draftHeight = isDraft ? 960 : is2k ? 2560 : undefined;
+-  const effectiveFps = flags.fps ? Number(flags.fps) : (isDraft ? 15 : Number(v.storyboard.meta?.fps || 30));
++  const isProxy = Boolean(flags.proxy);
++  const isDraft = Boolean(flags.draft) && !isProxy;
++  const is2k = Boolean(flags["2k"]) && !isDraft && !isProxy;
++  const logicalW = Number(v.storyboard.meta?.width || 1080);
++  const logicalH = Number(v.storyboard.meta?.height || 1920);
++  const isLandscape = logicalW > logicalH;
++  const draftWidth = isProxy
++    ? (isLandscape ? 480 : 270)
++    : isDraft
++      ? (isLandscape ? 960 : 540)
++      : is2k
++        ? (isLandscape ? 2560 : 1440)
++        : undefined;
++  const draftHeight = isProxy
++    ? (isLandscape ? 270 : 480)
++    : isDraft
++      ? (isLandscape ? 540 : 960)
++      : is2k
++        ? (isLandscape ? 1440 : 2560)
++        : undefined;
++  const effectiveFps = flags.fps
++    ? Number(flags.fps)
++    : (isProxy ? 8 : isDraft ? 15 : Number(v.storyboard.meta?.fps || 30));
+   const voiceoverPath = path.join(projectDir, "assets", "voice", "voiceover.wav");
+   const timing = fs.existsSync(timingPath) ? JSON.parse(fs.readFileSync(timingPath, "utf8")) : null;
+   const speechEnvelope = fs.existsSync(voiceoverPath) ? extractWavEnvelope(voiceoverPath, effectiveFps) : [];
+@@ -314,7 +332,10 @@ async function cmdRender(args) {
+       outPath,
+       width: draftWidth,
+       height: draftHeight,
+-      fps: flags.fps ? Number(flags.fps) : (isDraft ? 15 : undefined),
++      fps: flags.fps ? Number(flags.fps) : undefined,
++      proxy: isProxy,
++      draft: isDraft,
++      is2k,
+       maxDuration: flags["max-duration"] ? Number(flags["max-duration"]) : undefined,
+       style,
+       gpu: Boolean(flags.gpu || process.env.LIGHTENGINE_GPU === "1"),
+@@ -405,8 +426,8 @@ Usage:
+   node core/cli.mjs validate <storyboard.json> [--fix] [--strict]
+   node core/cli.mjs lock <storyboard.json> [--seed <int>]
+   node core/cli.mjs voice <storyboard.json> [--force] [--tempo <n>] [--strict] [--own]
+-  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--draft] [--2k]
+-  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--draft] [--2k] [--strict] [--own]
++  node core/cli.mjs render <storyboard.json> [--out <final.mp4>] [--max-duration <sec>] [--proxy] [--draft] [--2k]
++  node core/cli.mjs make <storyboard.json> [--force] [--max-duration <sec>] [--proxy] [--draft] [--2k] [--strict] [--own]
+   node core/cli.mjs frames <storyboard.json> [--video <mp4>] [--out <sheet.jpg>]
+   node core/cli.mjs doctor`);
+ }
+diff --git a/core/director/compile-beats.mjs b/core/director/compile-beats.mjs
+index c733e6f..00226b5 100644
+--- a/core/director/compile-beats.mjs
++++ b/core/director/compile-beats.mjs
+@@ -8,6 +8,8 @@
+  *   setting,      // scene id (e.g. "forest_camp")
+  *   mood,         // e.g. "dread" | "tense" | "horror"
+  *   lighting,     // e.g. "campfire-moon"
++ *   hudMode?,     // e.g. "minimal" | "off"
++ *   narrativeMode?, // defaults to "story"
+  *   cast,         // { [id]: { character, outfit } }
+  *   beats: [{
+  *     text,
+@@ -16,6 +18,12 @@
+  *     action?,
+  *     staging?,
+  *     propSvg?,
++ *     insertSvg?,
++ *     insertMotion?,
++ *     insertSfxText?,
++ *     screenMode?,
++ *     events?,
++ *     svgAnim?,
+  *     emphasis?,
+  *     pause?,
+  *     camera?,
+@@ -68,8 +76,8 @@ const WHITE_HUD_FIELDS = Object.freeze([
+ const PEAK_EMOTIONS = new Set(["angry", "shock", "shocked", "dread", "terror", "panic"]);
+ 
+ const DEFAULT_VOICE = Object.freeze({
+-  provider: "kokoro", // Primary: Wayu Kokoro Thai; secondary option: "omnivoice"
+-  id: "m_mid_warm",
++  provider: "omnivoice", // Primary: OmniVoice; secondary option: "kokoro"
++  id: "narrator_male",
+   rateCharsPerSec: 13.8,
+   pitch: "+0Hz",
+ });
+@@ -252,6 +260,122 @@ function buildCameraBeats(primaryCamera, durationSec, isPeak, seedIndex) {
+   return beats;
+ }
+ 
++function isInlineSvg(value) {
++  return typeof value === "string" && /^\s*<svg[\s>]/i.test(value);
++}
++
++function compileBeatSheetV2(beatSheet, opts = {}) {
++  const aspect = beatSheet.aspect || "9:16";
++  const width = aspect === "16:9" ? 1920 : 1080;
++  const height = aspect === "16:9" ? 1080 : 1920;
++  const style = opts.style || beatSheet.style || "2din3dland";
++  const assets = beatSheet.assets && typeof beatSheet.assets === "object"
++    ? structuredClone(beatSheet.assets)
++    : {};
++  const cast = {};
++  for (const [key, ref] of Object.entries(assets)) {
++    if (typeof ref === "string" && ref.startsWith("cast/")) {
++      cast[key] = { character: ref };
++    }
++  }
++  const voice = { ...DEFAULT_VOICE, ...(beatSheet.voice || {}), ...(opts.voice || {}) };
++
++  const shots = beatSheet.beats.map((beat, i) => {
++    if (!beat || typeof beat !== "object") {
++      throw new Error(`compileBeatSheet (v2): beats[${i}] must be an object.`);
++    }
++    const id = String(beat.id || `s${i + 1}`).trim();
++    const sec = Number(beat.sec);
++    if (!Number.isFinite(sec) || sec <= 0 || sec > 60) {
++      throw new Error(`compileBeatSheet (v2): beats[${i}].sec must be a number in (0, 60].`);
++    }
++    const show = String(beat.show || "").trim();
++    if (!show) {
++      throw new Error(`compileBeatSheet (v2): beats[${i}].show must be a non-empty string.`);
++    }
++
++    const hasScene = beat.scene !== undefined;
++    const hasMontage = beat.montage !== undefined;
++    const hasInsertSvg = beat.insertSvg !== undefined;
++    const modeCount = Number(hasScene) + Number(hasMontage) + Number(hasInsertSvg);
++    if (modeCount !== 1) {
++      throw new Error(
++        `compileBeatSheet (v2): beats[${i}] ("${id}") must specify exactly one of scene, montage, or insertSvg.`
++      );
++    }
++
++    const hasText = typeof beat.text === "string" && beat.text.trim().length > 0;
++    const shot = {
++      id,
++      key: id,
++      t: hasText ? beat.text.trim() : "",
++      sec,
++      show,
++    };
++
++    if (hasText) {
++      const speaker = beat.speaker || "narrator";
++      shot.speaker = speaker;
++    } else {
++      shot.silent = true;
++    }
++
++    if (hasScene) {
++      shot.scene = beat.scene;
++      if (beat.actor !== undefined) {
++        shot.actor = beat.actor;
++        shot.actors = [
++          {
++            id: beat.actor,
++            cast: beat.actor,
++            at: "center",
++            ...(beat.action !== undefined ? { action: beat.action } : {}),
++            ...(beat.target !== undefined ? { target: structuredClone(beat.target) } : {}),
++            ...(hasText && shot.speaker === beat.actor ? {} : { mouth: "closed" }),
++          },
++        ];
++      }
++      if (beat.action !== undefined) shot.action = beat.action;
++      if (beat.target !== undefined) shot.target = structuredClone(beat.target);
++    } else if (hasMontage) {
++      shot.montage = structuredClone(beat.montage);
++      if (beat.actor !== undefined) shot.actor = beat.actor;
++      if (beat.action !== undefined) shot.action = beat.action;
++    } else if (hasInsertSvg) {
++      shot.insertSvg = isInlineSvg(beat.insertSvg) ? beat.insertSvg.trim() : beat.insertSvg;
++    }
++
++    if (beat.foreground !== undefined) shot.foreground = beat.foreground;
++    if (beat.crowd !== undefined) shot.crowd = structuredClone(beat.crowd);
++    if (beat.vfxOverlay !== undefined) shot.vfxOverlay = structuredClone(beat.vfxOverlay);
++    if (beat.hits !== undefined) shot.hits = structuredClone(beat.hits);
++    if (beat.svgAnim !== undefined) shot.svgAnim = structuredClone(beat.svgAnim);
++    if (beat.events !== undefined) shot.events = structuredClone(beat.events);
++
++    for (const hudKey of WHITE_HUD_FIELDS) {
++      delete shot[hudKey];
++    }
++    return shot;
++  });
++
++  return {
++    version: 2,
++    meta: {
++      title: beatSheet.title || "Untitled Story",
++      fps: 30,
++      width,
++      height,
++    },
++    aspect,
++    seed: Number.isInteger(beatSheet.seed) ? beatSheet.seed : 0,
++    style,
++    assets,
++    voice,
++    cast,
++    shots,
++  };
++}
++
+ /**
+  * Compile a compact beat sheet into a full cinematic `2din3dland` storyboard.
+  * Pure & deterministic.
+@@ -267,11 +391,16 @@ export function compileBeatSheet(beatSheet, opts = {}) {
+   if (!Array.isArray(beatSheet.beats) || beatSheet.beats.length === 0) {
+     throw new Error("compileBeatSheet: beatSheet.beats must be a non-empty array.");
+   }
++  if (beatSheet.version === 2) {
++    return compileBeatSheetV2(beatSheet, opts);
++  }
+ 
+   const style = opts.style || beatSheet.style || "2din3dland";
+   const setting = beatSheet.setting || "forest_camp";
+   const mood = beatSheet.mood || "dread";
+   const lighting = beatSheet.lighting || "campfire-moon";
++  const narrativeMode = opts.narrativeMode || beatSheet.narrativeMode || "story";
++  const hudMode = opts.hudMode !== undefined ? opts.hudMode : beatSheet.hudMode;
+   const voice = { ...DEFAULT_VOICE, ...(beatSheet.voice || {}), ...(opts.voice || {}) };
+   const MUSIC_MOOD_ALLOWED = new Set(["dread", "hollow", "calm", "playful", "none"]);
+   const musicMood = MUSIC_MOOD_ALLOWED.has(mood)
+@@ -343,9 +472,13 @@ export function compileBeatSheet(beatSheet, opts = {}) {
+       camera,
+     };
+ 
++    const speaker = beat.speaker || (narrativeMode === "story" ? "narrator" : undefined);
++    if (speaker) shot.speaker = speaker;
++
+     if (staging) shot.staging = staging;
+ 
+-    const cameraBeats = buildCameraBeats(camera, durationSec, peak, i);
++    const isInsertShot = camera === "insert" || Boolean(beat.insertSvg);
++    const cameraBeats = isInsertShot ? undefined : buildCameraBeats(camera, durationSec, peak, i);
+     if (cameraBeats) shot.cameraBeats = cameraBeats;
+ 
+     const actors = buildActorsForBeat(beat, castIds, staging);
+@@ -371,6 +504,13 @@ export function compileBeatSheet(beatSheet, opts = {}) {
+     const props = normalizeProps(beat.propSvg, i);
+     if (props) shot.props = props;
+ 
++    if (beat.screenMode !== undefined) shot.screenMode = structuredClone(beat.screenMode);
++    if (beat.insertSvg !== undefined) shot.insertSvg = structuredClone(beat.insertSvg);
++    if (beat.insertMotion !== undefined) shot.insertMotion = beat.insertMotion;
++    if (beat.insertSfxText !== undefined) shot.insertSfxText = structuredClone(beat.insertSfxText);
++    if (beat.events !== undefined) shot.events = structuredClone(beat.events);
++    if (beat.svgAnim !== undefined) shot.svgAnim = structuredClone(beat.svgAnim);
++
+     if (Array.isArray(beat.effects) && beat.effects.length > 0) {
+       shot.effects = [...beat.effects];
+     } else if (beat.effects === undefined && EMBER_LIGHTINGS.has(shotLighting)) {
+@@ -395,7 +535,8 @@ export function compileBeatSheet(beatSheet, opts = {}) {
+     },
+     style,
+     mood,
+-    narrativeMode: "story",
++    narrativeMode,
++    ...(hudMode !== undefined ? { hudMode } : {}),
+     subtitleStyle: "viral-pop",
+     voice,
+     music,
+diff --git a/core/qa/validate.mjs b/core/qa/validate.mjs
+index 3303d66..f4fde42 100644
+--- a/core/qa/validate.mjs
++++ b/core/qa/validate.mjs
+@@ -35,7 +35,12 @@ import {
+   evaluateStoryHudState,
+ } from "../render/story-hud.mjs";
+ import { VALID_SCREEN_MODES } from "../render/screen-mode.mjs";
+-import { VALID_INSERT_MOTIONS } from "../render/insert-svg.mjs";
++import {
++  VALID_INSERT_MOTIONS,
++  VALID_SVG_ANIM_PROPS,
++  VALID_SVG_ANIM_EASINGS,
++} from "../render/insert-svg.mjs";
++import { VALID_SHOT_EVENT_TYPES } from "../render/shot-events.mjs";
+ import {
+   VALID_SVG_PROP_MOTIONS,
+   VALID_SVG_ATTACH_PARTS,
+@@ -150,6 +155,7 @@ const VEHICLE_TYPES = new Set(["dek_waen_moto", "civic_car", "racing_pickup", "c
+ const DOOR_TYPES = new Set(["interactive_door", "doorframe"]);
+ // A roughly six-second shot at the default Thai narration rate has room for ~85 characters.
+ const LONG_NARRATION_CHARS = 85;
++const TELL_DONT_SHOW_RE = /(กะพริบ|ดับ|สั่น|กระแทก|เปิดประตู|ปิดประตู|โผล่|แตก|ระเบิด)/u;
+ 
+ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+ const isStr = (v) => typeof v === "string" && v.trim().length > 0;
+@@ -526,14 +532,31 @@ export function validateStoryboard(input, options = {}) {
+         seenKeys.set(shot.key, idx);
+       }
+ 
+-      if (!isStr(shot.t) || !isStr(stripAccentMarkers(shot.t))) {
++      const isV2Shot =
++        sb.version === 2 ||
++        shot.montage !== undefined ||
++        shot.silent !== undefined ||
++        shot.sec !== undefined ||
++        shot.vfxOverlay !== undefined ||
++        isObj(shot.crowd);
++      const isSilentShot =
++        isV2Shot &&
++        (shot.silent === true || shot.t === "" || shot.t === undefined);
++      const hasDisplayText = isStr(shot.t) && isStr(stripAccentMarkers(shot.t));
++      const hasBeatText = isStr(shot.text) && isStr(stripAccentMarkers(shot.text));
++
++      if (!isSilentShot && !hasDisplayText) {
+         errors.push(`${p}.t: must be a non-empty display text string.`);
++      } else if (isSilentShot && shot.t !== undefined && typeof shot.t !== "string") {
++        errors.push(`${p}.t: must be a string.`);
+       }
+       if (shot.say !== undefined && typeof shot.say !== "string") {
+         errors.push(`${p}.say: must be a string.`);
+       }
+       if (shot.speaker !== undefined && !isStr(shot.speaker)) {
+         errors.push(`${p}.speaker: must be a non-empty string.`);
++      } else if (isV2Shot && isStr(shot.speaker) && !hasDisplayText && !hasBeatText && !isStr(shot.say)) {
++        errors.push(`${p}.speaker: requires non-empty text (shot.t or shot.text).`);
+       }
+       if (shot.speakerLabel !== undefined && !isStr(shot.speakerLabel)) {
+         errors.push(`${p}.speakerLabel: must be a non-empty string.`);
+@@ -552,7 +575,24 @@ export function validateStoryboard(input, options = {}) {
+         errors.push(`${p}.pause: must be a number between 0 and 30.`);
+       }
+ 
+-      if (!isStr(shot.scene)) {
++      const enforceV2BaseMode = sb.version === 2 || shot.montage !== undefined;
++      const hasScene = isStr(shot.scene);
++      const hasMontage = shot.montage !== undefined;
++      const hasInsertSvg = isStr(shot.insertSvg);
++      if (enforceV2BaseMode) {
++        const activeModes = [];
++        if (hasScene) activeModes.push("scene");
++        if (hasMontage) activeModes.push("montage");
++        if (hasInsertSvg) activeModes.push("insertSvg");
++        if (activeModes.length === 0) {
++          errors.push(`${p}: must specify exactly one base mode ("scene", "montage", or "insertSvg").`);
++        } else if (activeModes.length > 1) {
++          errors.push(`${p}: base modes are mutually exclusive (${activeModes.join(", ")}); specify only one of "scene", "montage", or "insertSvg".`);
++        }
++        if (hasScene && manifest && Array.isArray(manifest.scenes) && !manifest.scenes.includes(shot.scene)) {
++          errors.push(`${p}.scene: "${shot.scene}" is not valid for style "${sb.style}".${closestMatch(shot.scene, manifest.scenes)} Allowed: ${manifest.scenes.join(", ")}`);
++        }
++      } else if (!hasScene) {
+         errors.push(`${p}.scene: must be a non-empty string.`);
+       } else if (manifest && Array.isArray(manifest.scenes) && !manifest.scenes.includes(shot.scene)) {
+         errors.push(`${p}.scene: "${shot.scene}" is not valid for style "${sb.style}".${closestMatch(shot.scene, manifest.scenes)} Allowed: ${manifest.scenes.join(", ")}`);
+@@ -716,12 +756,24 @@ export function validateStoryboard(input, options = {}) {
+         errors.push(`${p}.transition: invalid "${shot.transition}".${closestMatch(shot.transition, VALID_TRANSITIONS)} Allowed: ${VALID_TRANSITIONS.join(", ")}`);
+       }
+ 
+-      if (shot.foreground !== undefined && !VALID_FOREGROUND_MODES.includes(shot.foreground)) {
+-        errors.push(`${p}.foreground: invalid "${shot.foreground}".${closestMatch(shot.foreground, VALID_FOREGROUND_MODES)} Allowed: ${VALID_FOREGROUND_MODES.join(", ")}`);
++      if (shot.foreground !== undefined) {
++        const isAssetForeground =
++          isStr(shot.foreground) &&
++          isObj(sb.assets) &&
++          Object.prototype.hasOwnProperty.call(sb.assets, shot.foreground);
++        if (!VALID_FOREGROUND_MODES.includes(shot.foreground) && !isAssetForeground) {
++          errors.push(`${p}.foreground: invalid "${shot.foreground}".${closestMatch(shot.foreground, VALID_FOREGROUND_MODES)} Allowed: ${VALID_FOREGROUND_MODES.join(", ")}`);
++        }
+       }
+ 
+-      if (shot.crowd !== undefined && !VALID_CROWD_MODES.includes(shot.crowd)) {
+-        errors.push(`${p}.crowd: invalid "${shot.crowd}".${closestMatch(shot.crowd, VALID_CROWD_MODES)} Allowed: ${VALID_CROWD_MODES.join(", ")}`);
++      if (shot.crowd !== undefined) {
++        if (isObj(shot.crowd)) {
++          if (!Number.isInteger(shot.crowd.n) || shot.crowd.n < 10 || shot.crowd.n > 300) {
++            errors.push(`${p}.crowd.n: must be an integer between 10 and 300.`);
++          }
++        } else if (!VALID_CROWD_MODES.includes(shot.crowd)) {
++          errors.push(`${p}.crowd: invalid "${shot.crowd}".${closestMatch(shot.crowd, VALID_CROWD_MODES)} Allowed: ${VALID_CROWD_MODES.join(", ")}`);
++        }
+       }
+ 
+       if (shot.titleStamp !== undefined) {
+@@ -1619,6 +1671,8 @@ export function validateStoryboard(input, options = {}) {
+       if (shot.insertSvg !== undefined) {
+         if (!isStr(shot.insertSvg)) {
+           errors.push(`${p}.insertSvg: must be a non-empty relative .svg path.`);
++        } else if (isV2Shot && shot.insertSvg.trimStart().startsWith("<svg")) {
++          // Inline <svg> markup is allowed on v2 shots.
+         } else {
+           const pathCheck = resolveProjectSvgPath(shot.insertSvg, projectDir || engineRoot);
+           if (!pathCheck.ok) {
+@@ -1667,6 +1721,102 @@ export function validateStoryboard(input, options = {}) {
+         }
+       }
+ 
++      if (shot.events !== undefined) {
++        if (!Array.isArray(shot.events)) {
++          errors.push(`${p}.events: must be an array.`);
++        } else {
++          shot.events.forEach((ev, ei) => {
++            const ep = `${p}.events[${ei}]`;
++            if (!isObj(ev)) {
++              errors.push(`${ep}: must be an object { type, at, dur?, intensity?, amount? }.`);
++              return;
++            }
++            if (!isStr(ev.type) || !VALID_SHOT_EVENT_TYPES.includes(ev.type)) {
++              const hint = isStr(ev.type) ? closestMatch(ev.type, VALID_SHOT_EVENT_TYPES) : "";
++              errors.push(
++                `${ep}.type: invalid "${ev.type}".${hint} Allowed: ${VALID_SHOT_EVENT_TYPES.join(", ")}`,
++              );
++            }
++            if (!isNum(ev.at) || ev.at < 0 || ev.at > 1) {
++              errors.push(`${ep}.at: must be a finite number in [0, 1].`);
++            }
++            for (const numField of ["dur", "intensity", "amount"]) {
++              if (ev[numField] !== undefined && !isNum(ev[numField])) {
++                errors.push(`${ep}.${numField}: must be a finite number.`);
++              }
++            }
++            if (isV2Shot && isNum(ev.at) && isNum(ev.dur) && ev.at + ev.dur > 1.001) {
++              errors.push(`${ep}: at + dur (${(ev.at + ev.dur).toFixed(4)}) exceeds 1.001.`);
++            }
++          });
++        }
++      }
++
++      if (shot.svgAnim !== undefined) {
++        if (!Array.isArray(shot.svgAnim)) {
++          errors.push(`${p}.svgAnim: must be an array.`);
++        } else {
++          if (isV2Shot && shot.svgAnim.length > 0 && !isStr(shot.insertSvg)) {
++            errors.push(`${p}.svgAnim: requires "insertSvg" on v2 shots.`);
++          }
++          shot.svgAnim.forEach((anim, ai) => {
++            const ap = `${p}.svgAnim[${ai}]`;
++            if (!isObj(anim)) {
++              errors.push(`${ap}: must be an object { target, prop, easing?, keyframes }.`);
++              return;
++            }
++            if (!isStr(anim.target)) {
++              errors.push(`${ap}.target: must be a non-empty string.`);
++            }
++            if (!isStr(anim.prop) || !VALID_SVG_ANIM_PROPS.includes(anim.prop)) {
++              const hint = isStr(anim.prop) ? closestMatch(anim.prop, VALID_SVG_ANIM_PROPS) : "";
++              errors.push(
++                `${ap}.prop: invalid "${anim.prop}".${hint} Allowed: ${VALID_SVG_ANIM_PROPS.join(", ")}`,
++              );
++            }
++            if (anim.easing !== undefined && (!isStr(anim.easing) || !VALID_SVG_ANIM_EASINGS.includes(anim.easing))) {
++              const hint = isStr(anim.easing) ? closestMatch(anim.easing, VALID_SVG_ANIM_EASINGS) : "";
++              errors.push(
++                `${ap}.easing: invalid "${anim.easing}".${hint} Allowed: ${VALID_SVG_ANIM_EASINGS.join(", ")}`,
++              );
++            }
++            if (!Array.isArray(anim.keyframes) || anim.keyframes.length === 0) {
++              errors.push(`${ap}.keyframes: must be a non-empty array.`);
++            } else {
++              anim.keyframes.forEach((kf, ki) => {
++                const kp = `${ap}.keyframes[${ki}]`;
++                if (!isObj(kf)) {
++                  errors.push(`${kp}: must be an object { at, value }.`);
++                  return;
++                }
++                if (!isNum(kf.at) || kf.at < 0 || kf.at > 1) {
++                  errors.push(`${kp}.at: must be a finite number in [0, 1].`);
++                }
++              });
++            }
++          });
++        }
++      }
++
++      if (isStr(narration)) {
++        const cleanNarration = stripAccentMarkers(narration);
++        const actionMatch = TELL_DONT_SHOW_RE.exec(cleanNarration);
++        const hasEvents = Array.isArray(shot.events) && shot.events.length > 0;
++        const hasSvgAnim = Array.isArray(shot.svgAnim) && shot.svgAnim.length > 0;
++        const hasSfx = Array.isArray(shot.sfx) ? shot.sfx.length > 0 : isStr(shot.sfx);
++        const isDoorVerb = actionMatch && (actionMatch[1] === "เปิดประตู" || actionMatch[1] === "ปิดประตู");
++        const hasActorDoorAction = isDoorVerb && Array.isArray(shot.actors) && shot.actors.some((a) => {
++          if (!isObj(a)) return false;
++          if (a.action === "open_door" || a.action === "close_door") return true;
++          return Array.isArray(a.sequence) && a.sequence.some((st) => st?.action === "open_door" || st?.action === "close_door" || st?.type === "open_door" || st?.type === "close_door");
++        });
++        if (actionMatch && !hasEvents && !hasSvgAnim && !hasSfx && !hasActorDoorAction) {
++          warnings.push(
++            `${p} (${shot.id || "?"}): [tell-dont-show] narration mentions "${actionMatch[1]}" without visual events[], svgAnim[], or sfx.`,
++          );
++        }
++      }
++
+       if (shot.props !== undefined) {
+         if (!Array.isArray(shot.props)) {
+           errors.push(`${p}.props: must be an array.`);
+@@ -1931,6 +2081,11 @@ export function validateStoryboard(input, options = {}) {
+           (socket === "knife" && effectiveShot.mechanisms.some((m) =>
+             m?.id === baseId && m.type === "cut_potato" && m.showKnife === true));
+       };
++      const isAssetTarget = (targetVal) => {
++        if (!isStr(targetVal) || !isObj(sb.assets)) return false;
++        const baseKey = targetVal.trim().split(".")[0];
++        return Boolean(baseKey) && Object.prototype.hasOwnProperty.call(sb.assets, baseKey);
++      };
+ 
+       const shotItemIds = new Set();
+       if (isContinue && prevShotCtx?.snapshot?.items) {
+@@ -2103,7 +2258,9 @@ export function validateStoryboard(input, options = {}) {
+             errors.push(`${ctxTag} [${sp}.target]: look_at target "${step.target}" does not exist in ${p} (actors, props, items, or mechanisms).`);
+           }
+         }
+-        if (VALID_IK_ACTIONS.has(act) && step.target !== undefined) {
++        if (sb.version === 2 && act === "point_at" && !isStr(step.target) && !isVec3(step.target)) {
++          errors.push(`${shot.id || p} / ${actorId} / point_at / target missing`);
++        } else if (VALID_IK_ACTIONS.has(act) && step.target !== undefined) {
+           if (!isStr(step.target) && !isVec3(step.target)) {
+             errors.push(`${ctxTag} [${sp}.target]: target must be a non-empty id string or [x, y, z] triple.`);
+           } else if (
+@@ -2111,7 +2268,8 @@ export function validateStoryboard(input, options = {}) {
+             !shotActorIds.has(step.target) &&
+             !shotPropTypes.has(step.target) &&
+             !shotItemIds.has(step.target) &&
+-            !isMechanismTarget(step.target)
++            !isMechanismTarget(step.target) &&
++            !(sb.version === 2 && isAssetTarget(step.target))
+           ) {
+             errors.push(`${ctxTag} [${sp}.target]: target "${step.target}" does not exist in ${p} (actors, props, items, or mechanisms).`);
+           }
+@@ -2307,7 +2465,13 @@ export function validateStoryboard(input, options = {}) {
+     const hasAnyShotSpeaker = sb.shots.some((s) => isObj(s) && isStr(s.speaker));
+     const storyboardHasCastOrSpeakers = hasVoiceCast || hasAnyShotSpeaker;
+     if (storyboardHasCastOrSpeakers) {
+-      const missingSpeakerShots = sb.shots.filter((s) => isObj(s) && !isStr(s.speaker));
++      const missingSpeakerShots = sb.shots.filter((s) => {
++        if (!isObj(s) || isStr(s.speaker)) return false;
++        if (s.silent === true) return false;
++        const shotText = isStr(s.t) ? s.t : (isStr(s.text) ? s.text : (isStr(s.say) ? s.say : ""));
++        if (!isStr(shotText)) return false;
++        return true;
++      });
+       if (missingSpeakerShots.length > 0) {
+         const sampleIds = missingSpeakerShots
+           .slice(0, 5)
+@@ -2653,7 +2817,13 @@ export function sanitizeStoryboard(input, options = {}) {
+           snapField(shot, "transition", VALID_TRANSITIONS, `${sp}.transition`, "none");
+         }
+         if (shot.foreground !== undefined) {
+-          snapField(shot, "foreground", VALID_FOREGROUND_MODES, `${sp}.foreground`, "none");
++          const isAssetForeground =
++            isStr(shot.foreground) &&
++            isObj(sb.assets) &&
++            Object.prototype.hasOwnProperty.call(sb.assets, shot.foreground);
++          if (!isAssetForeground) {
++            snapField(shot, "foreground", VALID_FOREGROUND_MODES, `${sp}.foreground`, "none");
++          }
+         }
+         if (shot.crowd !== undefined) {
+           snapField(shot, "crowd", VALID_CROWD_MODES, `${sp}.crowd`, "none");
+diff --git a/core/render/browser-pipe.mjs b/core/render/browser-pipe.mjs
+index 09db37c..4df4a41 100644
+--- a/core/render/browser-pipe.mjs
++++ b/core/render/browser-pipe.mjs
+@@ -9,6 +9,7 @@ import fs from "node:fs";
+ import path from "node:path";
+ import { spawn, execFileSync } from "node:child_process";
+ import { fileURLToPath, pathToFileURL } from "node:url";
++import { buildFallbackTiming } from "./shot-timeline.mjs";
+ 
+ const __filename = fileURLToPath(import.meta.url);
+ const __dirname = path.dirname(__filename);
+@@ -141,6 +142,91 @@ function writeFrameWithBackpressure(stream, buffer) {
+   });
+ }
+ 
++/**
++ * Resolve separated logical, raster/drawingBuffer, and output video dimensions + fps.
++ * Keeps existing draft and full-resolution paths intact when proxy is false.
++ */
++export function resolveRenderProfile({
++  width,
++  height,
++  fps,
++  fpsOverride,
++  proxy = false,
++  draft = false,
++  is2k = false,
++  rasterWidth,
++  rasterHeight,
++  outputWidth,
++  outputHeight,
++  pixelRatio = 1,
++} = {}) {
++  const logicalWidth = Number(width) > 0 ? Math.round(Number(width)) : 1080;
++  const logicalHeight = Number(height) > 0 ? Math.round(Number(height)) : 1920;
++  const baseFps = Number(fps) > 0 ? Number(fps) : 30;
++  const isLandscape = logicalWidth > logicalHeight;
++  const isProxy = Boolean(proxy);
++  const isDraft = Boolean(draft) && !isProxy;
++  const use2k = Boolean(is2k) && !isDraft && !isProxy;
++
++  const defaultOutW = isProxy
++    ? (isLandscape ? 480 : 270)
++    : isDraft
++      ? (isLandscape ? 960 : 540)
++      : use2k
++        ? (isLandscape ? 2560 : 1440)
++        : logicalWidth;
++  const defaultOutH = isProxy
++    ? (isLandscape ? 270 : 480)
++    : isDraft
++      ? (isLandscape ? 540 : 960)
++      : use2k
++        ? (isLandscape ? 1440 : 2560)
++        : logicalHeight;
++
++  const finalOutW = Number(outputWidth) > 0 ? Math.round(Number(outputWidth)) : defaultOutW;
++  const finalOutH = Number(outputHeight) > 0 ? Math.round(Number(outputHeight)) : defaultOutH;
++  const finalRasterW = Number(rasterWidth) > 0 ? Math.round(Number(rasterWidth)) : finalOutW;
++  const finalRasterH = Number(rasterHeight) > 0 ? Math.round(Number(rasterHeight)) : finalOutH;
++
++  const resolvedFps = Number(fpsOverride) > 0
++    ? Number(fpsOverride)
++    : isProxy
++      ? 8
++      : isDraft
++        ? 15
++        : baseFps;
++
++  const safePixelRatio = Number(pixelRatio) > 0 ? Number(pixelRatio) : 1;
++
++  return {
++    logicalWidth,
++    logicalHeight,
++    rasterWidth: finalRasterW,
++    rasterHeight: finalRasterH,
++    outputWidth: finalOutW,
++    outputHeight: finalOutH,
++    fps: resolvedFps,
++    proxy: isProxy,
++    draft: isDraft,
++    is2k: use2k,
++    pixelRatio: safePixelRatio,
++    skipPostFx: isProxy,
++  };
++}
++
++/**
++ * Build player.html URL with deterministic style, subtitle, and profile raster query params.
++ */
++export function buildPlayerUrl({ baseUrl, style, subtitles = true, profile }) {
++  const subsFlag = subtitles === false ? "false" : "true";
++  const profileParams = profile?.proxy
++    ? `&proxy=1&rasterWidth=${profile.rasterWidth}&rasterHeight=${profile.rasterHeight}`
++    : profile?.draft
++      ? `&draft=1&rasterWidth=${profile.rasterWidth}&rasterHeight=${profile.rasterHeight}`
++      : "";
++  return `${baseUrl}/core/render/player.html?style=${encodeURIComponent(style)}&projectDir=${encodeURIComponent(`${baseUrl}/project`)}&subtitles=${subsFlag}${profileParams}`;
++}
++
+ /**
+  * Render storyboard + timing + optional mix.wav into final.mp4 via single-pass ffmpeg pipe.
+  * @param {object} options
+@@ -151,31 +237,45 @@ function writeFrameWithBackpressure(stream, buffer) {
+  * @param {number} [options.width]
+  * @param {number} [options.height]
+  * @param {number} [options.fps]
++ * @param {boolean} [options.proxy]
++ * @param {boolean} [options.draft]
++ * @param {boolean} [options.is2k]
++ * @param {number} [options.rasterWidth]
++ * @param {number} [options.rasterHeight]
+  * @param {number} [options.maxDuration]
+  * @param {string} [options.style]
+  * @param {boolean} [options.subtitles=true]
+  * @param {number[]} [options.speechEnvelope]
+  */
+ export async function renderWithBrowserPipe(options) {
++  const renderStartMs = performance.now();
+   const storyboardPath = path.resolve(options.storyboardPath);
+   const projectDir = path.dirname(storyboardPath);
+   const storyboard = JSON.parse(fs.readFileSync(storyboardPath, "utf8"));
+-  const timing = options.timingPath && fs.existsSync(options.timingPath)
++  const loadedTiming = options.timingPath && fs.existsSync(options.timingPath)
+     ? JSON.parse(fs.readFileSync(path.resolve(options.timingPath), "utf8"))
+-    : {
+-        duration: Math.max(1, (storyboard.shots?.length || 1) * 3),
+-        chunks: (storyboard.shots || []).map((s, i) => ({
+-          key: s.key,
+-          shotId: s.id,
+-          start: i * 3,
+-          end: (i + 1) * 3,
+-          words: [],
+-        })),
+-      };
+-
+-  const width = Number(options.width || storyboard.meta?.width || 1080);
+-  const height = Number(options.height || storyboard.meta?.height || 1920);
+-  const fps = Number(options.fps || storyboard.meta?.fps || 30);
++    : null;
++  const timing = loadedTiming && Array.isArray(loadedTiming.chunks) && loadedTiming.chunks.length > 0
++    ? loadedTiming
++    : buildFallbackTiming(storyboard);
++
++  const profile = resolveRenderProfile({
++    width: storyboard.meta?.width || 1080,
++    height: storyboard.meta?.height || 1920,
++    fps: storyboard.meta?.fps || 30,
++    fpsOverride: options.fps,
++    proxy: options.proxy,
++    draft: options.draft,
++    is2k: options.is2k,
++    rasterWidth: options.rasterWidth,
++    rasterHeight: options.rasterHeight,
++    outputWidth: options.outputWidth ?? options.width,
++    outputHeight: options.outputHeight ?? options.height,
++    pixelRatio: options.pixelRatio,
++  });
++  const width = profile.outputWidth;
++  const height = profile.outputHeight;
++  const fps = profile.fps;
+ 
+   if (Array.isArray(options.speechEnvelope) && options.speechEnvelope.length > 0) {
+     timing.speechEnvelope = options.speechEnvelope;
+@@ -190,31 +290,57 @@ export async function renderWithBrowserPipe(options) {
+ 
+   const useGpu = Boolean(options.gpu || process.env.LIGHTENGINE_GPU === "1");
+   const { server, baseUrl } = await startStaticServer(ENGINE_ROOT, projectDir);
++  const browserInitStartMs = performance.now();
+   const browser = await launchSwiftShaderBrowser({ gpu: useGpu });
+ 
+   try {
+     const page = await browser.newPage({
+       viewport: { width, height },
+-      deviceScaleFactor: 1,
++      deviceScaleFactor: profile.pixelRatio,
++    });
++
++    page.on("console", (msg) => {
++      const type = msg.type();
++      if (type !== "log" && type !== "warning") return;
++      const text = msg.text();
++      if (text.includes("[engine]") || text.includes("drawingBuffer")) {
++        if (type === "warning") console.warn(`[browser] ${text}`);
++        else console.log(`[browser] ${text}`);
++      }
+     });
+ 
+     await page.addInitScript(
+-      ({ sb, tm }) => {
+-        window.__LIGHTENGINE_DATA__ = { storyboard: sb, timing: tm };
++      ({ sb, tm, rp }) => {
++        window.__LIGHTENGINE_DATA__ = {
++          storyboard: sb,
++          timing: tm,
++          renderProfile: rp,
++          proxy: Boolean(rp?.proxy),
++          draft: Boolean(rp?.draft),
++        };
+       },
+-      { sb: storyboard, tm: timing }
++      { sb: storyboard, tm: timing, rp: profile }
+     );
+ 
+     const style = options.style || storyboard.style || "3d-diorama";
+-    const subsFlag = options.subtitles === false ? "false" : "true";
+-    const playerUrl = `${baseUrl}/core/render/player.html?style=${encodeURIComponent(style)}&projectDir=${encodeURIComponent(`${baseUrl}/project`)}&subtitles=${subsFlag}`;
++    const playerUrl = buildPlayerUrl({
++      baseUrl,
++      style,
++      subtitles: options.subtitles,
++      profile,
++    });
+ 
+     await page.goto(playerUrl, { waitUntil: "networkidle" });
+-    if (width !== 1080 || height !== 1920) {
+-      const sx = width / 1080;
+-      const sy = height / 1920;
++    if (
++      width !== profile.logicalWidth ||
++      height !== profile.logicalHeight ||
++      profile.logicalWidth !== 1080 ||
++      profile.logicalHeight !== 1920
++    ) {
++      const sx = width / profile.logicalWidth;
++      const sy = height / profile.logicalHeight;
+       await page.addStyleTag({
+-        content: `html, body { width: ${width}px !important; height: ${height}px !important; } #root { transform: scale(${sx}, ${sy}); transform-origin: top left; }`,
++        content: `html, body { width: ${width}px !important; height: ${height}px !important; } #root, #stage { width: ${profile.logicalWidth}px !important; height: ${profile.logicalHeight}px !important; } #root { transform: scale(${sx}, ${sy}); transform-origin: top left; }`,
+       });
+     }
+     await page.waitForFunction(
+@@ -227,6 +353,7 @@ export async function renderWithBrowserPipe(options) {
+     if (bootErr) {
+       throw new Error(`Player boot failed: ${bootErr}`);
+     }
++    const browserInitMs = Math.round(performance.now() - browserInitStartMs);
+ 
+     const ffArgs = [
+       "-y",
+@@ -255,6 +382,7 @@ export async function renderWithBrowserPipe(options) {
+     }
+     ffArgs.push("-movflags", "+faststart", outPath);
+ 
++    const ffStartMs = performance.now();
+     const ff = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "pipe", "pipe"] });
+     let ffStderr = "";
+     ff.stderr.on("data", (d) => {
+@@ -269,15 +397,34 @@ export async function renderWithBrowserPipe(options) {
+       });
+     });
+ 
++    const captureStartMs = performance.now();
+     for (let f = 0; f < totalFrames; f++) {
+       const t = f / fps;
+-      await page.evaluate((timeSec) => window.__LIGHTENGINE__.seek(timeSec), t);
++      await page.evaluate(async (timeSec) => {
++        const api = window.__LIGHTENGINE__;
++        if (typeof api.seekAndWait === "function") await api.seekAndWait(timeSec);
++        else api.seek(timeSec);
++      }, t);
+       const pngBuffer = await page.screenshot({ type: "png" });
+       await writeFrameWithBackpressure(ff.stdin, pngBuffer);
+     }
++    const captureTotalMs = Math.round(performance.now() - captureStartMs);
++    const captureAvgMs = Number((captureTotalMs / totalFrames).toFixed(1));
+ 
++    const ffFinalizeStartMs = performance.now();
+     ff.stdin.end();
+     await ffDone;
++    const ffmpegEncodeMs = Math.round(performance.now() - ffStartMs);
++    const ffmpegFinalizeMs = Math.round(performance.now() - ffFinalizeStartMs);
++    const totalMs = Math.round(performance.now() - renderStartMs);
++
++    console.log(
++      `[browser-pipe] profile=${profile.proxy ? "proxy" : profile.draft ? "draft" : "full"} ` +
++      `logical=${profile.logicalWidth}x${profile.logicalHeight} raster=${profile.rasterWidth}x${profile.rasterHeight} ` +
++      `output=${width}x${height} fps=${fps} | ` +
++      `init=${browserInitMs}ms capture=${captureTotalMs}ms (${captureAvgMs}ms/frame) ` +
++      `ffmpeg=${ffmpegEncodeMs}ms (finalize=${ffmpegFinalizeMs}ms) total=${totalMs}ms`
++    );
+ 
+     return {
+       ok: true,
+@@ -286,6 +433,15 @@ export async function renderWithBrowserPipe(options) {
+       fps,
+       duration,
+       hasAudio,
++      profile,
++      timings: {
++        browserInitMs,
++        captureTotalMs,
++        captureAvgMs,
++        ffmpegEncodeMs,
++        ffmpegFinalizeMs,
++        totalMs,
++      },
+     };
+   } finally {
+     await browser.close();
+@@ -302,7 +458,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
+   const storyboardPath = getArg("--storyboard");
+   const outPath = getArg("--out") || "final.mp4";
+   if (!storyboardPath) {
+-    console.error("Usage: node browser-pipe.mjs --storyboard <path> [--timing <path>] [--audio <mix.wav>] [--out <final.mp4>] [--fps 30]");
++    console.error("Usage: node browser-pipe.mjs --storyboard <path> [--timing <path>] [--audio <mix.wav>] [--out <final.mp4>] [--fps 30] [--proxy] [--draft]");
+     process.exit(1);
+   }
+   renderWithBrowserPipe({
+@@ -313,6 +469,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
+     width: getArg("--width") ? Number(getArg("--width")) : undefined,
+     height: getArg("--height") ? Number(getArg("--height")) : undefined,
+     fps: getArg("--fps") ? Number(getArg("--fps")) : undefined,
++    proxy: args.includes("--proxy"),
++    draft: args.includes("--draft"),
+     maxDuration: getArg("--max-duration") ? Number(getArg("--max-duration")) : undefined,
+     style: getArg("--style"),
+   })
+diff --git a/core/render/insert-svg.mjs b/core/render/insert-svg.mjs
+index f5d00b8..d274040 100644
+--- a/core/render/insert-svg.mjs
++++ b/core/render/insert-svg.mjs
+@@ -18,6 +18,21 @@ export const VALID_INSERT_MOTIONS = Object.freeze([
+   "static",
+ ]);
+ 
++export const VALID_SVG_ANIM_PROPS = Object.freeze([
++  "opacity",
++  "x",
++  "y",
++  "scale",
++  "rotate",
++  "fill",
++]);
++
++export const VALID_SVG_ANIM_EASINGS = Object.freeze([
++  "linear",
++  "smooth",
++  "step",
++]);
++
+ const OUTLINE_COLOR = "#1a1220";
+ const DEFAULT_MOTION = "zoom-in";
+ const DEFAULT_SFX_COLOR = "#ffd23f";
+@@ -61,6 +76,175 @@ function normalizeMotion(raw) {
+   return DEFAULT_MOTION;
+ }
+ 
++function normalizeAnimEasing(raw) {
++  if (typeof raw === "string") {
++    const key = raw.trim().toLowerCase();
++    if (VALID_SVG_ANIM_EASINGS.includes(key)) return key;
++  }
++  return "linear";
++}
++
++function normalizeAnimKeyframes(rawKeyframes, prop) {
++  if (!Array.isArray(rawKeyframes) || rawKeyframes.length === 0) return [];
++  const isStringProp = prop === "fill";
++  const result = [];
++  for (let i = 0; i < rawKeyframes.length; i++) {
++    const kf = rawKeyframes[i];
++    if (!kf || typeof kf !== "object") continue;
++    const atNum = Number(kf.at);
++    if (!Number.isFinite(atNum)) continue;
++    const at = clamp01(atNum);
++    if (isStringProp) {
++      if (typeof kf.value !== "string" || !kf.value.trim()) continue;
++      result.push({ at, value: kf.value.trim() });
++    } else {
++      const val = Number(kf.value);
++      if (!Number.isFinite(val)) continue;
++      result.push({ at, value: val });
++    }
++  }
++  result.sort((a, b) => a.at - b.at);
++  return result;
++}
++
++function interpolateKeyframeValue(prev, next, p, easing, isStringProp) {
++  if (isStringProp || easing === "step" || next.at <= prev.at) {
++    return p >= next.at ? next.value : prev.value;
++  }
++  const localT = clamp01((p - prev.at) / (next.at - prev.at));
++  const eased = easing === "smooth" ? smoothstep(localT) : localT;
++  return round4(lerp(prev.value, next.value, eased));
++}
++
++/**
++ * Evaluate declarative SVG layer keyframe animations deterministically.
++ *
++ * Each track has `{ target: "#id", prop, easing?, keyframes: [{ at: 0..1, value }] }`.
++ * Numeric props (`opacity`, `x`, `y`, `scale`, `rotate`) support `linear`, `smooth`
++ * (smoothstep), and `step`. String props (`fill`) always use step transitions.
++ *
++ * @param {Array<object>|null|undefined} svgAnim
++ * @param {number} [progress=0] - Normalized shot progress in [0, 1].
++ * @returns {Array<{ target: string, prop: string, value: number|string }>}
++ */
++export function evaluateSvgAnim(svgAnim, progress = 0) {
++  if (!Array.isArray(svgAnim) || svgAnim.length === 0) return [];
++  const p = clamp01(progress);
++  const out = [];
++
++  for (let i = 0; i < svgAnim.length; i++) {
++    const track = svgAnim[i];
++    if (!track || typeof track !== "object") continue;
++
++    const target = typeof track.target === "string" ? track.target.trim() : "";
++    if (!target.startsWith("#") || target.length < 2) continue;
++
++    const prop = typeof track.prop === "string" ? track.prop.trim().toLowerCase() : "";
++    if (!VALID_SVG_ANIM_PROPS.includes(prop)) continue;
++
++    const easing = normalizeAnimEasing(track.easing);
++    const keyframes = normalizeAnimKeyframes(track.keyframes, prop);
++    if (keyframes.length === 0) continue;
++
++    const isStringProp = prop === "fill";
++    let value;
++    if (p <= keyframes[0].at) {
++      value = keyframes[0].value;
++    } else if (p >= keyframes[keyframes.length - 1].at) {
++      value = keyframes[keyframes.length - 1].value;
++    } else {
++      value = keyframes[keyframes.length - 1].value;
++      for (let j = 0; j < keyframes.length - 1; j++) {
++        const prev = keyframes[j];
++        const next = keyframes[j + 1];
++        if (p >= prev.at && p <= next.at) {
++          value = interpolateKeyframeValue(prev, next, p, easing, isStringProp);
++          break;
++        }
++      }
++    }
++
++    if (prop === "opacity" && typeof value === "number") {
++      value = round4(clamp01(value));
++    } else if (typeof value === "number") {
++      value = round4(value);
++    }
++
++    out.push({ target, prop, value });
++  }
++
++  return out;
++}
++
++function sanitizeSvgNode(svgEl) {
++  const forbiddenTags = new Set(["script", "foreignobject"]);
++  const toRemove = [];
++  const all = svgEl.querySelectorAll("*");
++  for (let i = 0; i < all.length; i++) {
++    const el = all[i];
++    if (forbiddenTags.has(el.tagName.toLowerCase())) {
++      toRemove.push(el);
++    }
++  }
++  for (let i = 0; i < toRemove.length; i++) {
++    toRemove[i].parentNode?.removeChild(toRemove[i]);
++  }
++
++  const cleanAttrs = (el) => {
++    const attrs = el.attributes;
++    if (!attrs) return;
++    const removeNames = [];
++    for (let i = 0; i < attrs.length; i++) {
++      const attr = attrs[i];
++      const name = attr.name.toLowerCase();
++      if (name.startsWith("on")) {
++        removeNames.push(attr.name);
++        continue;
++      }
++      if (name === "href" || name === "xlink:href") {
++        const compactVal = String(attr.value || "").replace(/[\s\u0000-\u001f]+/g, "").toLowerCase();
++        if (compactVal.startsWith("javascript:") || compactVal.startsWith("data:text/html")) {
++          removeNames.push(attr.name);
++        }
++      }
++    }
++    for (let i = 0; i < removeNames.length; i++) {
++      el.removeAttribute(removeNames[i]);
++    }
++  };
++
++  cleanAttrs(svgEl);
++  const remaining = svgEl.querySelectorAll("*");
++  for (let i = 0; i < remaining.length; i++) {
++    cleanAttrs(remaining[i]);
++  }
++}
++
++function parseSanitizedSvgElement(rawSvgText) {
++  if (typeof rawSvgText !== "string" || !rawSvgText.trim() || typeof DOMParser === "undefined") {
++    return null;
++  }
++  const parser = new DOMParser();
++  const doc = parser.parseFromString(rawSvgText, "image/svg+xml");
++  if (doc.querySelector("parsererror")) return null;
++  const root = doc.documentElement;
++  if (!root || root.tagName.toLowerCase() !== "svg") return null;
++  sanitizeSvgNode(root);
++  return document.importNode(root, true);
++}
++
++function findSvgTargetElement(svgEl, targetSelector) {
++  if (!svgEl || typeof targetSelector !== "string" || !targetSelector.startsWith("#")) return null;
++  const id = targetSelector.slice(1);
++  if (!id) return null;
++  if (typeof svgEl.getElementById === "function") {
++    const byId = svgEl.getElementById(id);
++    if (byId) return byId;
++  }
++  const escaped = id.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
++  return svgEl.querySelector(`[id="${escaped}"]`);
++}
++
+ function buildComicOutlineShadow(radius = 5, color = OUTLINE_COLOR) {
+   const shadows = [];
+   for (let i = 0; i < 12; i++) {
+@@ -230,6 +414,19 @@ export function createInsertSvgOverlay(container, opts = {}) {
+     userSelect: "none",
+   });
+ 
++  const inlineHost = document.createElement("div");
++  inlineHost.className = "insert-svg-inline-host";
++  Object.assign(inlineHost.style, {
++    position: "absolute",
++    inset: "0",
++    width: "100%",
++    height: "100%",
++    display: "none",
++    transformOrigin: "50% 50%",
++    willChange: "transform",
++    userSelect: "none",
++  });
++
+   const sfxLayer = document.createElement("div");
+   sfxLayer.className = "insert-svg-sfx-layer";
+   Object.assign(sfxLayer.style, {
+@@ -242,12 +439,142 @@ export function createInsertSvgOverlay(container, opts = {}) {
+   });
+ 
+   root.appendChild(img);
++  root.appendChild(inlineHost);
+   root.appendChild(sfxLayer);
+   container.appendChild(root);
+ 
+   let currentSrc = "";
+   let sfxNodes = [];
+   let destroyed = false;
++  let activeInlineSrc = "";
++  let activeSvgEl = null;
++  let originalStyles = new Map();
++  const svgTextCache = new Map();
++  const svgFetchInFlight = new Map();
++
++  function clearInlineSvg() {
++    activeInlineSrc = "";
++    activeSvgEl = null;
++    originalStyles = new Map();
++    inlineHost.style.display = "none";
++    while (inlineHost.firstChild) {
++      inlineHost.removeChild(inlineHost.firstChild);
++    }
++  }
++
++  function mountInlineSvg(src, rawText) {
++    const svgEl = parseSanitizedSvgElement(rawText);
++    if (!svgEl) return false;
++    clearInlineSvg();
++    svgEl.style.width = "100%";
++    svgEl.style.height = "100%";
++    svgEl.style.display = "block";
++    if (!svgEl.getAttribute("preserveAspectRatio")) {
++      svgEl.setAttribute("preserveAspectRatio", "xMidYMid slice");
++    }
++    inlineHost.appendChild(svgEl);
++    activeSvgEl = svgEl;
++    activeInlineSrc = src;
++    return true;
++  }
++
++  function ensureInlineSvgLoaded(src) {
++    if (activeInlineSrc === src && activeSvgEl) return true;
++    if (svgTextCache.has(src)) {
++      return mountInlineSvg(src, svgTextCache.get(src));
++    }
++    if (!svgFetchInFlight.has(src) && typeof fetch === "function") {
++      const promise = fetch(src)
++        .then((res) => (res.ok ? res.text() : null))
++        .then((text) => {
++          svgFetchInFlight.delete(src);
++          if (typeof text !== "string" || !text.trim()) return;
++          svgTextCache.set(src, text);
++          if (destroyed || currentSrc !== src) return;
++          mountInlineSvg(src, text);
++        })
++        .catch(() => {
++          svgFetchInFlight.delete(src);
++        });
++      svgFetchInFlight.set(src, promise);
++    }
++    return false;
++  }
++
++  function resetTouchedElements() {
++    for (const [el, saved] of originalStyles.entries()) {
++      el.style.opacity = saved.opacity;
++      el.style.transform = saved.transform;
++      el.style.transformBox = saved.transformBox;
++      el.style.transformOrigin = saved.transformOrigin;
++      el.style.fill = saved.fill;
++      if (saved.fillAttr === null) {
++        el.removeAttribute("fill");
++      } else {
++        el.setAttribute("fill", saved.fillAttr);
++      }
++    }
++  }
++
++  function applySvgAnim(svgAnim, progress) {
++    if (!activeSvgEl) return;
++    resetTouchedElements();
++    const evaluated = evaluateSvgAnim(svgAnim, progress);
++    if (evaluated.length === 0) return;
++
++    const grouped = new Map();
++    for (let i = 0; i < evaluated.length; i++) {
++      const { target, prop, value } = evaluated[i];
++      let bucket = grouped.get(target);
++      if (!bucket) {
++        bucket = { hasTransform: false, x: 0, y: 0, scale: 1, rotate: 0 };
++        grouped.set(target, bucket);
++      }
++      if (prop === "x" || prop === "y" || prop === "scale" || prop === "rotate") {
++        bucket.hasTransform = true;
++        bucket[prop] = value;
++      } else {
++        bucket[prop] = value;
++      }
++    }
++
++    for (const [target, props] of grouped.entries()) {
++      const el = findSvgTargetElement(activeSvgEl, target);
++      if (!el) continue;
++      if (!originalStyles.has(el)) {
++        originalStyles.set(el, {
++          opacity: el.style.opacity,
++          transform: el.style.transform,
++          transformBox: el.style.transformBox,
++          transformOrigin: el.style.transformOrigin,
++          fill: el.style.fill,
++          fillAttr: el.getAttribute("fill"),
++        });
++      }
++      if (props.opacity !== undefined) {
++        el.style.opacity = String(props.opacity);
++      }
++      if (props.fill !== undefined) {
++        el.style.fill = String(props.fill);
++        el.setAttribute("fill", String(props.fill));
++      }
++      if (props.hasTransform) {
++        const parts = [];
++        if (props.x !== 0 || props.y !== 0) {
++          parts.push(`translate(${props.x}px, ${props.y}px)`);
++        }
++        if (props.scale !== 1) {
++          parts.push(`scale(${props.scale})`);
++        }
++        if (props.rotate !== 0) {
++          parts.push(`rotate(${props.rotate}deg)`);
++        }
++        el.style.transformBox = "fill-box";
++        el.style.transformOrigin = "center";
++        el.style.transform = parts.join(" ");
++      }
++    }
++  }
+ 
+   function ensureSfxPool(count) {
+     while (sfxNodes.length < count) {
+@@ -289,9 +616,22 @@ export function createInsertSvgOverlay(container, opts = {}) {
+       img.src = resolvedSrc;
+     }
+ 
++    const transformStr = `translate(${state.txPct}%, ${state.tyPct}%) scale(${state.scale})`;
++    const hasSvgAnim = Array.isArray(shot?.svgAnim) && shot.svgAnim.length > 0;
++    const inlineReady = hasSvgAnim && ensureInlineSvgLoaded(resolvedSrc);
++
+     root.style.display = "block";
+     root.style.opacity = String(state.opacity);
+-    img.style.transform = `translate(${state.txPct}%, ${state.tyPct}%) scale(${state.scale})`;
++    if (inlineReady) {
++      img.style.display = "none";
++      inlineHost.style.display = "block";
++      inlineHost.style.transform = transformStr;
++      applySvgAnim(shot.svgAnim, progress);
++    } else {
++      inlineHost.style.display = "none";
++      img.style.display = "block";
++      img.style.transform = transformStr;
++    }
+ 
+     ensureSfxPool(state.sfx.length);
+     for (let i = 0; i < sfxNodes.length; i++) {
+@@ -315,6 +655,9 @@ export function createInsertSvgOverlay(container, opts = {}) {
+     destroyed = true;
+     sfxNodes = [];
+     currentSrc = "";
++    clearInlineSvg();
++    svgTextCache.clear();
++    svgFetchInFlight.clear();
+     if (root.parentNode) {
+       root.parentNode.removeChild(root);
+     }
+diff --git a/core/render/player.html b/core/render/player.html
+index a220371..73effb5 100644
+--- a/core/render/player.html
++++ b/core/render/player.html
+@@ -61,6 +61,69 @@
+       height: 1920px;
+       z-index: 1;
+     }
++    #montage-2d-layer {
++      position: absolute;
++      inset: 0;
++      width: 100%;
++      height: 100%;
++      display: none;
++      visibility: hidden;
++      z-index: 5;
++      overflow: hidden;
++    }
++    #foreground-svg-overlay {
++      position: absolute;
++      inset: 0;
++      width: 100%;
++      height: 100%;
++      display: none;
++      visibility: hidden;
++      pointer-events: none;
++      z-index: 8;
++      overflow: hidden;
++    }
++    #foreground-svg-overlay img {
++      position: absolute;
++      left: 3%;
++      right: auto;
++      bottom: 8%;
++      top: auto;
++      width: 40%;
++      height: auto;
++      max-height: 52%;
++      object-fit: contain;
++      object-position: left bottom;
++      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
++    }
++    #foreground-svg-overlay img[data-side="right"] {
++      left: auto;
++      right: 3%;
++      object-position: right bottom;
++    }
++    #foreground-svg-overlay img[data-valign="top"] {
++      top: 8%;
++      bottom: auto;
++      object-position: left top;
++    }
++    #foreground-svg-overlay img[data-side="right"][data-valign="top"] {
++      left: auto;
++      right: 3%;
++      top: 8%;
++      bottom: auto;
++      object-position: right top;
++    }
++    #foreground-svg-overlay img[data-valign="center"] {
++      top: 25%;
++      bottom: auto;
++      object-position: left center;
++    }
++    #foreground-svg-overlay img[data-side="right"][data-valign="center"] {
++      left: auto;
++      right: 3%;
++      top: 25%;
++      bottom: auto;
++      object-position: right center;
++    }
+     #insert-svg-overlay {
+       position: absolute;
+       inset: 0;
+@@ -69,6 +132,14 @@
+       pointer-events: none;
+       z-index: 10;
+     }
++    #shot-events-overlay {
++      position: absolute;
++      inset: 0;
++      width: 100%;
++      height: 100%;
++      pointer-events: none;
++      z-index: 12;
++    }
+     #screen-mode-overlay {
+       position: absolute;
+       inset: 0;
+@@ -104,7 +175,10 @@
+ <body>
+   <div id="root">
+     <div id="stage"></div>
++    <div id="montage-2d-layer"></div>
++    <div id="foreground-svg-overlay"><img id="foreground-svg-img" alt="" /></div>
+     <div id="insert-svg-overlay"></div>
++    <div id="shot-events-overlay"></div>
+     <div id="screen-mode-overlay"></div>
+     <div id="explainer-overlay"></div>
+     <div id="captions"></div>
+@@ -116,6 +190,8 @@
+     import { createExplainerOverlay } from "./explainer-overlay.mjs";
+     import { createScreenModeOverlay } from "./screen-mode.mjs";
+     import { createInsertSvgOverlay } from "./insert-svg.mjs";
++    import { createMontage2dRenderer } from "./montage-2d.mjs";
++    import { createShotEventsOverlay } from "./shot-events.mjs";
+     import { buildShotWindows, resolveShotAtTime } from "./shot-timeline.mjs";
+ 
+     const params = new URLSearchParams(window.location.search);
+@@ -134,24 +210,77 @@
+       const storyboard = await loadJson("storyboard", injected.storyboard);
+       if (!storyboard) throw new Error("Missing storyboard data or ?storyboard= URL");
+ 
+-      const timing = (await loadJson("timing", injected.timing)) || {
+-        duration: Math.max(1, (storyboard.shots?.length || 1) * 3),
+-        chunks: (storyboard.shots || []).map((s, i) => ({
+-          key: s.key,
+-          shotId: s.id,
+-          start: i * 3,
+-          end: (i + 1) * 3,
+-          words: [],
+-        })),
+-      };
++      const rawTiming = await loadJson("timing", injected.timing);
++      let timing = rawTiming;
++      if (!timing) {
++        let cursor = 0;
++        const fallbackChunks = (storyboard.shots || []).map((s) => {
++          const rawSec = Number(s?.sec);
++          const dur = Number.isFinite(rawSec) && rawSec > 0 ? rawSec : 3;
++          const start = +cursor.toFixed(4);
++          cursor += dur;
++          const end = +cursor.toFixed(4);
++          return {
++            key: s.key,
++            shotId: s.id,
++            start,
++            end,
++            words: [],
++          };
++        });
++        timing = {
++          duration: Math.max(1, +cursor.toFixed(4)),
++          chunks: fallbackChunks,
++        };
++      }
+ 
+-      const styleName = params.get("style") || storyboard.style || "3d-diorama";
+-      const enginePath = params.get("engine") || `../../styles/${styleName}/engine.js`;
+-      const engineMod = await import(enginePath);
+-      const engine = engineMod.default || engineMod;
++      const injectedProfile =
++        injected.renderProfile && typeof injected.renderProfile === "object"
++          ? injected.renderProfile
++          : {};
++      const proxyParam = params.get("proxy");
++      const draftParam = params.get("draft");
++      const isProxy =
++        proxyParam === "true" ||
++        proxyParam === "1" ||
++        injected.proxy === true ||
++        injectedProfile.proxy === true;
++      const isDraft =
++        !isProxy &&
++        (draftParam === "true" ||
++          draftParam === "1" ||
++          injected.draft === true ||
++          injectedProfile.draft === true);
++      const logicalWidth = Math.max(1, Number(storyboard.meta?.width || (storyboard.aspect === "16:9" ? 1920 : 1080)));
++      const logicalHeight = Math.max(1, Number(storyboard.meta?.height || (storyboard.aspect === "16:9" ? 1080 : 1920)));
++      const isLandscape = logicalWidth > logicalHeight;
++      const rawRasterW = Number(params.get("rasterWidth") || injectedProfile.rasterWidth);
++      const rawRasterH = Number(params.get("rasterHeight") || injectedProfile.rasterHeight);
++      const defaultRasterW = isProxy
++        ? isLandscape ? 480 : 270
++        : isDraft
++          ? isLandscape ? 960 : 540
++          : logicalWidth;
++      const defaultRasterH = isProxy
++        ? isLandscape ? 270 : 480
++        : isDraft
++          ? isLandscape ? 540 : 960
++          : logicalHeight;
++      const rasterWidth =
++        Number.isFinite(rawRasterW) && rawRasterW > 0 ? Math.round(rawRasterW) : defaultRasterW;
++      const rasterHeight =
++        Number.isFinite(rawRasterH) && rawRasterH > 0 ? Math.round(rawRasterH) : defaultRasterH;
++
++      const shots = Array.isArray(storyboard.shots) ? storyboard.shots : [];
++      const has3dShots = shots.some((s) => s && !s.montage && !s.insertSvg);
++      const styleName = params.get("style") || storyboard.style || (has3dShots ? "3d-diorama" : "2d-montage");
+ 
+       const stageEl = document.getElementById("stage");
++      const montageEl = document.getElementById("montage-2d-layer");
++      const fgSvgEl = document.getElementById("foreground-svg-overlay");
++      const fgSvgImg = document.getElementById("foreground-svg-img");
+       const insertSvgEl = document.getElementById("insert-svg-overlay");
++      const shotEventsEl = document.getElementById("shot-events-overlay");
+       const screenModeEl = document.getElementById("screen-mode-overlay");
+       const overlayEl = document.getElementById("explainer-overlay");
+       const captionsEl = document.getElementById("captions");
+@@ -159,22 +288,54 @@
+ 
+       const baseDir = params.get("projectDir") || "";
+       const resolveProjectAssetUrl = (relPath) => {
+-        if (!relPath) return "";
+-        if (/^(?:\/|https?:|data:|blob:)/i.test(relPath)) return relPath;
+-        if (!baseDir) return relPath;
+-        return `${baseDir.replace(/\/+$/, "")}/${relPath.replace(/^\/+/, "")}`;
++        if (!relPath || typeof relPath !== "string") return "";
++        const trimmed = relPath.trim();
++        if (!trimmed) return "";
++        if (trimmed.startsWith("<svg")) {
++          return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
++        }
++        if (/^(?:\/|https?:|data:|blob:)/i.test(trimmed)) return trimmed;
++        if (!baseDir) return trimmed;
++        return `${baseDir.replace(/\/+$/, "")}/${trimmed.replace(/^\/+/, "")}`;
+       };
+-      await engine.init(stageEl, storyboard, timing, { projectDir: baseDir });
++
++      // Only load/init Three.js engine when the storyboard has at least one 3D scene shot.
++      let engine = null;
++      if (has3dShots) {
++        const enginePath = params.get("engine") || `../../styles/${styleName}/engine.js`;
++        const engineMod = await import(enginePath);
++        engine = engineMod.default || engineMod;
++        await engine.init(stageEl, storyboard, timing, {
++          projectDir: baseDir,
++          proxy: isProxy,
++          draft: isDraft,
++          rasterWidth,
++          rasterHeight,
++        });
++      } else if (stageEl) {
++        stageEl.style.display = "none";
++        stageEl.style.visibility = "hidden";
++      }
++
++      const montageRenderer = createMontage2dRenderer(montageEl, storyboard, {
++        resolveUrl: resolveProjectAssetUrl,
++        width: logicalWidth,
++        height: logicalHeight,
++        rasterWidth,
++        rasterHeight,
++      });
+ 
+       const insertSvgOverlay = createInsertSvgOverlay(insertSvgEl);
++      const shotEventsOverlay = createShotEventsOverlay(shotEventsEl);
+       const screenModeOverlay = createScreenModeOverlay(screenModeEl);
+ 
+       const explainerOverlay = createExplainerOverlay(overlayEl, storyboard, {
+         projectWorldPoint:
+-          typeof engine.projectWorldPoint === "function"
++          engine && typeof engine.projectWorldPoint === "function"
+             ? (x, y, z) => engine.projectWorldPoint(x, y, z)
+             : undefined,
+-        getAvoidRects: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
++        getAvoidRects: () =>
++          engine && typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : [],
+       });
+ 
+       const showSubs = params.get("subtitles") !== "false";
+@@ -193,6 +354,430 @@
+       const shotWindows = buildShotWindows(storyboard, timing);
+       const isLoop = Boolean(storyboard.loop);
+ 
++      const assetAnchorCache = new Map();
++
++      function normalizeBoxInViewBox(bx, by, bw, bh, vb) {
++        if (!vb || vb.w <= 0 || vb.h <= 0) return null;
++        if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bw) || !Number.isFinite(bh)) return null;
++        if (bw <= 0 || bh <= 0) return null;
++        return {
++          x: +((bx - vb.x) / vb.w).toFixed(5),
++          y: +((by - vb.y) / vb.h).toFixed(5),
++          w: +(bw / vb.w).toFixed(5),
++          h: +(bh / vb.h).toFixed(5),
++        };
++      }
++
++      async function extractSvgAnchors(key, url) {
++        const result = { anchors: {}, viewBox: null, naturalWidth: 0, naturalHeight: 0 };
++        const explicit = storyboard?.assetAnchors?.[key];
++        let svgMarkup = "";
++        try {
++          if (/^data:image\/svg\+xml/i.test(url)) {
++            const commaIdx = url.indexOf(",");
++            if (commaIdx > 0) {
++              const header = url.slice(0, commaIdx);
++              const payload = url.slice(commaIdx + 1);
++              svgMarkup = /;base64/i.test(header) ? atob(payload) : decodeURIComponent(payload);
++            }
++          } else if (/\.svg(?:[?#]|$)/i.test(url)) {
++            const res = await fetch(url);
++            if (res.ok) svgMarkup = await res.text();
++          }
++        } catch {
++          svgMarkup = "";
++        }
++
++        if (svgMarkup && typeof DOMParser === "function") {
++          const probeHost = document.createElement("div");
++          probeHost.style.cssText = "position:absolute;left:-99999px;top:-99999px;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;";
++          try {
++            const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
++            const svgEl = parsed.querySelector("svg");
++            if (svgEl) {
++              const vbAttr = (svgEl.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
++              const attrW = parseFloat(svgEl.getAttribute("width") || "0");
++              const attrH = parseFloat(svgEl.getAttribute("height") || "0");
++              const vb =
++                vbAttr.length === 4 && vbAttr.every(Number.isFinite) && vbAttr[2] > 0 && vbAttr[3] > 0
++                  ? { x: vbAttr[0], y: vbAttr[1], w: vbAttr[2], h: vbAttr[3] }
++                  : attrW > 0 && attrH > 0
++                    ? { x: 0, y: 0, w: attrW, h: attrH }
++                    : null;
++              if (vb) {
++                result.viewBox = vb;
++                result.naturalWidth = vb.w;
++                result.naturalHeight = vb.h;
++                const liveSvg = document.importNode(svgEl, true);
++                liveSvg.setAttribute("width", String(vb.w));
++                liveSvg.setAttribute("height", String(vb.h));
++                probeHost.appendChild(liveSvg);
++                document.body.appendChild(probeHost);
++
++                const rootCtm = typeof liveSvg.getCTM === "function" ? liveSvg.getCTM() : null;
++                const invRoot = rootCtm && typeof rootCtm.inverse === "function" ? rootCtm.inverse() : null;
++                const getTransformedBox = (el) => {
++                  try {
++                    const bb = el.getBBox();
++                    if (!bb || bb.width <= 0 || bb.height <= 0) return null;
++                    const elCtm = typeof el.getCTM === "function" ? el.getCTM() : null;
++                    if (elCtm && invRoot) {
++                      const m = invRoot.multiply(elCtm);
++                      const pts = [
++                        new DOMPoint(bb.x, bb.y).matrixTransform(m),
++                        new DOMPoint(bb.x + bb.width, bb.y).matrixTransform(m),
++                        new DOMPoint(bb.x, bb.y + bb.height).matrixTransform(m),
++                        new DOMPoint(bb.x + bb.width, bb.y + bb.height).matrixTransform(m),
++                      ];
++                      const xs = pts.map((p) => p.x);
++                      const ys = pts.map((p) => p.y);
++                      const minX = Math.min(...xs);
++                      const minY = Math.min(...ys);
++                      return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY };
++                    }
++                    return { x: bb.x, y: bb.y, w: bb.width, h: bb.height };
++                  } catch {
++                    return null;
++                  }
++                };
++
++                // Named anchors from SVG id / data-anchor attributes
++                for (const el of liveSvg.querySelectorAll("[data-anchor], [id]")) {
++                  const anchorName = el.getAttribute("data-anchor") || el.getAttribute("id");
++                  if (!anchorName || el.closest("defs")) continue;
++                  const box = getTransformedBox(el);
++                  const norm = box ? normalizeBoxInViewBox(box.x, box.y, box.w, box.h, vb) : null;
++                  if (norm) {
++                    result.anchors[anchorName] = {
++                      rect: norm,
++                      source: el.hasAttribute("data-anchor") ? "svg-data-anchor" : "svg-id",
++                    };
++                  }
++                }
++
++                // Generic ".label" anchor derived from actual <text> bounding boxes (zero asset-specific hardcoding)
++                if (!result.anchors.label) {
++                  let minX = Infinity;
++                  let minY = Infinity;
++                  let maxX = -Infinity;
++                  let maxY = -Infinity;
++                  for (const textEl of liveSvg.querySelectorAll("text")) {
++                    if (textEl.closest("defs")) continue;
++                    const box = getTransformedBox(textEl);
++                    if (!box) continue;
++                    minX = Math.min(minX, box.x);
++                    minY = Math.min(minY, box.y);
++                    maxX = Math.max(maxX, box.x + box.w);
++                    maxY = Math.max(maxY, box.y + box.h);
++                  }
++                  if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
++                    const norm = normalizeBoxInViewBox(minX, minY, maxX - minX, maxY - minY, vb);
++                    if (norm) {
++                      result.anchors.label = { rect: norm, source: "svg-text-bbox" };
++                    }
++                  }
++                }
++              }
++            }
++          } catch {
++            // Keep result safe even if SVG probe fails
++          } finally {
++            probeHost.remove();
++          }
++        }
++
++        // Explicit storyboard.assetAnchors override auto-detected SVG boxes
++        if (explicit && typeof explicit === "object") {
++          for (const [anchorName, spec] of Object.entries(explicit)) {
++            if (!spec || typeof spec !== "object") continue;
++            const space = spec.space || "viewBox";
++            const rect =
++              space === "normalized"
++                ? {
++                    x: Number(spec.x),
++                    y: Number(spec.y),
++                    w: Number(spec.w ?? spec.width),
++                    h: Number(spec.h ?? spec.height),
++                  }
++                : normalizeBoxInViewBox(
++                    Number(spec.x),
++                    Number(spec.y),
++                    Number(spec.w ?? spec.width),
++                    Number(spec.h ?? spec.height),
++                    result.viewBox
++                  );
++            if (rect && rect.w > 0 && rect.h > 0 && Number.isFinite(rect.x) && Number.isFinite(rect.y)) {
++              result.anchors[anchorName] = { rect, source: "asset-anchor" };
++            }
++          }
++        }
++
++        // Preload rasterized image dimensions for object-fit calculations
++        await new Promise((resolve) => {
++          const probeImg = new Image();
++          probeImg.onload = () => {
++            if (probeImg.naturalWidth > 0 && probeImg.naturalHeight > 0) {
++              result.naturalWidth = probeImg.naturalWidth;
++              result.naturalHeight = probeImg.naturalHeight;
++            }
++            if (typeof probeImg.decode === "function") {
++              probeImg.decode().catch(() => {}).finally(resolve);
++            } else {
++              resolve();
++            }
++          };
++          probeImg.onerror = resolve;
++          probeImg.src = url;
++        });
++
++        assetAnchorCache.set(key, result);
++        return result;
++      }
++
++      if (storyboard?.assets && typeof storyboard.assets === "object") {
++        await Promise.all(
++          Object.entries(storyboard.assets).map(async ([key, rel]) => {
++            if (typeof rel !== "string") return;
++            const url = resolveProjectAssetUrl(rel);
++            if (!url) return;
++            await extractSvgAnchors(key, url);
++          })
++        );
++      }
++
++      const BUILTIN_FG_MODES = new Set(["none", "bush", "leaves", "cart", "railing", "auto"]);
++      let lastLayoutTargets = null;
++      let lastForegroundKey = null;
++      let lastSubtitleDodge = null;
++
++      function getForegroundOverlayRect(fgKeyOverride = null) {
++        if (!fgSvgEl || !fgSvgImg) return null;
++        if (fgSvgEl.style.display === "none" || fgSvgEl.style.visibility === "hidden") return null;
++        if (!fgSvgImg.getAttribute("src")) return null;
++
++        const rootEl = document.getElementById("root") || document.documentElement;
++        const rootRect = rootEl.getBoundingClientRect();
++        const rw = rootRect.width > 0 ? rootRect.width : logicalWidth;
++        const rh = rootRect.height > 0 ? rootRect.height : logicalHeight;
++        const imgRect = fgSvgImg.getBoundingClientRect();
++        if (imgRect.width <= 0 || imgRect.height <= 0) return null;
++
++        let left = imgRect.left - rootRect.left;
++        let top = imgRect.top - rootRect.top;
++        let width = imgRect.width;
++        let height = imgRect.height;
++
++        const side = fgSvgImg.dataset.side === "right" ? "right" : "left";
++        const vAlign = fgSvgImg.dataset.valign || "bottom";
++        const activeKey = fgKeyOverride || fgSvgImg.dataset.assetKey || lastForegroundKey || null;
++        const cached = activeKey ? assetAnchorCache.get(activeKey) : null;
++        const natW = fgSvgImg.naturalWidth > 0 ? fgSvgImg.naturalWidth : (cached?.naturalWidth || 0);
++        const natH = fgSvgImg.naturalHeight > 0 ? fgSvgImg.naturalHeight : (cached?.naturalHeight || 0);
++        if (natW > 0 && natH > 0) {
++          const scale = Math.min(width / natW, height / natH);
++          const drawW = natW * scale;
++          const drawH = natH * scale;
++          if (side === "right") {
++            left += width - drawW;
++          }
++          if (vAlign === "top") {
++            // top unchanged
++          } else if (vAlign === "center") {
++            top += (height - drawH) * 0.5;
++          } else {
++            top += height - drawH;
++          }
++          width = drawW;
++          height = drawH;
++        }
++
++        return {
++          x: +(left / rw).toFixed(4),
++          y: +(top / rh).toFixed(4),
++          w: +(width / rw).toFixed(4),
++          h: +(height / rh).toFixed(4),
++          side,
++          vAlign,
++          key: activeKey,
++        };
++      }
++
++      function buildLayoutTargets(fgKey, fgRect) {
++        const targets = {};
++        if (fgKey && fgRect) {
++          targets[fgKey] = {
++            rect: { x: fgRect.x, y: fgRect.y, w: fgRect.w, h: fgRect.h },
++            source: "layout",
++            side: fgRect.side,
++            vAlign: fgRect.vAlign,
++          };
++          const cached = assetAnchorCache.get(fgKey);
++          if (cached?.anchors) {
++            for (const [anchorName, info] of Object.entries(cached.anchors)) {
++              const ar = info.rect;
++              targets[`${fgKey}.${anchorName}`] = {
++                rect: {
++                  x: +(fgRect.x + ar.x * fgRect.w).toFixed(5),
++                  y: +(fgRect.y + ar.y * fgRect.h).toFixed(5),
++                  w: +(ar.w * fgRect.w).toFixed(5),
++                  h: +(ar.h * fgRect.h).toFixed(5),
++                },
++                source: info.source,
++                side: fgRect.side,
++                vAlign: fgRect.vAlign,
++              };
++            }
++          }
++        }
++        return {
++          space: "output-normalized",
++          frame: { width: logicalWidth, height: logicalHeight },
++          targets,
++        };
++      }
++
++      function normalizeViewportRectList(rawList) {
++        const rootEl = document.getElementById("root") || document.documentElement;
++        const rootRect = rootEl.getBoundingClientRect();
++        const sx = rootRect.width > 0 ? rootRect.width / logicalWidth : 1;
++        const sy = rootRect.height > 0 ? rootRect.height / logicalHeight : 1;
++        return (Array.isArray(rawList) ? rawList : []).map((b) => ({
++          ...b,
++          x: Math.round(((b.x - rootRect.left) / sx) * 100) / 100,
++          y: Math.round(((b.y - rootRect.top) / sy) * 100) / 100,
++          w: Math.round((b.w / sx) * 100) / 100,
++          h: Math.round((b.h / sy) * 100) / 100,
++        }));
++      }
++
++      function rectsOverlap(a, b, pad = 0) {
++        if (!a || !b) return false;
++        return !(
++          a.x + a.w <= b.x - pad ||
++          a.x >= b.x + b.w + pad ||
++          a.y + a.h <= b.y - pad ||
++          a.y >= b.y + b.h + pad
++        );
++      }
++
++      function applyGenericSubtitleDodge(fgRect, isSilentShot, shot) {
++        lastSubtitleDodge = { active: false, mode: "default" };
++        if (!captionsEl || !showSubs) return;
++        // Always reset inline overrides so seeks stay strictly deterministic.
++        captionsEl.style.top = "";
++        captionsEl.style.bottom = "";
++        captionsEl.style.left = "";
++        captionsEl.style.width = "";
++        captionsEl.style.maxWidth = "";
++        if (isSilentShot) return;
++
++        const protectedExtra = Array.isArray(shot?.protectedRects) ? shot.protectedRects : [];
++        const obstacles = [];
++        if (fgRect) obstacles.push(fgRect);
++        for (const pr of protectedExtra) {
++          if (pr && Number.isFinite(pr.x) && Number.isFinite(pr.y) && Number.isFinite(pr.w) && Number.isFinite(pr.h)) {
++            obstacles.push(pr);
++          }
++        }
++        if (obstacles.length === 0) return;
++
++        const rawSubs = normalizeViewportRectList(subRenderer.getVisibleBounds());
++        if (!rawSubs.length) return;
++        const sr = rawSubs[0];
++        const subNorm = {
++          x: sr.x / logicalWidth,
++          y: sr.y / logicalHeight,
++          w: sr.w / logicalWidth,
++          h: sr.h / logicalHeight,
++        };
++        const pad = 0.015;
++        const hitsObstacle = (cand) => obstacles.some((ob) => rectsOverlap(cand, ob, pad));
++        if (!hitsObstacle(subNorm)) return;
++
++        const engineAnchors =
++          engine && typeof engine.getDebugAnchors === "function" ? engine.getDebugAnchors() : [];
++        const actorList = Array.isArray(engineAnchors) ? engineAnchors : [];
++        const actorFaces = actorList.map((a) => a?.faceRectNorm).filter(Boolean);
++        const actorHands = [];
++        for (const a of actorList) {
++          if (a?.handNorm) {
++            actorHands.push({
++              x: a.handNorm.x - 0.055,
++              y: a.handNorm.y - 0.045,
++              w: 0.11,
++              h: 0.09,
++            });
++          }
++          if (a?.fingertipNorm) {
++            actorHands.push({
++              x: a.fingertipNorm.x - 0.045,
++              y: a.fingertipNorm.y - 0.04,
++              w: 0.09,
++              h: 0.08,
++            });
++          }
++        }
++        const hitsFace = (cand) => actorFaces.some((fr) => rectsOverlap(cand, fr, 0.02));
++        const hitsHand = (cand) => actorHands.some((hr) => rectsOverlap(cand, hr, 0.015));
++
++        // 1. If a foreground prop sits on one side, try placing captions on the open opposite side first
++        //    (keeps both the prop AND the pointing hand/arm/torso fully unobstructed!).
++        if (fgRect) {
++          const openLeft = fgRect.side === "right";
++          const xNorm = openLeft ? 0.04 : fgRect.x + fgRect.w + 0.03;
++          const wNorm = openLeft ? fgRect.x - 0.07 : 0.96 - xNorm;
++          if (wNorm >= 0.40) {
++            const sideCand = { x: xNorm, y: subNorm.y, w: wNorm, h: subNorm.h };
++            if (!hitsObstacle(sideCand) && !hitsFace(sideCand) && !hitsHand(sideCand)) {
++              const leftPx = Math.round(xNorm * logicalWidth);
++              const widthPx = Math.round(wNorm * logicalWidth);
++              captionsEl.style.left = `${leftPx}px`;
++              captionsEl.style.width = `${widthPx}px`;
++              captionsEl.style.top = `${Math.round(Math.max(subNorm.y, fgRect.y + 0.06) * logicalHeight)}px`;
++              captionsEl.style.bottom = "auto";
++              lastSubtitleDodge = { active: true, mode: openLeft ? "side-left" : "side-right", xNorm, wNorm };
++              return;
++            }
++          }
++        }
++
++        // 2. Otherwise try vertical slots clear of obstacles, faces, AND active hands
++        let minObY = 1;
++        let maxObY = 0;
++        for (const ob of obstacles) {
++          if (rectsOverlap(subNorm, ob, pad)) {
++            minObY = Math.min(minObY, ob.y);
++            maxObY = Math.max(maxObY, ob.y + ob.h);
++          }
++        }
++        const belowY = maxObY + 0.024;
++        const belowCand = { x: subNorm.x, y: belowY, w: subNorm.w, h: subNorm.h };
++        const aboveY = minObY - subNorm.h - 0.024;
++        const aboveCand = { x: subNorm.x, y: aboveY, w: subNorm.w, h: subNorm.h };
++
++        if (belowY + subNorm.h <= 0.90 && !hitsObstacle(belowCand) && !hitsFace(belowCand) && !hitsHand(belowCand)) {
++          const topPx = Math.round(belowY * logicalHeight);
++          captionsEl.style.top = `${topPx}px`;
++          captionsEl.style.bottom = "auto";
++          lastSubtitleDodge = { active: true, mode: "below", topPx };
++          return;
++        }
++        if (aboveY >= 0.14 && !hitsObstacle(aboveCand) && !hitsFace(aboveCand) && !hitsHand(aboveCand)) {
++          const topPx = Math.round(aboveY * logicalHeight);
++          captionsEl.style.top = `${topPx}px`;
++          captionsEl.style.bottom = "auto";
++          lastSubtitleDodge = { active: true, mode: "above", topPx };
++          return;
++        }
++        // 3. Fallback: shift vertically above obstacle even if hand is nearby (never cover target or face)
++        if (aboveY >= 0.14 && !hitsObstacle(aboveCand) && !hitsFace(aboveCand)) {
++          const topPx = Math.round(aboveY * logicalHeight);
++          captionsEl.style.top = `${topPx}px`;
++          captionsEl.style.bottom = "auto";
++          lastSubtitleDodge = { active: true, mode: "above-fallback", topPx };
++        }
++      }
++
+       function seek(t) {
+         const rawT = Number(t) || 0;
+         const wrappedT =
+@@ -212,24 +797,149 @@
+           duration: totalDuration,
+           loop: isLoop,
+         };
+-        engine.seek(clampedT, active.shot, ctx);
+-        insertSvgOverlay.update(active.shot, active.progress, clampedT, resolveProjectAssetUrl);
+-        screenModeOverlay.update(active.shot, active.progress, clampedT, storyboard?.meta);
+-        explainerOverlay.seek(clampedT, active.shot, ctx);
++        const shot = active.shot;
++        const isMontage = Boolean(shot?.montage);
++        const isInsertSvg = !isMontage && Boolean(shot?.insertSvg);
++        const isScene = !isMontage && !isInsertSvg;
++        const isSilentShot = Boolean(shot?.silent) || !String(shot?.t || "").trim();
++
++        const fgKey = typeof shot?.foreground === "string" ? shot.foreground.trim() : "";
++        const rawFgAsset =
++          fgKey &&
++          !BUILTIN_FG_MODES.has(fgKey) &&
++          storyboard.assets &&
++          typeof storyboard.assets === "object" &&
++          Object.prototype.hasOwnProperty.call(storyboard.assets, fgKey)
++            ? storyboard.assets[fgKey]
++            : null;
++        const fgAssetUrl =
++          isScene && typeof rawFgAsset === "string" ? resolveProjectAssetUrl(rawFgAsset) : "";
++        const fgSide = shot?.foregroundSide === "right" ? "right" : "left";
++        const fgVAlign =
++          shot?.foregroundVAlign === "top" || shot?.foregroundVAlign === "center"
++            ? shot.foregroundVAlign
++            : "bottom";
++
++        // Update foreground SVG overlay and measure shared layout targets BEFORE engine seek.
++        if (fgSvgEl && fgSvgImg) {
++          if (fgAssetUrl) {
++            if (fgSvgImg.getAttribute("src") !== fgAssetUrl) {
++              fgSvgImg.setAttribute("src", fgAssetUrl);
++            }
++            fgSvgImg.alt = fgKey;
++            fgSvgImg.dataset.assetKey = fgKey;
++            fgSvgImg.dataset.side = fgSide;
++            fgSvgImg.dataset.valign = fgVAlign;
++            fgSvgEl.style.display = "block";
++            fgSvgEl.style.visibility = "visible";
++            lastForegroundKey = fgKey;
++          } else {
++            fgSvgImg.removeAttribute("data-asset-key");
++            fgSvgImg.dataset.side = "left";
++            fgSvgImg.dataset.valign = "bottom";
++            fgSvgEl.style.display = "none";
++            fgSvgEl.style.visibility = "hidden";
++            lastForegroundKey = null;
++          }
++        }
++
++        const fgRect = fgAssetUrl ? getForegroundOverlayRect(fgKey) : null;
++        const layoutTargets = buildLayoutTargets(fgAssetUrl ? fgKey : null, fgRect);
++        lastLayoutTargets = layoutTargets;
++        ctx.foregroundOverlay = fgRect;
++        ctx.layoutTargets = layoutTargets;
++
++        // Route strictly to the active backend and hide inactive layers to prevent stale bleed.
++        if (stageEl) {
++          const showStage = isScene && Boolean(engine);
++          stageEl.style.display = showStage ? "block" : "none";
++          stageEl.style.visibility = showStage ? "visible" : "hidden";
++          if (!showStage) stageEl.style.transform = "";
++        }
++        if (isScene && engine) {
++          const engineShot = fgAssetUrl ? { ...shot, foreground: "none" } : shot;
++          engine.seek(clampedT, engineShot, ctx);
++        }
++
++        if (isMontage) {
++          montageRenderer.show();
++          montageRenderer.seek(clampedT, shot, ctx);
++        } else {
++          montageRenderer.hide();
++        }
++
++        insertSvgOverlay.update(isInsertSvg ? shot : null, active.progress, clampedT, resolveProjectAssetUrl);
++        if (!isInsertSvg && insertSvgEl) {
++          insertSvgEl.style.transform = "";
++        }
++
++        const fxState = shotEventsOverlay.update(shot, active.progress, clampedT);
++        const hasStageTransform =
++          fxState && (fxState.shakeX !== 0 || fxState.shakeY !== 0 || fxState.scale !== 1);
++        const fxTransform = hasStageTransform
++          ? `translate3d(${fxState.shakeX.toFixed(2)}px, ${fxState.shakeY.toFixed(2)}px, 0) scale(${fxState.scale.toFixed(4)})`
++          : "";
++        const activeTargetEl = isMontage ? montageEl : isInsertSvg ? insertSvgEl : stageEl;
++        if (activeTargetEl) {
++          activeTargetEl.style.transform = fxTransform;
++        }
++
++        screenModeOverlay.update(shot, active.progress, clampedT, storyboard?.meta);
++        explainerOverlay.seek(clampedT, shot, ctx);
+         subRenderer.seek(clampedT);
++        if (captionsEl && showSubs) {
++          captionsEl.style.display = isSilentShot ? "none" : "";
++        }
++        applyGenericSubtitleDodge(fgRect, isSilentShot, shot);
+         if (progressEl) {
+           progressEl.style.transform = `scaleX(${(clampedT / totalDuration).toFixed(4)})`;
+         }
+         return active;
+       }
+ 
++      async function seekAndWait(t) {
++        seek(t);
++        if (fgSvgEl && fgSvgImg && fgSvgEl.style.display !== "none" && fgSvgImg.getAttribute("src")) {
++          if (!fgSvgImg.complete) {
++            await new Promise((resolve) => {
++              fgSvgImg.addEventListener("load", resolve, { once: true });
++              fgSvgImg.addEventListener("error", resolve, { once: true });
++            });
++          }
++          if (typeof fgSvgImg.decode === "function") {
++            await fgSvgImg.decode().catch(() => {});
++          }
++          return seek(t);
++        }
++        return seek(t);
++      }
++
+       window.__LIGHTENGINE__ = {
+-        init: engine.init,
++        init: engine ? engine.init : async () => {},
+         seek,
+-        getSubjectBounds: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
+-        getActiveState: () => (typeof engine.getActiveState === "function" ? engine.getActiveState() : null),
++        seekAndWait,
++        getSubjectBounds: () =>
++          engine && typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : [],
++        getActiveState: () =>
++          engine && typeof engine.getActiveState === "function"
++            ? engine.getActiveState()
++            : montageRenderer.getState(),
+         getOverlayBounds: () => explainerOverlay.getVisibleBounds(),
+-        getSubtitleBounds: () => subRenderer.getVisibleBounds(),
++        getSubtitleBounds: () => normalizeViewportRectList(subRenderer.getVisibleBounds()),
++        getLayoutTargets: () => lastLayoutTargets,
++        getDebugAnchors: () => {
++          const engineAnchors =
++            engine && typeof engine.getDebugAnchors === "function"
++              ? engine.getDebugAnchors()
++              : null;
++          return {
++            ...(engineAnchors && typeof engineAnchors === "object" ? engineAnchors : {}),
++            actors: Array.isArray(engineAnchors) ? engineAnchors : (engineAnchors?.actors || []),
++            layoutTargets: lastLayoutTargets,
++            subtitleDodge: lastSubtitleDodge,
++            foregroundOverlay: getForegroundOverlayRect(),
++          };
++        },
+         resolveShot: (t) => {
+           const a = resolveShotAtTime(t, storyboard, timing, shotWindows);
+           return { id: a.shot?.id ?? null, phase: a.phase, progress: a.progress };
+@@ -237,8 +947,13 @@
+         getMeta: () => ({
+           duration: totalDuration,
+           fps: Number(storyboard.meta?.fps || 30),
+-          width: Number(storyboard.meta?.width || 1080),
+-          height: Number(storyboard.meta?.height || 1920),
++          width: logicalWidth,
++          height: logicalHeight,
++          rasterWidth,
++          rasterHeight,
++          proxy: isProxy,
++          draft: isDraft,
++          has3dShots,
+           style: styleName,
+         }),
+       };
+diff --git a/core/render/shot-timeline.mjs b/core/render/shot-timeline.mjs
+index ab3f143..f393053 100644
+--- a/core/render/shot-timeline.mjs
++++ b/core/render/shot-timeline.mjs
+@@ -18,19 +18,67 @@
+  * Shots with no chunk get an evenly divided window so old storyboards without timing still play.
+  */
+ 
++function isSilentShot(shot) {
++  if (!shot || typeof shot !== "object") return false;
++  return shot.silent === true || (!String(shot.t || "").trim() && Number(shot.sec) > 0);
++}
++
+ function chunkForShot(shot, index, chunks) {
+-  return (
+-    chunks.find((c) => c.key === shot.key) ||
+-    chunks.find((c) => c.shotId && c.shotId === shot.id) ||
+-    chunks[index] ||
+-    null
+-  );
++  const byKey = chunks.find((c) => c.key === shot.key);
++  if (byKey) return byKey;
++  const byId = chunks.find((c) => c.shotId && c.shotId === shot.id);
++  if (byId) return byId;
++  if (isSilentShot(shot)) return null;
++  return chunks[index] || null;
+ }
+ 
+ function clamp01(v) {
+   return Math.max(0, Math.min(1, v));
+ }
+ 
++function roundBoundary(n) {
++  return Math.round(n * 1000) / 1000;
++}
++
++function getShotSec(shot) {
++  const sec = Number(shot?.sec);
++  return Number.isFinite(sec) && sec > 0 ? sec : 3;
++}
++
++/**
++ * Derive fallback timing from storyboard shots when timing.json is missing or has empty chunks.
++ * Accumulates each shot's `sec` (using 3.0s only for legacy shots without a valid positive `sec`)
++ * and rounds cumulative boundaries once.
++ * @param {{ shots?: Array<{ id?: string, key?: string, sec?: number, t?: string, silent?: boolean }> }} storyboard
++ */
++export function buildFallbackTiming(storyboard) {
++  const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
++  if (!shots.length) {
++    return { duration: 1, chunks: [] };
++  }
++  let rawCursor = 0;
++  let prevEnd = 0;
++  const chunks = shots.map((shot) => {
++    const start = prevEnd;
++    rawCursor += getShotSec(shot);
++    const end = roundBoundary(rawCursor);
++    prevEnd = end;
++    const silent = isSilentShot(shot);
++    return {
++      key: shot.key,
++      shotId: shot.id,
++      start,
++      end,
++      words: [],
++      ...(silent ? { silent: true } : {}),
++    };
++  });
++  return {
++    duration: Math.max(0.001, prevEnd),
++    chunks,
++  };
++}
++
+ /**
+  * Build the ordered list of shot windows once per storyboard/timing pair.
+  * @param {{ shots?: Array<{ id: string, key: string }> }} storyboard
+@@ -38,27 +86,98 @@ function clamp01(v) {
+  */
+ export function buildShotWindows(storyboard, timing) {
+   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
+-  const chunks = Array.isArray(timing?.chunks) ? timing.chunks : [];
+-  const duration = Math.max(0.001, Number(timing?.duration) || shots.length * 3 || 1);
++  const rawChunks = Array.isArray(timing?.chunks) ? timing.chunks : [];
+   if (!shots.length) return [];
+ 
++  if (rawChunks.length === 0) {
++    const fallback = buildFallbackTiming(storyboard);
++    return shots.map((shot, i) => {
++      const chunk = fallback.chunks[i];
++      return {
++        shot,
++        index: i,
++        chunk,
++        windowStart: chunk.start,
++        windowEnd: chunk.end,
++      };
++    });
++  }
++
++  const chunks = rawChunks;
++  const duration = Math.max(0.001, Number(timing?.duration) || shots.length * 3 || 1);
++
+   const matched = shots.map((shot, i) => chunkForShot(shot, i, chunks));
++  const hasExplicitSec = shots.some((shot) => Number(shot?.sec) > 0);
+   const allMatched = matched.every(Boolean);
+ 
+   if (!allMatched) {
+-    // Legacy / missing timing: divide duration evenly; treat whole slot as speech.
+-    const slot = duration / shots.length;
+-    return shots.map((shot, i) => ({
+-      shot,
+-      index: i,
+-      chunk: { key: shot.key, shotId: shot.id, start: i * slot, end: (i + 1) * slot, words: [] },
+-      windowStart: i * slot,
+-      windowEnd: i === shots.length - 1 ? duration : (i + 1) * slot,
+-    }));
++    // Mixed timing (e.g. silent v2 beats with no TTS chunk alongside timed spoken beats)
++    const anyMatched = matched.some(Boolean);
++    if (anyMatched || hasExplicitSec) {
++      let rawCursor = 0;
++      let cursor = 0;
++      const result = [];
++      for (let i = 0; i < shots.length; i++) {
++        const shot = shots[i];
++        const silent = isSilentShot(shot);
++        const existing = matched[i];
++        const shotSec = getShotSec(shot);
++        if (existing && !silent) {
++          const windowStart = i === 0 ? 0 : cursor;
++          const chunkEnd = Number(existing.end);
++          const windowEnd = Math.max(windowStart + 0.001, chunkEnd);
++          result.push({
++            shot,
++            index: i,
++            chunk: existing,
++            windowStart,
++            windowEnd,
++          });
++          rawCursor = windowEnd;
++          cursor = windowEnd;
++        } else {
++          const windowStart = cursor;
++          rawCursor += shotSec;
++          const windowEnd = roundBoundary(rawCursor);
++          const chunk = silent
++            ? { key: shot.key, shotId: shot.id, start: windowStart, end: windowEnd, words: [], silent: true }
++            : existing
++              ? { ...existing }
++              : { key: shot.key, shotId: shot.id, start: windowStart, end: windowEnd, words: [] };
++          result.push({
++            shot,
++            index: i,
++            chunk,
++            windowStart,
++            windowEnd,
++          });
++          cursor = windowEnd;
++        }
++      }
++      if (result.length > 0 && duration > result[result.length - 1].windowEnd && !hasExplicitSec) {
++        result[result.length - 1].windowEnd = duration;
++      }
++      return result;
++    }
++
++    // Legacy fallback: accumulate shot sec (3.0s each when missing).
++    const fallback = buildFallbackTiming(storyboard);
++    return shots.map((shot, i) => {
++      const chunk = fallback.chunks[i];
++      return {
++        shot,
++        index: i,
++        chunk,
++        windowStart: chunk.start,
++        windowEnd: chunk.end,
++      };
++    });
+   }
+ 
+   return shots.map((shot, i) => {
+-    const chunk = matched[i];
++    const rawChunk = matched[i];
++    const silent = isSilentShot(shot);
++    const chunk = silent ? { ...rawChunk, words: [], silent: true } : rawChunk;
+     const windowStart = i === 0 ? 0 : Number(matched[i - 1].end);
+     const windowEnd = i === shots.length - 1 ? Math.max(duration, Number(chunk.end)) : Number(chunk.end);
+     return { shot, index: i, chunk, windowStart, windowEnd };
+@@ -180,7 +299,7 @@ export function resolveAtWordProgress(wordQuery, windowInfo, fallback = 0.5) {
+  * `actors[].expressionBeats[]`, and `actors[].sequence[]` into numeric `[0..1]` timings.
+  */
+ export function resolveShotWordTimestamps(shot, windowInfo) {
+-  if (!shot || typeof shot !== "object" || !windowInfo?.chunk?.words?.length) return shot;
++  if (!shot || typeof shot !== "object" || isSilentShot(shot) || !windowInfo?.chunk?.words?.length) return shot;
+   const out = { ...shot };
+   if (Array.isArray(shot.cameraBeats)) {
+     out.cameraBeats = shot.cameraBeats.map((b) =>
+diff --git a/core/render/subtitles.mjs b/core/render/subtitles.mjs
+index 7bb8ff7..2422fa2 100644
+--- a/core/render/subtitles.mjs
++++ b/core/render/subtitles.mjs
+@@ -6,6 +6,11 @@
+ 
+ export const COMB = /[ัิ-ฺ็-๎]/;
+ const COMB_ONLY_RE = /^[ัิ-ฺ็-๎]+$/;
++const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
++const THAI_LEADING_VOWEL_RE = /^[เแโใไ]+$/;
++const THAI_REPEAT_RE = /^[ๆฯ]/;
++const THAI_LOANWORD_TAIL_RE = /^[\u0E01-\u0E2E]{1,2}์$/;
++const SHORT_NUMBER_RE = /^\d{1,3}$/;
+ 
+ export const SAFE_SUBTITLE_LANE = Object.freeze({
+   xMin: 96,
+@@ -76,8 +81,30 @@ export function parseAccentText(rawText) {
+ }
+ 
+ /**
+- * Segment a plain string into karaoke word tokens, keeping Thai combining marks
+- * and punctuation attached to the preceding word, and merging glued phrases.
++ * Segment Thai text using built-in Intl.Segmenter("th", { granularity: "word" }),
++ * falling back safely to whitespace/script-boundary splitting if unavailable.
++ * @param {string} text
++ * @param {string} lang
++ * @returns {Array<{ segment: string, isWordLike: boolean }>}
++ */
++function segmentThaiText(text, lang) {
++  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
++    const seg = new Intl.Segmenter(lang.startsWith("th") ? lang : "th", { granularity: "word" });
++    return [...seg.segment(text)];
++  }
++  return text
++    .split(/(\s+|[^\s\u0E00-\u0E7F]+)/)
++    .filter(Boolean)
++    .map((segment) => ({
++      segment,
++      isWordLike: THAI_CHAR_RE.test(segment) || /[\p{L}\p{N}]/u.test(segment),
++    }));
++}
++
++/**
++ * Segment a plain string into karaoke word tokens, keeping Thai combining marks,
++ * leading vowels, repetition marks, loanword silent tails, and punctuation attached
++ * cleanly to real word boundaries, and merging glued phrases.
+  * @param {string} plainText
+  * @param {{ lang?: string, glue?: Iterable<string> }} [opts]
+  * @returns {string[]}
+@@ -86,20 +113,27 @@ export function tokenizeLine(plainText, opts = {}) {
+   const lang = opts.lang || "th";
+   const s = String(plainText ?? "");
+   if (!s) return [];
+-  const thai = lang.startsWith("th") || /[\u0E00-\u0E7F]/.test(s);
++  const thai = lang.startsWith("th") || THAI_CHAR_RE.test(s);
+ 
+   if (!thai) {
+     return s.split(/(\s+)/).filter(Boolean);
+   }
+ 
+-  const seg = new Intl.Segmenter(lang.startsWith("th") ? lang : "th", { granularity: "word" });
+   const out = [];
+-  for (const { segment, isWordLike } of seg.segment(s)) {
++  for (const { segment, isWordLike } of segmentThaiText(s, lang)) {
++    const prev = out.length > 0 ? out[out.length - 1] : "";
++    const hasPrevWord = prev.trim() !== "";
+     const isStandaloneComb = COMB_ONLY_RE.test(segment) || COMB.test(segment[0]);
++    const isThaiRepeat = THAI_REPEAT_RE.test(segment);
++    const isLoanwordTail = THAI_LOANWORD_TAIL_RE.test(segment) && THAI_CHAR_RE.test(prev);
++    const prevIsOrphanLeadingVowel = hasPrevWord && THAI_LEADING_VOWEL_RE.test(prev);
+     const shouldGluePrev =
+-      out.length > 0 &&
+-      out[out.length - 1].trim() !== "" &&
+-      ((!isWordLike && segment.trim() !== "") || isStandaloneComb);
++      hasPrevWord &&
++      ((!isWordLike && segment.trim() !== "") ||
++        isStandaloneComb ||
++        isThaiRepeat ||
++        isLoanwordTail ||
++        (prevIsOrphanLeadingVowel && segment.trim() !== ""));
+ 
+     if (shouldGluePrev) {
+       out[out.length - 1] += segment;
+@@ -184,6 +218,7 @@ function ensureSubtitleStyles(doc) {
+       display: inline-block;
+     }
+     #captions.le-captions .cap .w {
++      position: relative;
+       display: inline-block;
+       white-space: pre;
+       transform-origin: center bottom;
+@@ -204,7 +239,10 @@ function ensureSubtitleStyles(doc) {
+     }
+     #captions.le-captions.viral-pop .cap {
+       font-size: 86px;
+-      -webkit-text-stroke: 16px #0d0f14;
++      -webkit-text-stroke: 12px #0d0f14;
++    }
++    #captions.le-captions.viral-pop .cap .w {
++      padding: 0 3px;
+     }
+     #captions.le-captions.viral-pop .cap .w.hl {
+       transform-origin: center center;
+@@ -300,11 +338,13 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
+     ? Number.isFinite(Number(opts.maxChars)) ? Math.min(viralMaxCharsCap, Math.max(1, Number(opts.maxChars))) : viralMaxCharsCap
+     : Number.isFinite(Number(opts.maxChars)) ? Math.max(1, Number(opts.maxChars)) : MAX_CUE_CHARS;
+ 
++  const isThai = (opts.lang || "th").startsWith("th") || THAI_CHAR_RE.test(plain.join(""));
+   const groups = [];
+   let words = [];
+   let width = 0;
+   let charIndex = 0;
+   let space = "";
++  let prevWasSpaceBreak = false;
+   for (const segment of segments) {
+     const index = charIndex;
+     const length = [...segment].length;
+@@ -313,10 +353,14 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
+       space = " ";
+       continue;
+     }
+-    if (words.length && (words.length === maxWords || width + space.length + length > maxChars)) {
+-      groups.push(words);
++    const prevWordText = words.length ? words[words.length - 1].text.trim() : "";
++    const keepNumberWithUnit = isViralPop && isThai && space && SHORT_NUMBER_RE.test(prevWordText);
++    const thaiSpaceClauseBreak = isViralPop && isThai && Boolean(space) && words.length > 0 && !keepNumberWithUnit;
++    if (words.length && (thaiSpaceClauseBreak || words.length === maxWords || width + space.length + length > maxChars)) {
++      groups.push({ words, width, brokeOnSpace: prevWasSpaceBreak });
+       words = [];
+       width = 0;
++      prevWasSpaceBreak = thaiSpaceClauseBreak;
+     }
+     const prefix = words.length ? space : "";
+     const tier = tiers[index] ?? (hl[index] ? 1 : 0);
+@@ -331,18 +375,43 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
+     width += prefix.length + length;
+     space = "";
+   }
+-  if (words.length) groups.push(words);
++  if (words.length) groups.push({ words, width, brokeOnSpace: prevWasSpaceBreak });
++
++  // Merge a trailing 1-word Thai orphan into the previous group within the same clause
++  // when viral-pop allows up to 3 words and the cue still fits maxChars.
++  if (isViralPop && isThai) {
++    const merged = [];
++    for (let i = 0; i < groups.length; i++) {
++      const cur = groups[i];
++      const prev = merged[merged.length - 1];
++      if (
++        prev &&
++        !cur.brokeOnSpace &&
++        cur.words.length === 1 &&
++        prev.words.length + cur.words.length <= 3 &&
++        prev.width + cur.width <= maxChars &&
++        (i === groups.length - 1 || groups[i + 1].brokeOnSpace)
++      ) {
++        prev.words.push(...cur.words);
++        prev.width += cur.width;
++      } else {
++        merged.push(cur);
++      }
++    }
++    groups.splice(0, groups.length, ...merged);
++  }
++  const cueGroups = groups.map((g) => g.words);
+ 
+   // A fallback word can share a timestamp with its neighbor. Keep the cues in order
+   // and reserve one video frame per cue when the duration allows it.
+-  const minSpan = Math.min(1 / 30, (end - start) / Math.max(1, groups.length));
++  const minSpan = Math.min(1 / 30, (end - start) / Math.max(1, cueGroups.length));
+   let previousStart = start - minSpan;
+-  const starts = groups.map((group, index) => {
+-    const latest = end - (groups.length - index) * minSpan;
++  const starts = cueGroups.map((group, index) => {
++    const latest = end - (cueGroups.length - index) * minSpan;
+     previousStart = Math.min(latest, Math.max(previousStart + minSpan, group[0].t0));
+     return previousStart;
+   });
+-  return groups.map((group, index) => ({
++  return cueGroups.map((group, index) => ({
+     text: group.map((word) => word.text).join(""),
+     start: starts[index],
+     end: starts[index + 1] ?? end,
+@@ -493,6 +562,7 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
+       const isAccent = word.tier === 1 || word.tier === 2 || word.isHighlight;
+       const tiltDeg = isViralPop && isAccent ? (wordIdx % 2 === 0 ? -2 : 2) * popAmount : 0;
+       word.el.style.opacity = "1";
++      word.el.style.zIndex = isActiveWindow ? "2" : "1";
+       word.el.style.transform = isViralPop
+         ? `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)}) rotate(${tiltDeg.toFixed(2)}deg)`
+         : `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
+@@ -512,7 +582,7 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
+       if (!visible) return [];
+       const r = visible.line.getBoundingClientRect();
+       if (!r.width || !r.height) return [];
+-      return [{ id: visible.el.id, x: r.left, y: r.top, w: r.width, h: r.height }];
++      return [{ id: visible.el.id, x: r.left, y: r.top, w: r.width, h: r.height, text: visible.line.textContent || "" }];
+     },
+   };
+ }
+diff --git a/styles/2din3dland/camera2d3d.js b/styles/2din3dland/camera2d3d.js
+index 9b13e17..d288ca7 100644
+--- a/styles/2din3dland/camera2d3d.js
++++ b/styles/2din3dland/camera2d3d.js
+@@ -13,6 +13,7 @@ import {
+   evaluateMacroCamera,
+   interpolateCameraGlide,
+ } from "../3d-diorama/stages-macro.js";
++import { computeCharacterRigMetrics } from "../shared-2d/character2d.js";
+ 
+ const MACRO_CAMERA_SET = new Set(MACRO_CAMERA_NAMES);
+ 
+@@ -152,10 +153,28 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
+   let walkInProgress = 1;
+   let walkInFocusX = null;
+ 
++  let primaryHeadMetrics = null;
+   if (solved?.actorStates) {
+     for (const [actorId, st] of solved.actorStates.entries()) {
+       const base = actorBasePlacements?.get?.(actorId);
+       const scale = Number(base?.scale ?? 1.0);
++      const headM = base?.rigMetrics?.world
++        ? { ...base.rigMetrics.world, actorBaseY: oy + Number(st.y ?? 0) }
++        : (() => {
++            const m = computeCharacterRigMetrics(base?.look, {
++              actorScale: scale,
++              faceStyle: base?.actor?.faceStyle || base?.look?.face?.style || null,
++            }).world;
++            return { ...m, actorBaseY: oy + Number(st.y ?? 0) };
++          })();
++      if (!primaryHeadMetrics) {
++        primaryHeadMetrics = {
++          actorId,
++          x: ox + Number(st.x ?? 0),
++          z: oz + Number(st.z ?? 0),
++          ...headM,
++        };
++      }
+       let ax = Number(st.x ?? 0);
+       if (st.activeAction === "walk_in") {
+         hasWalkIn = true;
+@@ -307,6 +326,9 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
+   const bounds = computeActorCentroid(subjects, opts.fallbackTarget);
+   bounds.hasWalkIn = hasWalkIn;
+   bounds.hasLeftEntrance = hasLeftEntrance;
++  if (primaryHeadMetrics) {
++    bounds.primaryHeadMetrics = primaryHeadMetrics;
++  }
+   if (hasWalkIn) {
+     bounds.walkInProgress = walkInProgress;
+     if (walkInFocusX !== null) bounds.walkInFocusX = walkInFocusX;
+@@ -314,6 +336,180 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
+   return bounds;
+ }
+ 
++const DEFAULT_REF_RIG_WORLD = computeCharacterRigMetrics(null, { actorScale: 1.0 }).world;
++
++/**
++ * Resolve true face/eyes/mouth world metrics for framing from `bounds.primaryHeadMetrics`
++ * (or exact `character2d.js` default geometry when absent — never a guessed 30% ratio).
++ */
++export function resolvePrimaryHeadMetrics(bounds) {
++  const { minY, maxY, actorH, scale } = deriveActorVerticalSpan(bounds);
++  const m = bounds?.primaryHeadMetrics;
++  if (m && Number.isFinite(Number(m.faceHeight)) && Number.isFinite(Number(m.faceCenterY))) {
++    const baseY = Number.isFinite(Number(m.actorBaseY)) ? Number(m.actorBaseY) : minY;
++    return {
++      x: Number.isFinite(Number(m.x)) ? Number(m.x) : Number(bounds?.centroid?.[0] ?? 0),
++      z: Number.isFinite(Number(m.z)) ? Number(m.z) : Number(bounds?.centroid?.[2] ?? 0),
++      baseY,
++      faceHeight: Number(m.faceHeight),
++      faceWidth: Number.isFinite(Number(m.faceWidth)) ? Number(m.faceWidth) : Number(m.faceHeight),
++      faceCenterY: baseY + Number(m.faceCenterY),
++      eyesCenterY: baseY + (Number.isFinite(Number(m.eyesCenterY)) ? Number(m.eyesCenterY) : Number(m.faceCenterY)),
++      eyesHalfH: Number.isFinite(Number(m.eyesHalfH)) ? Number(m.eyesHalfH) : Number(m.faceHeight) * 0.12,
++      eyesHalfW: Number.isFinite(Number(m.eyesHalfW)) ? Number(m.eyesHalfW) : Number(m.faceHeight) * 0.31,
++      mouthCenterY: baseY + (Number.isFinite(Number(m.mouthCenterY)) ? Number(m.mouthCenterY) : Number(m.faceCenterY) - Number(m.faceHeight) * 0.2),
++      mouthHalfH: Number.isFinite(Number(m.mouthHalfH)) ? Number(m.mouthHalfH) : Number(m.faceHeight) * 0.08,
++      actorH,
++      scale,
++      source: "rig-metrics",
++    };
++  }
++  const fh = DEFAULT_REF_RIG_WORLD.faceHeight * scale;
++  const fcy = minY + DEFAULT_REF_RIG_WORLD.faceCenterY * scale;
++  return {
++    x: Number(bounds?.centroid?.[0] ?? 0),
++    z: Number(bounds?.centroid?.[2] ?? 0),
++    baseY: minY,
++    faceHeight: fh,
++    faceWidth: DEFAULT_REF_RIG_WORLD.faceWidth * scale,
++    faceCenterY: fcy,
++    eyesCenterY: minY + DEFAULT_REF_RIG_WORLD.eyesCenterY * scale,
++    eyesHalfH: DEFAULT_REF_RIG_WORLD.eyesHalfH * scale,
++    eyesHalfW: DEFAULT_REF_RIG_WORLD.eyesHalfW * scale,
++    mouthCenterY: minY + DEFAULT_REF_RIG_WORLD.mouthCenterY * scale,
++    mouthHalfH: DEFAULT_REF_RIG_WORLD.mouthHalfH * scale,
++    actorH,
++    scale,
++    source: "character2d-default",
++  };
++}
++
++function solveExtremeCloseUpCamera(head, fovDeg, aspect, maxIterations = 3) {
++  const safeFov = Math.max(15, Math.min(120, Number(fovDeg ?? 38)));
++  const safeAspect = Math.max(0.35, Number(aspect ?? DEFAULT_ASPECT));
++  const tanHalfV = Math.tan((safeFov * Math.PI) / 360);
++  const tanHalfH = tanHalfV * safeAspect;
++
++  const targetFaceRatio = 0.73;
++  const minFaceRatio = 0.70;
++  const maxFaceRatio = 0.96;
++  const eyesSafeX = 0.84;
++  const targetY = head.faceCenterY;
++  // Required distance to hit target face height ratio
++  let dist = (head.faceHeight * 0.5) / (tanHalfV * targetFaceRatio);
++  // Ensure eyes core (not hat/ears) never clips horizontally even in narrow 9:16
++  const minEyesHorizDist = (head.eyesHalfW * 1.18) / (tanHalfH * eyesSafeX);
++  if (minEyesHorizDist > dist) dist = minEyesHorizDist;
++
++  let iterations = 0;
++  let lastRatio = 0;
++  for (let i = 0; i < Math.max(1, maxIterations); i++) {
++    iterations = i + 1;
++    const camPos = [head.x, targetY, head.z + dist];
++    const tgtPos = [head.x, targetY, head.z];
++    const check = estimateFaceFrameRatio(camPos, tgtPos, safeFov, head.faceHeight, head.faceCenterY);
++    lastRatio = check.faceHeightRatio;
++    if (lastRatio >= minFaceRatio && lastRatio <= maxFaceRatio) break;
++    if (lastRatio > 1e-4) {
++      dist *= lastRatio / targetFaceRatio;
++      // Keep minimum near-plane clearance so camera never clips billboard
++      dist = Math.max(0.35, dist);
++    }
++  }
++  const finalCamPos = [head.x, targetY, head.z + dist];
++  const finalTgtPos = [head.x, targetY, head.z];
++  const finalCheck = estimateFaceFrameRatio(finalCamPos, finalTgtPos, safeFov, head.faceHeight, head.faceCenterY);
++  const eyesTopNdc = Math.abs((head.eyesCenterY + head.eyesHalfH - targetY) / Math.max(1e-4, dist * tanHalfV));
++  const eyesSideNdc = Math.abs(head.eyesHalfW / Math.max(1e-4, dist * tanHalfH));
++  const mouthBotNdc = Math.abs((head.mouthCenterY - head.mouthHalfH - targetY) / Math.max(1e-4, dist * tanHalfV));
++
++  return {
++    position: finalCamPos,
++    target: finalTgtPos,
++    distance: +dist.toFixed(4),
++    iterations,
++    predictedFaceRatio: +finalCheck.faceHeightRatio.toFixed(4),
++    eyesInFrame: eyesTopNdc <= 0.92 && eyesSideNdc <= 0.95 && mouthBotNdc <= 0.95,
++    source: head.source,
++  };
++}
++
++function deriveActorVerticalSpan(bounds) {
++  const minY = Number.isFinite(Number(bounds?.minY)) ? Number(bounds.minY) : 0;
++  const maxY = Number.isFinite(Number(bounds?.maxY))
++    ? Number(bounds.maxY)
++    : minY + BILLBOARD_CARD_HEIGHT_M;
++  const actorH = Math.max(0.8, maxY - minY);
++  const scale = actorH / BILLBOARD_CARD_HEIGHT_M;
++  return { minY, maxY, actorH, scale };
++}
++
++/**
++ * Estimate how tightly a perspective camera frames a character's head/face vertically.
++ * Pure math helper usable in Node tests without Three.js/WebGL.
++ *
++ * @param {number[]} camPos - Camera world position `[x, y, z]`
++ * @param {number[]} targetPos - Camera look-at world position `[x, y, z]`
++ * @param {number} fovDeg - Vertical field of view in degrees
++ * @param {number} headHeight - Head/face vertical height in meters
++ * @param {number} headCenterY - World Y coordinate of the head/face center in meters
++ * @returns {{ faceHeightRatio: number, headTopNdc: number, headBottomNdc: number }}
++ */
++export function estimateFaceFrameRatio(camPos, targetPos, fovDeg, headHeight, headCenterY) {
++  const cx = Number(camPos?.[0] ?? 0);
++  const cy = Number(camPos?.[1] ?? 0);
++  const cz = Number(camPos?.[2] ?? 0);
++  const tx = Number(targetPos?.[0] ?? 0);
++  const ty = Number(targetPos?.[1] ?? 0);
++  const tz = Number(targetPos?.[2] ?? 0);
++  const h = Math.max(0, Number(headHeight ?? 0));
++  const hcY = Number(headCenterY ?? ty);
++  const fov = Math.max(1, Math.min(179, Number(fovDeg ?? 46)));
++  const tanHalfV = Math.tan((fov * Math.PI) / 360);
++
++  let fx = tx - cx;
++  let fy = ty - cy;
++  let fz = tz - cz;
++  const fLen = Math.hypot(fx, fy, fz);
++  if (fLen <= 1e-6) {
++    return { faceHeightRatio: 0, headTopNdc: 0, headBottomNdc: 0 };
++  }
++  fx /= fLen;
++  fy /= fLen;
++  fz /= fLen;
++
++  let rx = -fz;
++  let ry = 0;
++  let rz = fx;
++  const rLen = Math.hypot(rx, ry, rz);
++  if (rLen <= 1e-6) {
++    rx = 1;
++    ry = 0;
++    rz = 0;
++  } else {
++    rx /= rLen;
++    rz /= rLen;
++  }
++  const ux = ry * fz - rz * fy;
++  const uy = rz * fx - rx * fz;
++  const uz = rx * fy - ry * fx;
++
++  const projectYToNdc = (worldY) => {
++    const vx = tx - cx;
++    const vy = worldY - cy;
++    const vz = tz - cz;
++    const zCam = vx * fx + vy * fy + vz * fz;
++    if (zCam <= 1e-4) return 0;
++    const yCam = vx * ux + vy * uy + vz * uz;
++    return yCam / (zCam * tanHalfV);
++  };
++
++  const headTopNdc = projectYToNdc(hcY + h * 0.5);
++  const headBottomNdc = projectYToNdc(hcY - h * 0.5);
++  const faceHeightRatio = Math.abs(headTopNdc - headBottomNdc) * 0.5;
++  return { faceHeightRatio, headTopNdc, headBottomNdc };
++}
++
+ /**
+  * Compute minimum camera distance needed so `bounds` fits inside the 9:16 viewport
+  * with safe top/bottom/side margins (protecting the 2D billboard head & bottom subtitle lane).
+@@ -333,6 +529,12 @@ export function computeMinSafeDistance(bounds, opts = {}) {
+   const tanHalfV = Math.tan((fovDeg * Math.PI) / 360);
+   const tanHalfH = tanHalfV * aspect;
+ 
++  if (cameraType === "extreme-close-up") {
++    const head = resolvePrimaryHeadMetrics(bounds);
++    const ecu = solveExtremeCloseUpCamera(head, fovDeg, aspect, 3);
++    return ecu.distance;
++  }
++
+   const isHero = cameraType === "explainer-hero" || cameraType === "cutaway-interior";
+   const isClose =
+     cameraType === "close-up" ||
+@@ -862,12 +1064,22 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
+   }
+ 
+   if (cameraType === "extreme-close-up") {
+-    const ecuZ = Math.max(minDist * 0.58, 2.05);
+-    const raw = {
+-      position: [cx + (ease - 0.5) * 0.12, cy + 0.38, cz + ecuZ],
+-      target: [cx, cy + 0.36, cz],
++    const head = resolvePrimaryHeadMetrics(bounds);
++    const ecu = solveExtremeCloseUpCamera(head, effectiveFov, aspect, 3);
++    const initial = { position: [...ecu.position], target: [...ecu.target], fov: effectiveFov };
++    const finalized = finalize({ position: [...ecu.position], target: [...ecu.target] });
++    return {
++      ...finalized,
++      cameraTrace: {
++        preset: "extreme-close-up",
++        headSource: ecu.source,
++        iterations: ecu.iterations,
++        predictedFaceRatio: ecu.predictedFaceRatio,
++        eyesInFrame: ecu.eyesInFrame,
++        initial,
++        finalized: { position: [...finalized.position], target: [...finalized.target], fov: finalized.fov },
++      },
+     };
+-    return finalize(raw);
+   }
+ 
+   if (cameraType === "dutch-left" || cameraType === "dutch-right") {
+diff --git a/styles/2din3dland/engine.js b/styles/2din3dland/engine.js
+index f01665f..70f1492 100644
+--- a/styles/2din3dland/engine.js
++++ b/styles/2din3dland/engine.js
+@@ -85,7 +85,9 @@ import {
+   MACRO_STAGE_CONFIGS,
+   interpolateCameraGlide,
+ } from "../3d-diorama/stages-macro.js";
+-import { resolveActorIkTarget } from "../3d-diorama/character-ik.js";
++import { resolveActorIkTarget, checkPointingRay } from "../3d-diorama/character-ik.js";
++export { checkPointingRay };
++import { computeCharacterRigMetrics } from "../shared-2d/character2d.js";
+ import { projectContactToCard } from "./interaction-contact.js";
+ import {
+   resolvePropGlbUrl,
+@@ -169,12 +171,14 @@ let activeShotId = null;
+ let defaultMoodName = "calm";
+ let defaultLightingName = null;
+ let storyboardSeed = 1;
++let storyboardAssets = null;
+ let storyboardHasCastOrSpeakers = false;
+ let viewportWidth = 1080;
+ let viewportHeight = 1920;
+ let speechEnvelope = null;
+ let speechEnvelopeFps = 30;
+ let lastInteractionSnapshot = null;
++let lastDebugAnchors = [];
+ let activeBaseDir = "";
+ let activeAssetRoot = "";
+ let twoToneWorldMaterials = new Set();
+@@ -923,6 +927,11 @@ function buildShotGroup(shot, stageInfo, storyboard, resolvedInputs = null) {
+       rotationY: placement.rotationY,
+       scale: resolved.scale,
+       height: Number(resolved.look?.body?.height ?? 1.0),
++      look: resolved.look,
++      rigMetrics: computeCharacterRigMetrics(resolved.look, {
++        actorScale: resolved.scale,
++        faceStyle: actor.faceStyle || resolved.look?.face?.style || null,
++      }),
+       actor,
+     });
+     actorObjects.set(actorId, rig);
+@@ -1011,8 +1020,44 @@ export async function init(root, storyboard, timing, opts = {}) {
+     dispose();
+   }
+ 
++  const urlParams =
++    typeof window !== "undefined" && window.location?.search
++      ? new URLSearchParams(window.location.search)
++      : null;
++  const injectedProfile =
++    typeof window !== "undefined" ? window.__LIGHTENGINE_DATA__?.renderProfile || null : null;
++  const isProxy = Boolean(
++    opts?.proxy ||
++      injectedProfile?.proxy ||
++      urlParams?.get("proxy") === "1" ||
++      urlParams?.get("proxy") === "true"
++  );
++  const rawRasterW = Number(
++    opts?.rasterWidth ?? injectedProfile?.rasterWidth ?? urlParams?.get("rasterWidth")
++  );
++  const rawRasterH = Number(
++    opts?.rasterHeight ?? injectedProfile?.rasterHeight ?? urlParams?.get("rasterHeight")
++  );
++  const rasterWidth =
++    Number.isFinite(rawRasterW) && rawRasterW > 0
++      ? Math.round(rawRasterW)
++      : isProxy
++        ? viewportWidth > viewportHeight
++          ? 480
++          : 270
++        : viewportWidth;
++  const rasterHeight =
++    Number.isFinite(rawRasterH) && rawRasterH > 0
++      ? Math.round(rawRasterH)
++      : isProxy
++        ? viewportWidth > viewportHeight
++          ? 270
++          : 480
++        : viewportHeight;
++
+   defaultMoodName = storyboard?.mood || "calm";
+   storyboardSeed = Number(storyboard?.seed ?? 1);
++  storyboardAssets = storyboard?.assets && typeof storyboard.assets === "object" ? storyboard.assets : null;
+   storyboardHasCastOrSpeakers = Boolean(
+     (storyboard?.voice?.cast && Object.keys(storyboard.voice.cast).length > 0) ||
+     (Array.isArray(storyboard?.shots) && storyboard.shots.some((s) => typeof s?.speaker === "string" && s.speaker.trim()))
+@@ -1024,13 +1069,13 @@ export async function init(root, storyboard, timing, opts = {}) {
+   speechEnvelopeFps = Number(timing?.speechEnvelopeFps || storyboard?.meta?.fps || 30);
+ 
+   renderer = new THREE.WebGLRenderer({
+-    antialias: true,
++    antialias: !isProxy,
+     preserveDrawingBuffer: true,
+     alpha: false,
+     powerPreference: "high-performance",
+   });
+   renderer.setPixelRatio(1);
+-  renderer.setSize(viewportWidth, viewportHeight, false);
++  renderer.setSize(rasterWidth, rasterHeight, false);
+   renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+   renderer.toneMappingExposure = 1.12;
+   renderer.outputColorSpace = THREE.SRGBColorSpace;
+@@ -1038,22 +1083,42 @@ export async function init(root, storyboard, timing, opts = {}) {
+   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+ 
+   const maxAnisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() ?? 16);
+-  const isDraft = Boolean(opts?.draft || viewportWidth <= 540);
++  const isDraft = Boolean(
++    isProxy ||
++      opts?.draft ||
++      injectedProfile?.draft ||
++      urlParams?.get("draft") === "1" ||
++      rasterWidth <= 540
++  );
+   isDraftMode = isDraft;
+-  enableBloomMode = opts?.enableBloom !== false;
++  enableBloomMode = !isProxy && opts?.enableBloom !== false;
+   configurePaintQuality({ maxAnisotropy, draft: isDraft });
+   configureWorldQuality({ maxAnisotropy, draft: isDraft });
+   configureTextures3dQuality({ maxAnisotropy, draft: isDraft });
+ 
+-  postPipeline = createPostPipeline({
+-    THREE,
+-    renderer,
+-    width: viewportWidth,
+-    height: viewportHeight,
+-    draft: isDraft,
+-    enableBloom: enableBloomMode,
+-  });
+-  setSkipToonInkEdges(Boolean(postPipeline?.active));
++  if (isProxy) {
++    // Proxy mode skips heavy post-FX (InkPass, LensBlurPass DOF, Bloom) and renders straight to the small drawingBuffer
++    postPipeline = null;
++    setSkipToonInkEdges(false);
++  } else {
++    postPipeline = createPostPipeline({
++      THREE,
++      renderer,
++      width: rasterWidth,
++      height: rasterHeight,
++      draft: isDraft,
++      enableBloom: enableBloomMode,
++    });
++    setSkipToonInkEdges(Boolean(postPipeline?.active));
++  }
++
++  const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
++  const dbWidth = gl?.drawingBufferWidth ?? renderer.domElement?.width ?? rasterWidth;
++  const dbHeight = gl?.drawingBufferHeight ?? renderer.domElement?.height ?? rasterHeight;
++  const actualPixelRatio = typeof renderer.getPixelRatio === "function" ? renderer.getPixelRatio() : 1;
++  console.log(
++    `[2din3dland] init drawingBuffer=${dbWidth}x${dbHeight} logical=${viewportWidth}x${viewportHeight} pixelRatio=${actualPixelRatio} proxy=${isProxy} draft=${isDraft} postFX=${Boolean(postPipeline?.active)}`
++  );
+ 
+   root.innerHTML = "";
+   if (root.style && (!root.style.position || root.style.position === "static")) {
+@@ -1362,6 +1427,7 @@ export function seek(t, shot, ctx = {}) {
+   const moodName = shot?.mood || defaultMoodName;
+   const lightingName = shot?.lighting || defaultLightingName;
+   lastInteractionSnapshot = null;
++  lastDebugAnchors = [];
+ 
+   // Update mood, lighting, and atmosphere first so camera direction is fresh
+   const effects = Array.isArray(shot?.effects) ? shot.effects : [];
+@@ -1682,7 +1748,7 @@ export function seek(t, shot, ctx = {}) {
+     scene,
+     camera,
+     fgFramingRig,
+-    activeShotObj?.foreground || "none",
++    resolveForegroundMode(activeShotObj?.foreground, storyboardAssets),
+     subjectBounds,
+     t
+   );
+@@ -1767,11 +1833,21 @@ export function seek(t, shot, ctx = {}) {
+     whipBlurVec = [vx, vy];
+   }
+ 
+-  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
++  const camRight3D = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
++  if (camRight3D.lengthSq() > 1e-6) camRight3D.normalize();
++  else camRight3D.set(1, 0, 0);
++  const camUp3D = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
++  if (camUp3D.lengthSq() > 1e-6) camUp3D.normalize();
++  else camUp3D.set(0, 1, 0);
++  const camForward3D = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
++  if (camForward3D.lengthSq() > 1e-6) camForward3D.normalize();
++  else camForward3D.set(0, 0, -1);
++
++  const camRight = camRight3D.clone();
+   camRight.y = 0;
+   if (camRight.lengthSq() > 1e-6) camRight.normalize();
+   else camRight.set(1, 0, 0);
+-  const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
++  const camForward = camForward3D.clone();
+   camForward.y = 0;
+   if (camForward.lengthSq() > 1e-6) camForward.normalize();
+   else camForward.set(0, 0, -1);
+@@ -2207,6 +2283,45 @@ export function seek(t, shot, ctx = {}) {
+         }
+       }
+       const isBackView = pose === "back-view" || Boolean(actorBase?.silhouette);
++  const bodyHeightScaled = Number(baseMeta?.height ?? 1.0) * baseScale;
++      const rigMetrics = baseMeta?.rigMetrics || computeCharacterRigMetrics(baseMeta?.look, {
++        actorScale: baseScale,
++        faceStyle: actorBase?.faceStyle || baseMeta?.look?.face?.style || null,
++        pose: st.pose,
++        action: st.activeAction,
++      });
++      const ox = Number(item.group.position?.x || 0);
++      const oy = Number(item.group.position?.y || 0);
++      const oz = Number(item.group.position?.z || 0);
++      const frameW = Math.max(1, Number(ctx?.layoutTargets?.frame?.width || viewportWidth));
++      const frameH = Math.max(1, Number(ctx?.layoutTargets?.frame?.height || viewportHeight));
++      const rawIkTarget = st.activeTarget ?? st.target ?? actorBase?.target ?? activeShotObj?.target ?? null;
++      const layoutTargetEntry = lookupLayoutTarget(ctx?.layoutTargets, rawIkTarget);
++      const resolvedIkTarget =
++        typeof rawIkTarget === "string"
++          ? resolveNamedIkTargetPos(
++              rawIkTarget,
++              { x: st.x, y: yFinal, z: st.z },
++              activeShotObj || effectiveItemShot,
++              {
++                assets: storyboardAssets,
++                camPos: camera?.position,
++                camRight: camRight3D,
++                camUp: camUp3D,
++                camForward: camForward3D,
++                fovDeg: camera?.fov,
++                aspect: camera?.aspect || (viewportWidth / viewportHeight),
++                layoutTargets: ctx?.layoutTargets || null,
++                overlayRect: actorBase?.overlayRect ?? activeShotObj?.overlayRect ?? ctx?.foregroundOverlay ?? null,
++                side: actorBase?.side || actorBase?.hand || null,
++                verticalFrac: actorBase?.verticalFrac,
++                bodyHeight: bodyHeightScaled,
++                shoulderY: rigMetrics.world.shoulderY,
++                actorStates: solved.actorStates,
++                propPlacements: item.propPlacements,
++              }
++            ) ?? rawIkTarget
++          : rawIkTarget;
+       const ikRaw = resolveActorIkTarget(
+         {
+           ...st,
+@@ -2215,36 +2330,106 @@ export function seek(t, shot, ctx = {}) {
+           z: st.z,
+           rotationY: st.rotationY,
+           side: actorBase?.side || actorBase?.hand,
++          target: resolvedIkTarget,
++          activeTarget: resolvedIkTarget,
+         },
+         activeShotObj || effectiveItemShot,
+         progress,
+         t,
+         {
+           durationSec: shotDuration,
+-          bodyHeight: Number(baseMeta?.height ?? 1.0) * baseScale,
++          bodyHeight: bodyHeightScaled,
++          camRight: camRight3D,
+           actorStates: solved.actorStates,
+           propPlacements: item.propPlacements,
+         }
+       );
+       let effectiveIk = null;
+       let effectiveFacingDir = facingDir;
++      let activeShoulderWorld = null;
++      let activeTargetRectNorm = layoutTargetEntry?.rect || null;
++      const missingAnchor = Boolean(layoutTargetEntry?.missingAnchor);
+       if (ikRaw.active && ikRaw.targetPos && ikRaw.shoulderPos) {
+-        const ikScreenDx =
++        const targetWorldPt = [
++          ox + ikRaw.targetPos[0],
++          oy + ikRaw.targetPos[1],
++          oz + ikRaw.targetPos[2],
++        ];
++        // Refine facing direction & exact rendered shoulder/aimAngle2D in aspect-correct pixel space
++        const prelimDx =
+           (ikRaw.targetPos[0] - ikRaw.shoulderPos[0]) * camRight.x +
+           (ikRaw.targetPos[2] - ikRaw.shoulderPos[2]) * camRight.z;
+-        const ikScreenDy = ikRaw.targetPos[1] - ikRaw.shoulderPos[1];
++        const prelimDy = ikRaw.targetPos[1] - ikRaw.shoulderPos[1];
++        let aimAngle2D = Math.atan2(prelimDy, prelimDx);
++        if (!actorBase?.facing && Math.abs(dotRight) <= 0.35) {
++          effectiveFacingDir = prelimDx < -0.05 ? -1 : 1;
++        }
++        const computeActiveShoulderWorld = (aimRad) => {
++          const useFrontArm = Math.cos(aimRad) * effectiveFacingDir >= -0.25;
++          const localShX = useFrontArm ? rigMetrics.world.rightShoulderX : rigMetrics.world.leftShoulderX;
++          const screenShX = localShX * effectiveFacingDir;
++          const shY = rigMetrics.world.shoulderY;
++          return [
++            ox + st.x + camRight3D.x * screenShX,
++            oy + yFinal + shY,
++            oz + st.z + camRight3D.z * screenShX,
++          ];
++        };
++
++        activeShoulderWorld = computeActiveShoulderWorld(aimAngle2D);
++        // Project exact shoulder and target center to output-normalized coords for true aspect-corrected angle
++        let targetNormCenter = activeTargetRectNorm
++          ? {
++              x: activeTargetRectNorm.x + activeTargetRectNorm.w * 0.5,
++              y: activeTargetRectNorm.y + activeTargetRectNorm.h * 0.5,
++            }
++          : null;
++        if (!targetNormCenter) {
++          const tProj = projectWorldPoint(targetWorldPt[0], targetWorldPt[1], targetWorldPt[2]);
++          if (tProj.visible || Number.isFinite(tProj.x)) {
++            targetNormCenter = { x: tProj.x / viewportWidth, y: tProj.y / viewportHeight };
++          }
++        }
++        if (targetNormCenter) {
++          for (let iter = 0; iter < 2; iter++) {
++            const sProj = projectWorldPoint(
++              activeShoulderWorld[0],
++              activeShoulderWorld[1],
++              activeShoulderWorld[2]
++            );
++            const sxPx = (sProj.x / viewportWidth) * frameW;
++            const syPx = (sProj.y / viewportHeight) * frameH;
++            const txPx = targetNormCenter.x * frameW;
++            const tyPx = targetNormCenter.y * frameH;
++            if (Math.hypot(txPx - sxPx, tyPx - syPx) > 1e-3) {
++              aimAngle2D = Math.atan2(-(tyPx - syPx), txPx - sxPx);
++              activeShoulderWorld = computeActiveShoulderWorld(aimAngle2D);
++            }
++          }
++        }
++
++        // Steer eyes toward pointing target when not explicitly overridden
++        if (!actorBase?.lookAt && ikRaw.mode === "point_at") {
++          const screenLook = Math.cos(aimAngle2D) < -0.1 ? -1 : Math.cos(aimAngle2D) > 0.1 ? 1 : 0;
++          if (screenLook !== 0) {
++            derivedLookAt = screenLook * effectiveFacingDir > 0 ? "right" : "left";
++          }
++        }
++
+         effectiveIk = {
+           ...ikRaw,
+-          aimAngle2D: Math.atan2(ikScreenDy, ikScreenDx),
++          shoulderPos: [
++            +(activeShoulderWorld[0] - ox).toFixed(4),
++            +(activeShoulderWorld[1] - oy).toFixed(4),
++            +(activeShoulderWorld[2] - oz).toFixed(4),
++          ],
++          aimAngle2D: +aimAngle2D.toFixed(6),
+         };
+         if (ikRaw.mode === "grab_hold") {
+           rig.faceCamera(camera.position);
+           const contact = projectContactToCard(THREE, camera, item.group, rig.cardMesh, ikRaw.targetPos);
+           if (contact) effectiveIk.handCardPosition = contact;
+         }
+-        if (!actorBase?.facing && Math.abs(dotRight) <= 0.35) {
+-          effectiveFacingDir = ikScreenDx < -0.05 ? -1 : 1;
+-        }
+       }
+       const sideDotThresh = (animAction === "hand_over" || animAction === "receive") ? 0.88 : 0.72;
+       const sideView = Boolean(
+@@ -2309,6 +2494,126 @@ export function seek(t, shot, ctx = {}) {
+       } else {
+         rig.cardMesh.position.set(0, 0, 0);
+       }
++
++      const feetPos = [+(ox + st.x).toFixed(4), +(oy + yFinal).toFixed(4), +(oz + st.z).toFixed(4)];
++      const shoulderPos = activeShoulderWorld
++        ? [+activeShoulderWorld[0].toFixed(4), +activeShoulderWorld[1].toFixed(4), +activeShoulderWorld[2].toFixed(4)]
++        : effectiveIk?.shoulderPos
++          ? [+(ox + effectiveIk.shoulderPos[0]).toFixed(4), +(oy + effectiveIk.shoulderPos[1]).toFixed(4), +(oz + effectiveIk.shoulderPos[2]).toFixed(4)]
++          : [+(ox + st.x).toFixed(4), +(oy + yFinal + rigMetrics.world.shoulderY).toFixed(4), +(oz + st.z).toFixed(4)];
++      const targetPosWorld = effectiveIk?.targetPos
++        ? [+(ox + effectiveIk.targetPos[0]).toFixed(4), +(oy + effectiveIk.targetPos[1]).toFixed(4), +(oz + effectiveIk.targetPos[2]).toFixed(4)]
++        : null;
++      let handPosWorld = null;
++      let fingertipPosWorld = null;
++      let shoulderNorm = null;
++      let handNorm = null;
++      let fingertipNorm = null;
++      const shProj = projectWorldPoint(shoulderPos[0], shoulderPos[1], shoulderPos[2]);
++      if (Number.isFinite(shProj.x) && Number.isFinite(shProj.y)) {
++        shoulderNorm = {
++          x: +(shProj.x / viewportWidth).toFixed(5),
++          y: +(shProj.y / viewportHeight).toFixed(5),
++        };
++      }
++      if (effectiveIk?.active) {
++        const aim = Number(effectiveIk.aimAngle2D ?? 0);
++        const reachBase =
++          effectiveIk.mode === "point_at"
++            ? rigMetrics.world.armReach * 0.92
++            : effectiveIk.mode === "grab_hold"
++              ? rigMetrics.world.armReach * 0.80
++              : rigMetrics.world.armReach * 0.82;
++        const fingerLen = effectiveIk.mode === "point_at" ? rigMetrics.world.pointFingerLen : 0;
++        const dirX = Math.cos(aim);
++        const dirY = Math.sin(aim);
++        handPosWorld = [
++          +(shoulderPos[0] + (camRight3D.x * dirX + camUp3D.x * dirY) * reachBase).toFixed(4),
++          +(shoulderPos[1] + (camRight3D.y * dirX + camUp3D.y * dirY) * reachBase).toFixed(4),
++          +(shoulderPos[2] + (camRight3D.z * dirX + camUp3D.z * dirY) * reachBase).toFixed(4),
++        ];
++        fingertipPosWorld = [
++          +(shoulderPos[0] + (camRight3D.x * dirX + camUp3D.x * dirY) * (reachBase + fingerLen)).toFixed(4),
++          +(shoulderPos[1] + (camRight3D.y * dirX + camUp3D.y * dirY) * (reachBase + fingerLen)).toFixed(4),
++          +(shoulderPos[2] + (camRight3D.z * dirX + camUp3D.z * dirY) * (reachBase + fingerLen)).toFixed(4),
++        ];
++        const hProj = projectWorldPoint(handPosWorld[0], handPosWorld[1], handPosWorld[2]);
++        const fProj = projectWorldPoint(fingertipPosWorld[0], fingertipPosWorld[1], fingertipPosWorld[2]);
++        if (Number.isFinite(hProj.x) && Number.isFinite(hProj.y)) {
++          handNorm = { x: +(hProj.x / viewportWidth).toFixed(5), y: +(hProj.y / viewportHeight).toFixed(5) };
++        }
++        if (Number.isFinite(fProj.x) && Number.isFinite(fProj.y)) {
++          fingertipNorm = { x: +(fProj.x / viewportWidth).toFixed(5), y: +(fProj.y / viewportHeight).toFixed(5) };
++        }
++      }
++      const projectWorldRectM = (centerYOffsetM, halfWM, halfHM) => {
++        const cx = ox + st.x;
++        const cy = oy + yFinal + centerYOffsetM;
++        const cz = oz + st.z;
++        const p0 = projectWorldPoint(
++          cx - camRight3D.x * halfWM - camUp3D.x * halfHM,
++          cy - camRight3D.y * halfWM - camUp3D.y * halfHM,
++          cz - camRight3D.z * halfWM - camUp3D.z * halfHM
++        );
++        const p1 = projectWorldPoint(
++          cx + camRight3D.x * halfWM + camUp3D.x * halfHM,
++          cy + camRight3D.y * halfWM + camUp3D.y * halfHM,
++          cz + camRight3D.z * halfWM + camUp3D.z * halfHM
++        );
++        const minX = Math.min(p0.x, p1.x);
++        const maxX = Math.max(p0.x, p1.x);
++        const minY = Math.min(p0.y, p1.y);
++        const maxY = Math.max(p0.y, p1.y);
++        return {
++          x: Math.round(minX * 100) / 100,
++          y: Math.round(minY * 100) / 100,
++          w: Math.round(Math.max(0, maxX - minX) * 100) / 100,
++          h: Math.round(Math.max(0, maxY - minY) * 100) / 100,
++        };
++      };
++      const pxRectToNorm = (r) => ({
++        x: +(r.x / viewportWidth).toFixed(5),
++        y: +(r.y / viewportHeight).toFixed(5),
++        w: +(r.w / viewportWidth).toFixed(5),
++        h: +(r.h / viewportHeight).toFixed(5),
++      });
++      const faceRect = projectWorldRectM(
++        rigMetrics.world.faceCenterY,
++        rigMetrics.world.faceWidth * 0.5,
++        rigMetrics.world.faceHeight * 0.5
++      );
++      const eyesRect = projectWorldRectM(
++        rigMetrics.world.eyesCenterY,
++        rigMetrics.world.eyesHalfW,
++        rigMetrics.world.eyesHalfH
++      );
++      const mouthRect = projectWorldRectM(
++        rigMetrics.world.mouthCenterY,
++        rigMetrics.world.mouthHalfW,
++        rigMetrics.world.mouthHalfH
++      );
++      lastDebugAnchors.push({
++        id: actorId,
++        screenSpace: "output-normalized",
++        faceRect,
++        eyesRect,
++        mouthRect,
++        faceRectNorm: pxRectToNorm(faceRect),
++        eyesRectNorm: pxRectToNorm(eyesRect),
++        mouthRectNorm: pxRectToNorm(mouthRect),
++        shoulderPos,
++        handPos: handPosWorld,
++        fingertipPos: fingertipPosWorld,
++        targetPos: targetPosWorld,
++        shoulderNorm,
++        handNorm,
++        fingertipNorm,
++        targetRectNorm: activeTargetRectNorm,
++        aimAngle2D: effectiveIk ? effectiveIk.aimAngle2D : null,
++        missingAnchor,
++        cameraTrace: camState?.cameraTrace || null,
++        feetPos,
++      });
+     });
+ 
+     for (const entry of item.actorWorlds.values()) {
+@@ -2753,6 +3058,7 @@ export function dispose() {
+   subjectRoot = null;
+   stagesRoot = null;
+   lastInteractionSnapshot = null;
++  lastDebugAnchors = [];
+   if (renderer) {
+     renderer.dispose?.();
+     renderer = null;
+@@ -2760,9 +3066,293 @@ export function dispose() {
+   scene = null;
+   camera = null;
+   atmosphereRig = null;
++  storyboardAssets = null;
+   storyboardHasCastOrSpeakers = false;
+ }
+ 
++export function isAssetForegroundKey(foreground, assets) {
++  if (typeof foreground !== "string") return false;
++  const key = foreground.trim();
++  if (!key || key === "none" || key === "auto") return false;
++  return Boolean(assets && typeof assets === "object" && Object.prototype.hasOwnProperty.call(assets, key));
++}
++
++export function resolveForegroundMode(foreground, assets) {
++  return isAssetForegroundKey(foreground, assets) ? "none" : (foreground || "none");
++}
++
++export function getDebugAnchors() {
++  return lastDebugAnchors.map((a) => ({
++    id: a.id,
++    screenSpace: a.screenSpace || "output-normalized",
++    faceRect: a.faceRect ? { ...a.faceRect } : null,
++    eyesRect: a.eyesRect ? { ...a.eyesRect } : null,
++    mouthRect: a.mouthRect ? { ...a.mouthRect } : null,
++    faceRectNorm: a.faceRectNorm ? { ...a.faceRectNorm } : null,
++    eyesRectNorm: a.eyesRectNorm ? { ...a.eyesRectNorm } : null,
++    mouthRectNorm: a.mouthRectNorm ? { ...a.mouthRectNorm } : null,
++    shoulderPos: a.shoulderPos ? [...a.shoulderPos] : null,
++    handPos: a.handPos ? [...a.handPos] : null,
++    fingertipPos: a.fingertipPos ? [...a.fingertipPos] : null,
++    targetPos: a.targetPos ? [...a.targetPos] : null,
++    shoulderNorm: a.shoulderNorm ? { ...a.shoulderNorm } : null,
++    handNorm: a.handNorm ? { ...a.handNorm } : null,
++    fingertipNorm: a.fingertipNorm ? { ...a.fingertipNorm } : null,
++    targetRectNorm: a.targetRectNorm ? { ...a.targetRectNorm } : null,
++    aimAngle2D: a.aimAngle2D ?? null,
++    missingAnchor: Boolean(a.missingAnchor),
++    cameraTrace: a.cameraTrace || null,
++    feetPos: a.feetPos ? [...a.feetPos] : null,
++  }));
++}
++
++export function lookupLayoutTarget(layoutTargets, rawTarget) {
++  if (!layoutTargets || typeof layoutTargets !== "object" || typeof rawTarget !== "string") return null;
++  const trimmed = rawTarget.trim();
++  if (!trimmed) return null;
++  const targets = layoutTargets.targets && typeof layoutTargets.targets === "object" ? layoutTargets.targets : {};
++  if (Object.prototype.hasOwnProperty.call(targets, trimmed)) {
++    return { ...targets[trimmed], key: trimmed, missingAnchor: false };
++  }
++  const dot = trimmed.indexOf(".");
++  if (dot > 0) {
++    const baseKey = trimmed.slice(0, dot);
++    if (Object.prototype.hasOwnProperty.call(targets, baseKey)) {
++      return { ...targets[baseKey], key: trimmed, fallbackFrom: baseKey, missingAnchor: true };
++    }
++  }
++  return null;
++}
++
++export function unprojectNormalizedTargetToPlane({
++  normX,
++  normY,
++  planeOrigin,
++  camPos,
++  camRight,
++  camUp,
++  camForward,
++  fovDeg = 54,
++  aspect = 1080 / 1920,
++}) {
++  const cx = Number(normX);
++  const cy = Number(normY);
++  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
++  const cp = normalizeBasisVec3(camPos, [0, 1.5, 5]);
++  const cPosArr = Array.isArray(camPos)
++    ? [Number(camPos[0] ?? 0), Number(camPos[1] ?? 1.5), Number(camPos[2] ?? 5)]
++    : camPos && typeof camPos === "object"
++      ? [Number(camPos.x ?? 0), Number(camPos.y ?? 1.5), Number(camPos.z ?? 5)]
++      : cp;
++  const right = normalizeBasisVec3(camRight, [1, 0, 0]);
++  const fwd = normalizeBasisVec3(camForward, [0, 0, -1]);
++  const up = normalizeBasisVec3(camUp, [0, 1, 0]);
++  const po = Array.isArray(planeOrigin)
++    ? [Number(planeOrigin[0] ?? 0), Number(planeOrigin[1] ?? 1.1), Number(planeOrigin[2] ?? 0)]
++    : [Number(planeOrigin?.x ?? 0), Number(planeOrigin?.y ?? 1.1), Number(planeOrigin?.z ?? 0)];
++  const relX = po[0] - cPosArr[0];
++  const relY = po[1] - cPosArr[1];
++  const relZ = po[2] - cPosArr[2];
++  const depth = Math.max(0.25, relX * fwd[0] + relY * fwd[1] + relZ * fwd[2]);
++  const ndcX = cx * 2 - 1;
++  const ndcY = 1 - cy * 2;
++  const safeFov = Math.max(10, Math.min(140, Number(fovDeg ?? 54)));
++  const safeAspect = Math.max(0.25, Number(aspect ?? 1080 / 1920));
++  const tanHalfV = Math.tan((safeFov * Math.PI) / 360);
++  const tanHalfH = tanHalfV * safeAspect;
++  const ox = ndcX * depth * tanHalfH;
++  const oy = ndcY * depth * tanHalfV;
++  return [
++    +(cPosArr[0] + fwd[0] * depth + right[0] * ox + up[0] * oy).toFixed(4),
++    +(cPosArr[1] + fwd[1] * depth + right[1] * ox + up[1] * oy).toFixed(4),
++    +(cPosArr[2] + fwd[2] * depth + right[2] * ox + up[2] * oy).toFixed(4),
++  ];
++}
++
++function normalizeBasisVec3(v, fallback) {
++  if (!v || typeof v !== "object") return [...fallback];
++  const x = Array.isArray(v) ? Number(v[0]) : Number(v.x);
++  const y = Array.isArray(v) ? Number(v[1] ?? 0) : Number(v.y ?? 0);
++  const z = Array.isArray(v) ? Number(v[2]) : Number(v.z);
++  const fx = Number.isFinite(x) ? x : fallback[0];
++  const fy = Number.isFinite(y) ? y : fallback[1];
++  const fz = Number.isFinite(z) ? z : fallback[2];
++  const len = Math.hypot(fx, fy, fz);
++  return len > 1e-6 ? [fx / len, fy / len, fz / len] : [...fallback];
++}
++
++function cross3(a, b) {
++  return [
++    a[1] * b[2] - a[2] * b[1],
++    a[2] * b[0] - a[0] * b[2],
++    a[0] * b[1] - a[1] * b[0],
++  ];
++}
++
++function parseOverlayRect(rect) {
++  if (!rect || typeof rect !== "object") return null;
++  const rawLeft = rect.left ?? rect.x;
++  const rawTop = rect.top ?? rect.y;
++  const rawW = rect.width ?? rect.w;
++  const rawH = rect.height ?? rect.h;
++  const left = Number(rawLeft);
++  const top = Number(rawTop);
++  const width = Number(rawW);
++  const height = Number(rawH);
++  if (
++    !Number.isFinite(left) ||
++    !Number.isFinite(top) ||
++    !Number.isFinite(width) ||
++    !Number.isFinite(height) ||
++    width <= 0 ||
++    height <= 0
++  ) {
++    return null;
++  }
++  return { left, top, width, height };
++}
++
++export function resolveNamedIkTargetPos(rawTarget, actorState, shot, opts = {}) {
++  if (Array.isArray(rawTarget) && rawTarget.length >= 3) {
++    const x = Number(rawTarget[0]);
++    const y = Number(rawTarget[1]);
++    const z = Number(rawTarget[2]);
++    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? [x, y, z] : null;
++  }
++  if (typeof rawTarget !== "string") return null;
++  const trimmed = rawTarget.trim();
++  if (!trimmed) return null;
++
++  const dot = trimmed.indexOf(".");
++  const baseKey = dot > 0 ? trimmed.slice(0, dot) : trimmed;
++  const anchorName = dot > 0 ? trimmed.slice(dot + 1) : null;
++
++  // 1. Registered 3D prop placement (exact key or baseKey before ".")
++  const propMap = opts?.propPlacements;
++  if (propMap && typeof propMap.get === "function") {
++    const prop = propMap.get(trimmed) || propMap.get(baseKey);
++    if (prop) {
++      const yOffset = anchorName === "label" ? 0.95 : 0.65;
++      return [
++        +(Number(prop.x ?? 0)).toFixed(4),
++        +(Number(prop.y ?? 0) + yOffset).toFixed(4),
++        +(Number(prop.z ?? 0)).toFixed(4),
++      ];
++    }
++  }
++
++  // 2. Registered actor state (exact key or baseKey before ".")
++  const actorMap = opts?.actorStates;
++  if (actorMap && typeof actorMap.get === "function") {
++    const other = actorMap.get(trimmed) || actorMap.get(baseKey);
++    if (other) {
++      return [
++        +(Number(other.x ?? 0)).toFixed(4),
++        +(Number(other.y ?? 0) + 1.05).toFixed(4),
++        +(Number(other.z ?? 0)).toFixed(4),
++      ];
++    }
++  }
++
++  // 3. Shared layoutTargets entry (exact camera unprojection onto actor's shoulder plane)
++  const layoutHit = lookupLayoutTarget(opts?.layoutTargets, trimmed);
++  if (layoutHit?.rect && opts?.camPos) {
++    const lr = layoutHit.rect;
++    const bodyH = Math.max(0.4, Number(opts?.bodyHeight ?? actorState?.bodyHeight ?? 1.0));
++    const shY = Number.isFinite(Number(opts?.shoulderY))
++      ? Number(actorState?.y ?? 0) + Number(opts.shoulderY)
++      : Number(actorState?.y ?? 0) + 1.02 * bodyH;
++    const projected = unprojectNormalizedTargetToPlane({
++      normX: lr.x + lr.w * 0.5,
++      normY: lr.y + lr.h * 0.5,
++      planeOrigin: [Number(actorState?.x ?? 0), shY, Number(actorState?.z ?? 0)],
++      camPos: opts.camPos,
++      camRight: opts?.camRight,
++      camUp: opts?.camUp,
++      camForward: opts?.camForward,
++      fovDeg: opts?.fovDeg,
++      aspect: opts?.aspect,
++    });
++    if (projected) return projected;
++  }
++
++  // 4. Custom foreground SVG overlay asset fallback (e.g. unit tests without live camera)
++  const assets = opts?.assets || null;
++  const fgKey = typeof shot?.foreground === "string" ? shot.foreground.trim() : "";
++  const isForegroundMatch = Boolean(fgKey && fgKey === baseKey);
++  const isAssetMatch = Boolean(
++    assets && typeof assets === "object" && Object.prototype.hasOwnProperty.call(assets, baseKey)
++  );
++  if (isForegroundMatch || isAssetMatch) {
++    const ax = Number(actorState?.x ?? 0);
++    const ay = Number(actorState?.y ?? 0);
++    const az = Number(actorState?.z ?? 0);
++    const bodyH = Math.max(0.4, Number(opts?.bodyHeight ?? actorState?.bodyHeight ?? 1.0));
++    const shoulderY = ay + 1.02 * bodyH;
++
++    // Build orthonormal camera basis (camRight, camUp, camForward)
++    const camRightVec = normalizeBasisVec3(opts?.camRight, [1, 0, 0]);
++    const camForwardVec = opts?.camForward
++      ? normalizeBasisVec3(opts.camForward, [0, 0, -1])
++      : normalizeBasisVec3(cross3([0, 1, 0], camRightVec), [0, 0, -1]);
++    const camUpVec = opts?.camUp
++      ? normalizeBasisVec3(opts.camUp, [0, 1, 0])
++      : normalizeBasisVec3(cross3(camRightVec, camForwardVec), [0, 1, 0]);
++    const towardCamVec = [-camForwardVec[0], -camForwardVec[1], -camForwardVec[2]];
++
++    const overlayRect = parseOverlayRect(opts?.overlayRect);
++    let side = opts?.side === "left" || opts?.side === "right" ? opts.side : null;
++    let sideDist;
++    if (overlayRect) {
++      const cx = overlayRect.left + overlayRect.width * 0.5;
++      if (!side) side = cx >= 0.5 ? "right" : "left";
++      const horizNorm = (cx - 0.5) * 2;
++      sideDist = horizNorm * 2.2 * Math.max(0.7, bodyH);
++    } else {
++      if (!side) side = "left";
++      const sign = side === "right" ? 1 : -1;
++      const baseDist = anchorName === "label" ? 1.15 : 1.0;
++      sideDist = sign * baseDist;
++    }
++
++    let vFrac;
++    if (opts?.verticalFrac !== undefined && Number.isFinite(Number(opts.verticalFrac))) {
++      vFrac = Number(opts.verticalFrac);
++    } else if (overlayRect) {
++      const anchorV =
++        anchorName === "top"
++          ? 0.15
++          : anchorName === "label"
++            ? 0.35
++            : anchorName === "bottom"
++              ? 0.85
++              : 0.5;
++      vFrac = overlayRect.top + overlayRect.height * anchorV;
++    } else {
++      vFrac =
++        anchorName === "top"
++          ? 0.22
++          : anchorName === "label"
++            ? 0.36
++            : anchorName === "bottom"
++              ? 0.78
++              : 0.48;
++    }
++
++    const verticalSpan = 1.4 * bodyH;
++    const upOffset = (0.5 - vFrac) * verticalSpan;
++    const towardCamDist = 0.35;
++
++    return [
++      +(ax + camRightVec[0] * sideDist + camUpVec[0] * upOffset + towardCamVec[0] * towardCamDist).toFixed(4),
++      +(shoulderY + camRightVec[1] * sideDist + camUpVec[1] * upOffset + towardCamVec[1] * towardCamDist).toFixed(4),
++      +(az + camRightVec[2] * sideDist + camUpVec[2] * upOffset + towardCamVec[2] * towardCamDist).toFixed(4),
++    ];
++  }
++
++  return null;
++}
++
+ export function resolveActorDesignatedSpeaker({
+   shot,
+   actorId,
+@@ -2828,4 +3418,4 @@ export function evaluatePropWindowScale(showAt, hideAt, progress) {
+   };
+ }
+ 
+-export default { init, seek, getSubjectBounds, getActiveState, projectWorldPoint, dispose };
++export default { init, seek, getSubjectBounds, getActiveState, getDebugAnchors, projectWorldPoint, checkPointingRay, dispose };
+diff --git a/styles/3d-diorama/character-ik.js b/styles/3d-diorama/character-ik.js
+index b86f91d..eb1ac48 100644
+--- a/styles/3d-diorama/character-ik.js
++++ b/styles/3d-diorama/character-ik.js
+@@ -319,6 +319,7 @@ export function resolveActorIkTarget(actorState, shot, progress = 0, t = 0, opts
+   }
+ 
+   if (!targetPos) return inactive;
++  if (!targetPos.every(Number.isFinite)) return inactive;
+ 
+   const ax = Number(actorState.x ?? 0);
+   const ay = Number(actorState.y ?? 0);
+@@ -327,9 +328,18 @@ export function resolveActorIkTarget(actorState, shot, progress = 0, t = 0, opts
+   const bodyH = Math.max(0.4, Number(opts?.bodyHeight ?? actorState.bodyHeight ?? 1.0));
+ 
+   const explicitSide = opts?.side || actorState.side || actorState.hand;
++  let horizDot;
++  if (opts?.camRight && typeof opts.camRight === "object") {
++    const crx = Number.isFinite(Number(opts.camRight.x)) ? Number(opts.camRight.x) : 1;
++    const crz = Number.isFinite(Number(opts.camRight.z)) ? Number(opts.camRight.z) : 0;
++    const crLen = Math.hypot(crx, crz) || 1;
++    horizDot = ((targetPos[0] - ax) * crx + (targetPos[2] - az) * crz) / crLen;
++  } else {
++    horizDot = targetPos[0] - ax;
++  }
+   const side = explicitSide === "left" || explicitSide === "right"
+     ? explicitSide
+-    : targetPos[0] >= ax - 0.05
++    : horizDot >= -0.05
+       ? "right"
+       : "left";
+ 
+@@ -549,3 +559,217 @@ export function applyIkPoleHint(elbowPos, shoulderPos, wristPos, polePos) {
+     qz + prz * scale,
+   ];
+ }
++
++function normalizeTargetBox(rect) {
++  if (!rect || typeof rect !== "object") return null;
++  let minX;
++  let maxX;
++  let minY;
++  let maxY;
++  let minZ;
++  let maxZ;
++  let is3D = false;
++
++  if (Array.isArray(rect.min) && Array.isArray(rect.max) && rect.min.length >= 2 && rect.max.length >= 2) {
++    minX = Number(rect.min[0]);
++    maxX = Number(rect.max[0]);
++    minY = Number(rect.min[1]);
++    maxY = Number(rect.max[1]);
++    if (rect.min.length >= 3 && rect.max.length >= 3) {
++      minZ = Number(rect.min[2]);
++      maxZ = Number(rect.max[2]);
++      is3D = true;
++    }
++  } else if (
++    rect.minX !== undefined &&
++    rect.maxX !== undefined &&
++    rect.minY !== undefined &&
++    rect.maxY !== undefined
++  ) {
++    minX = Number(rect.minX);
++    maxX = Number(rect.maxX);
++    minY = Number(rect.minY);
++    maxY = Number(rect.maxY);
++    if (rect.minZ !== undefined && rect.maxZ !== undefined) {
++      minZ = Number(rect.minZ);
++      maxZ = Number(rect.maxZ);
++      is3D = true;
++    }
++  } else {
++    const x0 = rect.x ?? rect.left;
++    const y0 = rect.y ?? rect.top;
++    const w = rect.w ?? rect.width;
++    const h = rect.h ?? rect.height;
++    if (x0 === undefined || y0 === undefined || w === undefined || h === undefined) {
++      return null;
++    }
++    minX = Number(x0);
++    maxX = minX + Number(w);
++    minY = Number(y0);
++    maxY = minY + Number(h);
++    const z0 = rect.z ?? rect.front;
++    const d = rect.d ?? rect.depth;
++    if (z0 !== undefined && d !== undefined) {
++      minZ = Number(z0);
++      maxZ = minZ + Number(d);
++      is3D = true;
++    }
++  }
++
++  if (
++    !Number.isFinite(minX) ||
++    !Number.isFinite(maxX) ||
++    !Number.isFinite(minY) ||
++    !Number.isFinite(maxY)
++  ) {
++    return null;
++  }
++  if (minX > maxX) [minX, maxX] = [maxX, minX];
++  if (minY > maxY) [minY, maxY] = [maxY, minY];
++
++  if (is3D) {
++    if (!Number.isFinite(minZ) || !Number.isFinite(maxZ)) return null;
++    if (minZ > maxZ) [minZ, maxZ] = [maxZ, minZ];
++  } else {
++    minZ = 0;
++    maxZ = 0;
++  }
++  return { minX, maxX, minY, maxY, minZ, maxZ, is3D };
++}
++
++function pointToBoxDist(px, py, pz, box) {
++  const cx = clamp(px, box.minX, box.maxX);
++  const cy = clamp(py, box.minY, box.maxY);
++  const cz = box.is3D ? clamp(pz, box.minZ, box.maxZ) : pz;
++  return Math.hypot(px - cx, py - cy, box.is3D ? pz - cz : 0);
++}
++
++function raySlabIntersects(origin, dir, box, use3D) {
++  let tMin = 0;
++  let tMax = Infinity;
++  const axes = use3D ? 3 : 2;
++  const mins = [box.minX, box.minY, box.minZ];
++  const maxs = [box.maxX, box.maxY, box.maxZ];
++  for (let i = 0; i < axes; i++) {
++    const o = origin[i];
++    const d = dir[i];
++    if (Math.abs(d) < 1e-8) {
++      if (o < mins[i] || o > maxs[i]) return false;
++    } else {
++      let t1 = (mins[i] - o) / d;
++      let t2 = (maxs[i] - o) / d;
++      if (t1 > t2) [t1, t2] = [t2, t1];
++      tMin = Math.max(tMin, t1);
++      tMax = Math.min(tMax, t2);
++      if (tMin > tMax) return false;
++    }
++  }
++  return tMax >= Math.max(0, tMin);
++}
++
++/**
++ * Check whether the forward ray from `shoulder` through `hand` intersects `targetRect`
++ * within `tolerance` (supports both 2D and 3D coordinates/boxes).
++ *
++ * Returns `{ ok, missDist, dir }`.
++ */
++export function checkPointingRay({ shoulder, hand, targetRect, tolerance = 0.08 } = {}) {
++  const fail = { ok: false, missDist: Infinity, dir: null };
++  if (shoulder == null || hand == null) return fail;
++  const s = toVec3(shoulder);
++  const h = toVec3(hand);
++  if (!s.every(Number.isFinite) || !h.every(Number.isFinite)) return fail;
++
++  const box = normalizeTargetBox(targetRect);
++  if (!box) return fail;
++
++  const dx = h[0] - s[0];
++  const dy = h[1] - s[1];
++  const dz = box.is3D ? h[2] - s[2] : 0;
++  const len = Math.hypot(dx, dy, dz);
++  if (!Number.isFinite(len) || len < 1e-6) return fail;
++
++  const dir = [dx / len, dy / len, dz / len];
++  const tol = Number.isFinite(Number(tolerance)) ? Math.max(0, Number(tolerance)) : 0.08;
++
++  if (raySlabIntersects(s, dir, box, box.is3D)) {
++    return {
++      ok: true,
++      missDist: 0,
++      dir: dir.map((v) => +v.toFixed(6)),
++    };
++  }
++
++  let best = pointToBoxDist(s[0], s[1], s[2], box);
++  const xs = [box.minX, box.maxX];
++  const ys = [box.minY, box.maxY];
++  const zs = box.is3D ? [box.minZ, box.maxZ] : [0];
++  for (const cx of xs) {
++    for (const cy of ys) {
++      for (const cz of zs) {
++        const tProj = Math.max(0, (cx - s[0]) * dir[0] + (cy - s[1]) * dir[1] + (box.is3D ? (cz - s[2]) * dir[2] : 0));
++        const px = s[0] + tProj * dir[0];
++        const py = s[1] + tProj * dir[1];
++        const pz = box.is3D ? s[2] + tProj * dir[2] : 0;
++        const d = pointToBoxDist(px, py, pz, box);
++        if (d < best) best = d;
++      }
++    }
++  }
++
++  if (box.is3D) {
++    // Also sample closest approach against box center/edges for skewed 3D rays
++    const edges = [
++      [[box.minX, box.minY, box.minZ], [box.maxX, box.minY, box.minZ]],
++      [[box.minX, box.maxY, box.minZ], [box.maxX, box.maxY, box.minZ]],
++      [[box.minX, box.minY, box.maxZ], [box.maxX, box.minY, box.maxZ]],
++      [[box.minX, box.maxY, box.maxZ], [box.maxX, box.maxY, box.maxZ]],
++      [[box.minX, box.minY, box.minZ], [box.minX, box.maxY, box.minZ]],
++      [[box.maxX, box.minY, box.minZ], [box.maxX, box.maxY, box.minZ]],
++      [[box.minX, box.minY, box.maxZ], [box.minX, box.maxY, box.maxZ]],
++      [[box.maxX, box.minY, box.maxZ], [box.maxX, box.maxY, box.maxZ]],
++      [[box.minX, box.minY, box.minZ], [box.minX, box.minY, box.maxZ]],
++      [[box.maxX, box.minY, box.minZ], [box.maxX, box.minY, box.maxZ]],
++      [[box.minX, box.maxY, box.minZ], [box.minX, box.maxY, box.maxZ]],
++      [[box.maxX, box.maxY, box.minZ], [box.maxX, box.maxY, box.maxZ]],
++    ];
++    for (const [a, b] of edges) {
++      const ex = b[0] - a[0];
++      const ey = b[1] - a[1];
++      const ez = b[2] - a[2];
++      const rx = s[0] - a[0];
++      const ry = s[1] - a[1];
++      const rz = s[2] - a[2];
++      const A = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
++      const B = dir[0] * ex + dir[1] * ey + dir[2] * ez;
++      const C = ex * ex + ey * ey + ez * ez;
++      const D = dir[0] * rx + dir[1] * ry + dir[2] * rz;
++      const E = ex * rx + ey * ry + ez * rz;
++      const denom = A * C - B * B;
++      let tRay = 0;
++      let uSeg = 0;
++      if (Math.abs(denom) > 1e-8) {
++        tRay = clamp((B * E - C * D) / denom, 0, Infinity);
++        uSeg = clamp((A * E - B * D) / denom, 0, 1);
++      } else {
++        uSeg = clamp(E / (C || 1), 0, 1);
++      }
++      tRay = Math.max(0, -(D - B * uSeg) / (A || 1));
++      uSeg = clamp((B * tRay + E) / (C || 1), 0, 1);
++      const qx = s[0] + tRay * dir[0];
++      const qy = s[1] + tRay * dir[1];
++      const qz = s[2] + tRay * dir[2];
++      const exP = a[0] + uSeg * ex;
++      const eyP = a[1] + uSeg * ey;
++      const ezP = a[2] + uSeg * ez;
++      const d = Math.hypot(qx - exP, qy - eyP, qz - ezP);
++      if (d < best) best = d;
++    }
++  }
++
++  return {
++    ok: Number.isFinite(best) && best <= tol,
++    missDist: Number.isFinite(best) ? +best.toFixed(6) : Infinity,
++    dir: dir.map((v) => +v.toFixed(6)),
++  };
++}
+diff --git a/styles/shared-2d/character2d.js b/styles/shared-2d/character2d.js
+index 7b8eb9a..5cc25a1 100644
+--- a/styles/shared-2d/character2d.js
++++ b/styles/shared-2d/character2d.js
+@@ -100,21 +100,22 @@ export function resolveInkStyle({ styleMode = "2d-sketch", faceStyle = null, moo
+   const stroke = isDarkMood ? "#140d1c" : "#24142b";
+   const inkRing = isDarkMood ? "rgba(20, 13, 28, 0.28)" : "rgba(36, 20, 43, 0.28)";
+   const darkRim = isDarkMood ? "rgba(180, 152, 224, 0.26)" : "rgba(196, 168, 224, 0.34)";
++  const isBeanFace = faceStyle === "bean";
+   return {
+     stroke,
+     inkRing,
+     darkRim,
+     inkW,
+     isDarkMood,
+-    isBean: faceStyle === "bean",
+-    outerW: 5.8 * inkW,
++    isBean: isBeanFace,
++    outerW: (isBeanFace ? 7.0 : 5.8) * inkW,
+     secondaryW: 3.8 * inkW,
+-    detailW: 3.0 * inkW,
++    detailW: (isBeanFace ? 2.9 : 3.0) * inkW,
+     foldW: 2.4 * inkW,
+     noseW: 3.2 * inkW,
+     browW: 3.0 * inkW,
+     lashW: 3.6 * inkW,
+-    ringW: 5.8 * inkW + 2.6 * inkW,
++    ringW: (isBeanFace ? 7.0 : 5.8) * inkW + 2.6 * inkW,
+   };
+ }
+ 
+@@ -2198,15 +2199,16 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
+           ctx.quadraticCurveTo(ex, eyeY - 2.5, ex - rx - 2, eyeY - 4);
+           ctx.closePath();
+           ctx.fill();
+-        } else if (expr === "neutral" || expr === "serious") {
+-          // Lidded half-disc deadpan eye (claude-animated-shorts signature)
++        } else if (expr === "serious") {
++          // Focused subtle upper lid (leave "neutral" alert and fully open!)
++          const lidY = eyeY - ry * 0.32;
+           ctx.fillStyle = skin;
+-          ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry + 1);
++          ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, Math.max(0, lidY - (eyeY - ry - 2)));
+           ctx.strokeStyle = stroke;
+           ctx.lineWidth = Math.max(2.0, detW * 0.85);
+           ctx.beginPath();
+-          ctx.moveTo(ex - rx - 1, eyeY - 1);
+-          ctx.lineTo(ex + rx + 1, eyeY - 1);
++          ctx.moveTo(ex - rx - 1, lidY);
++          ctx.lineTo(ex + rx + 1, lidY);
+           ctx.stroke();
+         }
+       } else if (expr === "angry") {
+@@ -6723,3 +6725,109 @@ export function drawCharacter2D(ctx, look, opts = {}) {
+     h: bh,
+   };
+ }
++
++/**
++ * Compute exact character rig geometry from the same formulas used by `drawCharacter2D`,
++ * in both local canvas units and 2D-in-3D billboard world meters (feet at y=0).
++ * Excludes hats, hair overhang, and transparent card padding so cameras and QA measure the true face.
++ */
++export const BILLBOARD_CARD_REF_HEIGHT_M = 2.45;
++export const BILLBOARD_CARD_REF_PX_H = 760;
++export const BILLBOARD_BASE_DRAW_SCALE = 1.25;
++export const POINT_FINGER_LEN_MULT = 1.65;
++
++export function computeCharacterRigMetrics(look, opts = {}) {
++  const body = look?.body || { height: 1.0, build: "regular", headScale: 1.0 };
++  const prof = BUILD_PROFILES[body.build] || BUILD_PROFILES.regular;
++  const effectiveFaceStyle = opts.faceStyle || look?.face?.style || null;
++  const isBean = effectiveFaceStyle === "bean";
++  const isSitting = opts.pose === "sitting" || opts.action === "sit_talk";
++  const isSideView = Boolean(opts.sideView);
++  const bodyHeight = Number.isFinite(Number(body.height)) && Number(body.height) > 0 ? Number(body.height) : 1.0;
++  const actorScale = Number.isFinite(Number(opts.actorScale)) && Number(opts.actorScale) > 0 ? Number(opts.actorScale) : 1.0;
++  const drawScale = Number.isFinite(Number(opts.drawScale)) && Number(opts.drawScale) > 0
++    ? Number(opts.drawScale)
++    : BILLBOARD_BASE_DRAW_SCALE;
++  const cardHeightM = Number.isFinite(Number(opts.cardHeightM)) && Number(opts.cardHeightM) > 0
++    ? Number(opts.cardHeightM)
++    : BILLBOARD_CARD_REF_HEIGHT_M;
++  const cardPxH = Number.isFinite(Number(opts.cardPxH)) && Number(opts.cardPxH) > 0
++    ? Number(opts.cardPxH)
++    : BILLBOARD_CARD_REF_PX_H;
++
++  const torsoW = isSideView ? Math.round(prof.torsoW * 0.56) : prof.torsoW;
++  const hipY = isSitting ? -105 : -158;
++  const torsoH = 136;
++  const shoulderY = hipY - torsoH + 18;
++  const armShoulderY = shoulderY + 11;
++  const shL = isSideView ? -4 : -torsoW / 2 + 3;
++  const shR = isSideView ? 4 : torsoW / 2 - 3;
++  const headScale = Number.isFinite(Number(body.headScale)) && Number(body.headScale) > 0 ? Number(body.headScale) : 1.0;
++  const headR = 64 * headScale * (isBean ? 1.05 : 1.0);
++  const headY = shoulderY - 22 - headR;
++  const eyeY = headY - (isBean ? 2 : 4);
++  const mouthY = headY + (isBean ? 22 : 24);
++  const upperLen = 50 + (prof.torsoW - 108) * 0.1;
++  const lowerLen = 48 + (prof.torsoW - 108) * 0.1;
++  const armReach = upperLen + lowerLen;
++  const handRadius = prof.limbW * 0.52;
++  const pointFingerLen = handRadius * POINT_FINGER_LEN_MULT;
++
++  // Convert local draw units -> world meters (origin at bottom-center feet)
++  const pxToM = bodyHeight * drawScale * actorScale * (cardHeightM / cardPxH);
++  const faceCenterY = -headY * pxToM;
++  // Face oval (strictly chin-to-forehead skin contour, excluding hat/hair)
++  const faceHeight = headR * (isBean ? 1.92 : 1.96) * pxToM;
++  const faceWidth = headR * (isBean ? 2.04 : 1.96) * pxToM;
++  const eyesCenterY = -eyeY * pxToM;
++  const eyesHalfH = headR * 0.24 * pxToM;
++  const eyesHalfW = headR * (isSideView ? 0.34 : 0.62) * pxToM;
++  const mouthCenterY = -mouthY * pxToM;
++  const mouthHalfH = headR * 0.14 * pxToM;
++  const mouthHalfW = headR * 0.30 * pxToM;
++
++  return {
++    isBean,
++    isSitting,
++    bodyHeight,
++    actorScale,
++    pxToM,
++    local: {
++      torsoW,
++      hipY,
++      torsoH,
++      shoulderY,
++      armShoulderY,
++      shL,
++      shR,
++      headR,
++      headY,
++      eyeY,
++      mouthY,
++      upperLen,
++      lowerLen,
++      armReach,
++      handRadius,
++      pointFingerLen,
++    },
++    world: {
++      faceCenterY,
++      faceHeight,
++      faceWidth,
++      eyesCenterY,
++      eyesHalfH,
++      eyesHalfW,
++      mouthCenterY,
++      mouthHalfH,
++      mouthHalfW,
++      shoulderY: -armShoulderY * pxToM,
++      leftShoulderX: shL * pxToM,
++      rightShoulderX: shR * pxToM,
++      upperLen: upperLen * pxToM,
++      lowerLen: lowerLen * pxToM,
++      armReach: armReach * pxToM,
++      handRadius: handRadius * pxToM,
++      pointFingerLen: pointFingerLen * pxToM,
++    },
++  };
++}
+diff --git a/tests/cinematic-camera-dof.test.mjs b/tests/cinematic-camera-dof.test.mjs
+index 083b4b7..5be84f4 100644
+--- a/tests/cinematic-camera-dof.test.mjs
++++ b/tests/cinematic-camera-dof.test.mjs
+@@ -66,8 +66,10 @@ test("preset geometry, fov, and dutch tilt match spec", () => {
+ 
+   const ecu = evaluate2d3dCamera("extreme-close-up", railCfg, 0.5, 0, bounds, null);
+   const ecuMinDist = computeMinSafeDistance(bounds, { fovDeg: 38, aspect: 1080 / 1920, cameraType: "extreme-close-up" });
+-  assert.ok(Math.abs(ecu.position[1] - (cy + 0.38)) < 1e-6);
+-  assert.ok(Math.abs(ecu.position[2] - (cz + Math.max(ecuMinDist * 0.58, 2.05))) < 1e-6);
++  assert.ok(ecu.cameraTrace && ecu.cameraTrace.predictedFaceRatio >= 0.70 && ecu.cameraTrace.predictedFaceRatio <= 0.96, `expected ECU face ratio in [0.70,0.96], got ${ecu.cameraTrace?.predictedFaceRatio}`);
++  assert.ok(ecu.cameraTrace.eyesInFrame === true);
++  assert.ok(Math.abs(ecu.position[2] - (cz + ecuMinDist)) < 1e-3);
++  assert.ok(ecu.position[2] < cz + 1.5, `expected tight ECU z < cz+1.5, got ${ecu.position[2]}`);
+   assert.equal(ecu.fov, 38);
+ 
+   const dutchL = evaluate2d3dCamera("dutch-left", railCfg, 0.5, 0, bounds, null);
+diff --git a/tests/compile-beats.test.mjs b/tests/compile-beats.test.mjs
+index 512bec4..2e0854d 100644
+--- a/tests/compile-beats.test.mjs
++++ b/tests/compile-beats.test.mjs
+@@ -202,3 +202,128 @@ test("CLI compile-beats writes compiled storyboard JSON", () => {
+     fs.rmSync(tmpDir, { recursive: true, force: true });
+   }
+ });
++
++test("compileBeatSheet forwards hudMode, screenMode, insertSvg, insertMotion, insertSfxText", () => {
++  const screenMode = { type: "cctv", peopleCount: 0, label: "CAM-01" };
++  const insertSfxText = { text: "ติ๊ก…", x: 82, y: 12 };
++  const sb = compileBeatSheet({
++    title: "Test Insert Forwarding",
++    setting: "convenience_store",
++    mood: "dread",
++    lighting: "night-fluorescent",
++    hudMode: "minimal",
++    cast: {
++      clerk: { character: "char_ton@1.0.0" },
++    },
++    beats: [
++      {
++        text: "ตีสามสิบเจ็ดนาที ร้านสะดวกซื้อเงียบสนิทจนได้ยินเสียงคอมเพรสเซอร์ตู้แช่",
++        screenMode,
++        emotion: "dread",
++      },
++      {
++        text: "บนเคาน์เตอร์มีกระดาษโน้ตเก่าๆ วางทับไว้ด้วยกฎข้อเดียวที่ไม่ควรฝ่าฝืน",
++        camera: "insert",
++        insertSvg: "assets/svg/note-rule.svg",
++        insertMotion: "slow-push",
++        insertSfxText,
++        emotion: "dread",
++      },
++    ],
++  });
++
++  assert.equal(sb.hudMode, "minimal");
++  assert.deepEqual(sb.shots[0].screenMode, screenMode);
++  assert.notEqual(sb.shots[0].screenMode, screenMode, "screenMode should be cloned");
++  assert.equal(sb.shots[1].insertSvg, "assets/svg/note-rule.svg");
++  assert.equal(sb.shots[1].insertMotion, "slow-push");
++  assert.deepEqual(sb.shots[1].insertSfxText, insertSfxText);
++  assert.notEqual(sb.shots[1].insertSfxText, insertSfxText, "insertSfxText should be cloned");
++});
++
++test("compileBeatSheet defaults shot.speaker to narrator in story mode and keeps explicit speaker", () => {
++  const sb = compileBeatSheet({
++    title: "Narrator Default Test",
++    setting: "forest_camp",
++    mood: "dread",
++    cast: {
++      ton: { character: "char_ton@1.0.0" },
++    },
++    beats: [
++      { text: "เสียงฝีเท้าดังขึ้นเบาๆ ข้างหน้าต่างโดยไม่มีใครพูดอะไรเลย" },
++      { text: "ใครอยู่ตรงนั้น ออกมาเดี๋ยวนี้นะ!", speaker: "ton", emotion: "angry" },
++    ],
++  });
++
++  assert.equal(sb.narrativeMode, "story");
++  assert.equal(sb.shots[0].speaker, "narrator");
++  assert.equal(sb.shots[1].speaker, "ton");
++});
++
++test("compileBeatSheet does not auto-inject cameraBeats onto insert or insertSvg shots", () => {
++  const longText =
++    "นี่คือประโยคเล่าเรื่องที่ยาวมากพอที่จะทำให้ระบบคอมไพล์ปกติสร้างการตัดกล้องอัตโนมัติในช็อตนี้ได้อย่างแน่นอน";
++  const sb = compileBeatSheet({
++    title: "Insert CameraBeats Guard",
++    setting: "convenience_store",
++    mood: "dread",
++    cast: {
++      clerk: { character: "char_ton@1.0.0" },
++    },
++    beats: [
++      { text: longText, camera: "wide-establish" },
++      { text: longText, camera: "insert" },
++      { text: longText, camera: "extreme-close-up", insertSvg: "assets/svg/receipt.svg" },
++    ],
++  });
++
++  assert.ok(Array.isArray(sb.shots[0].cameraBeats) && sb.shots[0].cameraBeats.length > 0);
++  assert.equal(sb.shots[1].cameraBeats, undefined);
++  assert.equal(sb.shots[2].cameraBeats, undefined);
++});
++
++test("compileBeatSheet defaults voice.provider to omnivoice with id narrator_male", () => {
++  const sb = compileBeatSheet({
++    title: "Voice Default Test",
++    setting: "forest_camp",
++    mood: "dread",
++    beats: [{ text: "ทดสอบเสียงพากย์เริ่มต้น" }],
++  });
++
++  assert.equal(sb.voice.provider, "omnivoice");
++  assert.equal(sb.voice.id, "narrator_male");
++});
++
++test("compileBeatSheet forwards and clones events and svgAnim", () => {
++  const events = [
++    { at: 0.22, type: "light-dip", dur: 0.08, intensity: 0.8 },
++    { at: 0.74, type: "spot-pulse", x: 52, y: 42, radius: 42, color: "#93c5fd" },
++  ];
++  const svgAnim = [
++    {
++      target: "#buyer-reveal",
++      prop: "opacity",
++      easing: "step",
++      keyframes: [
++        { at: 0, value: 0 },
++        { at: 0.52, value: 1 },
++      ],
++    },
++  ];
++  const sb = compileBeatSheet({
++    title: "Events And SvgAnim Forwarding",
++    setting: "convenience_store",
++    mood: "dread",
++    beats: [
++      { text: "ไฟตู้แช่กะพริบสามครั้ง", events },
++      { text: "ใบเสร็จปริ้นต์ออกมาเอง", camera: "insert", insertSvg: "assets/svg/receipt.svg", svgAnim },
++    ],
++  });
++
++  assert.deepEqual(sb.shots[0].events, events);
++  assert.notEqual(sb.shots[0].events, events, "events should be cloned");
++  assert.notEqual(sb.shots[0].events[0], events[0], "event items should be cloned");
++  assert.deepEqual(sb.shots[1].svgAnim, svgAnim);
++  assert.notEqual(sb.shots[1].svgAnim, svgAnim, "svgAnim should be cloned");
++  assert.notEqual(sb.shots[1].svgAnim[0], svgAnim[0], "svgAnim items should be cloned");
++});
+diff --git a/tests/story-genre-validate.test.mjs b/tests/story-genre-validate.test.mjs
+index 721aa17..feaf783 100644
+--- a/tests/story-genre-validate.test.mjs
++++ b/tests/story-genre-validate.test.mjs
+@@ -172,3 +172,115 @@ test("validateStoryboard rejects invalid insertSvg, insertMotion, and insertSfxT
+     assert.ok(badSfxItems.errors.some((e) => e.includes("insertSfxText[1].color")));
+   });
+ });
++
++test("validateStoryboard accepts valid shot.events and rejects invalid ones", () => {
++  const valid = validateStoryboard(
++    makeBaseStoryboard({
++      events: [
++        { type: "light-dip", at: 0.22, dur: 0.08, intensity: 0.8 },
++        { type: "blackout", at: 0.75, dur: 0.14, intensity: 0.92 },
++        { type: "zoom-punch", at: 0.55, dur: 0.25, amount: 0.06 },
++      ],
++    }),
++  );
++  assert.equal(valid.errors.length, 0, `valid events errors: ${valid.errors.join("; ")}`);
++
++  const notArray = validateStoryboard(makeBaseStoryboard({ events: "light-dip" }));
++  assert.ok(notArray.errors.some((e) => e.includes("events: must be an array")));
++
++  const badItems = validateStoryboard(
++    makeBaseStoryboard({
++      events: [
++        "bad",
++        { type: "lightning", at: 1.4, dur: "fast", intensity: Number.NaN, amount: Infinity },
++      ],
++    }),
++  );
++  assert.ok(badItems.errors.some((e) => e.includes("events[0]")));
++  assert.ok(badItems.errors.some((e) => e.includes("events[1].type")));
++  assert.ok(badItems.errors.some((e) => e.includes("events[1].at")));
++  assert.ok(badItems.errors.some((e) => e.includes("events[1].dur")));
++  assert.ok(badItems.errors.some((e) => e.includes("events[1].intensity")));
++  assert.ok(badItems.errors.some((e) => e.includes("events[1].amount")));
++});
++
++test("validateStoryboard accepts valid shot.svgAnim and rejects invalid ones", () => {
++  const valid = validateStoryboard(
++    makeBaseStoryboard({
++      svgAnim: [
++        {
++          target: "#buyer-reveal",
++          prop: "opacity",
++          easing: "step",
++          keyframes: [
++            { at: 0, value: 0 },
++            { at: 0.52, value: 1 },
++          ],
++        },
++        {
++          target: "#receipt",
++          prop: "y",
++          keyframes: [{ at: 0.2, value: -10 }],
++        },
++      ],
++    }),
++  );
++  assert.equal(valid.errors.length, 0, `valid svgAnim errors: ${valid.errors.join("; ")}`);
++
++  const notArray = validateStoryboard(makeBaseStoryboard({ svgAnim: {} }));
++  assert.ok(notArray.errors.some((e) => e.includes("svgAnim: must be an array")));
++
++  const badItems = validateStoryboard(
++    makeBaseStoryboard({
++      svgAnim: [
++        null,
++        { target: "", prop: "blur", easing: "bounce", keyframes: [] },
++        { target: "#ok", prop: "scale", keyframes: ["bad", { at: -0.1, value: 1.2 }] },
++      ],
++    }),
++  );
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[0]")));
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].target")));
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].prop")));
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].easing")));
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[1].keyframes")));
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[2].keyframes[0]")));
++  assert.ok(badItems.errors.some((e) => e.includes("svgAnim[2].keyframes[1].at")));
++});
++
++test("validateStoryboard emits non-blocking [tell-dont-show] warning when visual action lacks events/svgAnim/sfx", () => {
++  const warned = validateStoryboard(
++    makeBaseStoryboard({
++      t: "ไฟตู้แช่กะพริบสามครั้งก่อนเงียบไป",
++    }),
++  );
++  assert.equal(warned.errors.length, 0);
++  assert.ok(warned.warnings.some((w) => w.includes("[tell-dont-show]") && w.includes("กะพริบ")));
++
++  const withEvents = validateStoryboard(
++    makeBaseStoryboard({
++      t: "ไฟตู้แช่กะพริบสามครั้งก่อนเงียบไป",
++      events: [{ type: "light-dip", at: 0.25 }],
++    }),
++  );
++  assert.equal(withEvents.errors.length, 0);
++  assert.ok(!withEvents.warnings.some((w) => w.includes("[tell-dont-show]")));
++
++  const withSvgAnim = validateStoryboard(
++    makeBaseStoryboard({
++      t: "จู่ๆ ก็มีมือโผล่ออกมาจากความมืด",
++      svgAnim: [{ target: "#hand", prop: "opacity", keyframes: [{ at: 0, value: 0 }, { at: 0.5, value: 1 }] }],
++    }),
++  );
++  assert.equal(withSvgAnim.errors.length, 0);
++  assert.ok(!withSvgAnim.warnings.some((w) => w.includes("[tell-dont-show]")));
++
++  const withSfx = validateStoryboard(
++    makeBaseStoryboard({
++      t: "เสียงปิดประตูดังสนั่นกลางดึก",
++      sfx: "thud@0.3",
++    }),
++  );
++  assert.equal(withSfx.errors.length, 0);
++  assert.ok(!withSfx.warnings.some((w) => w.includes("[tell-dont-show]")));
++});

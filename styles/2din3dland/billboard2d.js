@@ -379,6 +379,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
     const lightAngle = Number.isFinite(Number(drawOpts.lightAngle)) ? Number(drawOpts.lightAngle) : 0.6;
     const submerge = Number.isFinite(Number(drawOpts.submerge)) ? Math.max(0, Math.min(0.75, Number(drawOpts.submerge))) : 0;
     const ik = drawOpts.ik?.active ? drawOpts.ik : null;
+    const acting = drawOpts.acting?.active ? drawOpts.acting : null;
 
     const effExprKey = expression || look?.face?.expression || "neutral";
     if (lastExpressionKey !== null && effExprKey !== lastExpressionKey && !NO_BLINK_EXPRESSIONS.has(effExprKey)) {
@@ -413,6 +414,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
       !talking &&
       !action &&
       !ik &&
+      !acting &&
       pose === "idle" &&
       !isMoving &&
       !inVehicle &&
@@ -439,7 +441,10 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
       : "none";
     const qLean = Math.round(leanDeg * 2) / 2;
     const qShrug = Math.round(shoulderShrug * 20) / 20;
-    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${back3q}|${qLean}|${qShrug}|${facingDir}|${isMoving}|${qStride}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}`;
+    const qAct = acting
+      ? `|${acting.phase}:${Math.round(Number(acting.hipShiftX || 0) * 200)}:${Math.round(Number(acting.torsoLeanOffset || 0) * 120)}:${Math.round(Number(acting.headTiltOffset || 0) * 120)}:${Math.round(Number(acting.shoulderTilt || 0) * 120)}:${Math.round(Number(acting.shoulderLift || 0) * 200)}:${Math.round(Number(acting.ikWeight || 0) * 60)}:${Math.round(Number(acting.freeArmSway || 0) * 60)}:${Math.round(Number(acting.freeArmDrop || 0) * 60)}:${Math.round(Number(acting.squashY || 1) * 200)}:${Math.round(Number(acting.browLift || 0) * 60)}:${Math.round(Number(acting.mouthCorner || 0) * 60)}:${Math.round(Number(acting.gazeBiasX || 0) * 40)}:${Math.round(Number(acting.gazeBiasY || 0) * 40)}`
+      : "";
+    const sig = `${activeTier}|${pose}|${action}|${hold}|${expression}|${lookAt}|${talking}|${qa}|${mood}|${qp}|${qap}|${qt}|${styleMode}|${in3D}|${inVehicle}|${frontView}|${sideView}|${back3q}|${qLean}|${qShrug}|${facingDir}|${isMoving}|${qStride}|${noSlide}|${silhouette}|${indicator}|${holdHandsSide}|${holdHand}|${faceStyle}|${qink}|${qhr}|${qlAng}|${qSub}|${forceBlinkCover}|${qIk}${qAct}`;
 
     if (sig !== lastDrawSig) {
       lastDrawSig = sig;
@@ -485,6 +490,7 @@ export function createBillboardActor(THREE, actorId, look, seed = 1, opts = {}) 
         forceBlinkCover,
         submerge,
         ik,
+        acting,
       });
       texture.image = activeCanvas;
       texture.needsUpdate = true;

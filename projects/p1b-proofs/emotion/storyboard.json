@@ -1,0 +1,181 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "character-emotion-proof",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 104,
+  "style": "2din3dland",
+  "mood": "calm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural"
+  },
+  "music": {
+    "mood": "none",
+    "level": 0
+  },
+  "cast": {
+    "actor": {
+      "character": "char_ton",
+      "outfit": "outfit_casual_hoodie",
+      "faceStyle": "bean",
+      "actingStyle": "natural"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1_calm_knock",
+      "key": "s1",
+      "t": "",
+      "sec": 2.2,
+      "silent": true,
+      "talking": false,
+      "sfx": "knock@0.82",
+      "show": "Calm idle leading into sudden knock sound cue",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "neutral",
+          "lookAt": "camera",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    },
+    {
+      "id": "s2_freeze_sting",
+      "key": "s2",
+      "t": "",
+      "sec": 1.8,
+      "silent": true,
+      "talking": false,
+      "sfx": "sting@0.06",
+      "show": "Sudden sting cue: hand freezes in shock",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "shocked",
+          "expression": "shock",
+          "lookAt": "camera",
+          "actingStyle": "expressive",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    },
+    {
+      "id": "s3_eye_dart",
+      "key": "s3",
+      "t": "",
+      "sec": 2.0,
+      "silent": true,
+      "talking": false,
+      "show": "Eye darts right in alert pause",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "scared",
+          "lookAt": "right",
+          "actingStyle": "expressive",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    },
+    {
+      "id": "s4_head_turn",
+      "key": "s4",
+      "t": "",
+      "sec": 2.0,
+      "silent": true,
+      "talking": false,
+      "show": "Head turns toward source",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "serious",
+          "lookAt": "left",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed",
+          "sequence": [
+            {
+              "action": "turn_to",
+              "angle": -0.65,
+              "start": 0.0,
+              "end": 0.65
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s5_force_neutral",
+      "key": "s5",
+      "t": "",
+      "sec": 2.0,
+      "silent": true,
+      "talking": false,
+      "show": "Composes and forces deadpan neutral face",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "neutral",
+          "lookAt": "camera",
+          "actingStyle": "deadpan",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    }
+  ]
+}

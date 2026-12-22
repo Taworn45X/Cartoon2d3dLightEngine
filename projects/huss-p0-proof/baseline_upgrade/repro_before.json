@@ -1,0 +1,251 @@
+{
+  "project": "projects/huss-p0-proof/storyboard.json",
+  "timestamp": "2026-12-21T15:56:11.744Z",
+  "checks": [
+    {
+      "code": "IK-HUSS-S2",
+      "ok": false,
+      "detail": {
+        "shot": "s2",
+        "hasLayoutTargets": false,
+        "targetSource": "none",
+        "fgOverlay": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left"
+        },
+        "targetRect": null,
+        "shoulderNorm": null,
+        "handNorm": null,
+        "fingertipNorm": null,
+        "aimAngle2D": null,
+        "ray2D": {
+          "ok": false,
+          "missDist": null,
+          "intersected": false,
+          "reason": "Missing normalized shoulder/hand or targetRect"
+        }
+      }
+    },
+    {
+      "code": "SUB-01-HUSS-S2",
+      "ok": true,
+      "detail": {
+        "subtitles": [
+          {
+            "x": 0.1326316550925926,
+            "y": 0.3489583333333333,
+            "w": 0.1976996527777778,
+            "h": 0.0251220703125,
+            "text": ""
+          }
+        ],
+        "target": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left"
+        },
+        "violations": []
+      }
+    },
+    {
+      "code": "CAM-01-9x16",
+      "ok": false,
+      "detail": {
+        "shot": "s7",
+        "faceRect": {
+          "x": 0.3091111111111111,
+          "y": 0.428703125,
+          "w": 0.38177777777777777,
+          "h": 0.21474479166666666
+        },
+        "eyesRect": {
+          "x": 0.36983333333333335,
+          "y": 0.4921510416666666,
+          "w": 0.26033333333333336,
+          "h": 0.05857291666666666
+        },
+        "framing": {
+          "ok": false,
+          "heightRatio": 0.21474479166666666,
+          "expectedRange": [
+            0.7,
+            1.1
+          ],
+          "reason": "Face height ratio 0.215 is too small for \"extreme-close-up\" (expected 0.70-1.10)."
+        },
+        "eyesVisible": {
+          "ok": true,
+          "visibleRatio": 1
+        }
+      }
+    },
+    {
+      "code": "CAM-03-STABLE",
+      "ok": true,
+      "detail": {
+        "ratios": [
+          0.2147,
+          0.2147,
+          0.2147,
+          0.2147,
+          0.2147
+        ],
+        "spread": 0
+      }
+    },
+    {
+      "code": "IK-03-SEEK-ISOLATION",
+      "ok": true,
+      "detail": {
+        "s7FgAfterS2": null,
+        "s2FgAfterS7": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left"
+        }
+      }
+    },
+    {
+      "code": "CAM-01-16x9",
+      "ok": false,
+      "detail": {
+        "faceRect": {
+          "x": 0.43960416666666663,
+          "y": 0.4287037037037037,
+          "w": 0.12079166666666666,
+          "h": 0.21475
+        },
+        "eyesRect": {
+          "x": 0.45881249999999996,
+          "y": 0.4921481481481481,
+          "w": 0.082375,
+          "h": 0.05857407407407407
+        },
+        "framing": {
+          "ok": false,
+          "heightRatio": 0.21475,
+          "expectedRange": [
+            0.7,
+            1.1
+          ],
+          "reason": "Face height ratio 0.215 is too small for \"extreme-close-up\" (expected 0.70-1.10)."
+        },
+        "eyesVisible": {
+          "ok": true,
+          "visibleRatio": 1
+        }
+      }
+    },
+    {
+      "code": "IK-01-top-left",
+      "ok": false,
+      "detail": {
+        "side": "left",
+        "vAlign": "top",
+        "targetRect": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left"
+        },
+        "shoulder": null,
+        "hand": null,
+        "fingertip": null,
+        "aimAngle2D": null,
+        "ray2D": {
+          "ok": false,
+          "missDist": null,
+          "intersected": false,
+          "reason": "Missing normalized points"
+        }
+      }
+    },
+    {
+      "code": "IK-01-top-right",
+      "ok": false,
+      "detail": {
+        "side": "right",
+        "vAlign": "top",
+        "targetRect": {
+          "x": 0.57,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "right"
+        },
+        "shoulder": null,
+        "hand": null,
+        "fingertip": null,
+        "aimAngle2D": null,
+        "ray2D": {
+          "ok": false,
+          "missDist": null,
+          "intersected": false,
+          "reason": "Missing normalized points"
+        }
+      }
+    },
+    {
+      "code": "IK-01-bottom-left",
+      "ok": false,
+      "detail": {
+        "side": "left",
+        "vAlign": "bottom",
+        "targetRect": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left"
+        },
+        "shoulder": null,
+        "hand": null,
+        "fingertip": null,
+        "aimAngle2D": null,
+        "ray2D": {
+          "ok": false,
+          "missDist": null,
+          "intersected": false,
+          "reason": "Missing normalized points"
+        }
+      }
+    },
+    {
+      "code": "IK-01-bottom-right",
+      "ok": false,
+      "detail": {
+        "side": "right",
+        "vAlign": "bottom",
+        "targetRect": {
+          "x": 0.57,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "right"
+        },
+        "shoulder": null,
+        "hand": null,
+        "fingertip": null,
+        "aimAngle2D": null,
+        "ray2D": {
+          "ok": false,
+          "missDist": null,
+          "intersected": false,
+          "reason": "Missing normalized points"
+        }
+      }
+    }
+  ],
+  "summary": {
+    "pass": 3,
+    "fail": 7
+  }
+}

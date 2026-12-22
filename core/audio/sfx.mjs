@@ -194,6 +194,28 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
   });
 
   const windowByKey = new Map(windows.map((w) => [w.shot.key, w]));
+  const seenCueKeys = new Set();
+  const pushDedupedCue = (cue) => {
+    const key = `${cue.name}@${Number(cue.t).toFixed(3)}`;
+    if (seenCueKeys.has(key)) return;
+    seenCueKeys.add(key);
+    cues.push(cue);
+  };
+
+  const parseSfxSpec = (rawSpec) => {
+    const [head, panSpec = ""] = String(rawSpec).split("|");
+    const [name, off = ""] = head.split("@");
+    const [panStr, gainStr] = panSpec.split("*");
+    const pan = !panStr
+      ? 0
+      : panStr === "L"
+        ? -0.7
+        : panStr === "R"
+          ? 0.7
+          : Math.max(-1, Math.min(1, Number(panStr) || 0));
+    const gainMul = gainStr !== undefined ? Number(gainStr) || 1 : 1;
+    return { name, off, pan, gainMul };
+  };
 
   storyboard.shots.forEach((shot, idx) => {
     const win = windowByKey.get(shot.key) || windows[idx] || null;
@@ -203,8 +225,7 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
     if (shot.sfx) {
       const specs = Array.isArray(shot.sfx) ? shot.sfx : [shot.sfx];
       for (const rawSpec of specs) {
-        const [head, panSpec = ""] = String(rawSpec).split("|");
-        const [name, off = ""] = head.split("@");
+        const { name, off, pan, gainMul } = parseSfxSpec(rawSpec);
         if (!SOUNDS[name]) {
           throw new Error(`Shot "${shot.key}": unknown sfx "${name}". Allowed: ${Object.keys(SOUNDS).join(", ")}`);
         }
@@ -222,11 +243,7 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
           t = chunk.start + Number(off || 0);
         }
 
-        const [panStr, gainStr] = panSpec.split("*");
-        const pan = !panStr ? 0 : panStr === "L" ? -0.7 : panStr === "R" ? 0.7 : Math.max(-1, Math.min(1, Number(panStr) || 0));
-        const gainMul = gainStr !== undefined ? Number(gainStr) || 1 : 1;
-
-        cues.push({
+        pushDedupedCue({
           t: +Math.max(0, t).toFixed(3),
           name,
           pan,
@@ -241,6 +258,27 @@ export function resolveSfxCues(storyboard, timing, windows = buildShotWindows(st
     const windowEnd = win ? win.windowEnd : (chunk ? chunk.end : windowStart + 3);
     const shotDuration = Math.max(0.05, windowEnd - windowStart);
     const clampCueTime = (val) => +Math.max(0, Math.min(windowEnd, val)).toFixed(3);
+
+    // Bridge v2 shot.events[].sfx into mixer cues at start + at * (end - start)
+    if (Array.isArray(shot.events)) {
+      for (const ev of shot.events) {
+        if (!ev || typeof ev.sfx !== "string" || !ev.sfx.trim()) continue;
+        const { name, pan, gainMul } = parseSfxSpec(ev.sfx.trim());
+        if (!SOUNDS[name]) {
+          throw new Error(`Shot "${shot.key}": unknown event sfx "${name}". Allowed: ${Object.keys(SOUNDS).join(", ")}`);
+        }
+        const atNorm = Math.max(0, Math.min(1, Number(ev.at ?? 0) || 0));
+        const t = clampCueTime(windowStart + atNorm * (windowEnd - windowStart));
+        explicitNames.add(name);
+        pushDedupedCue({
+          t,
+          name,
+          pan,
+          gain: +(SOUNDS[name].gain * gainMul).toFixed(3),
+          why: `${shot.key} (event:${ev.type || "event"}:${ev.sfx.trim()})`,
+        });
+      }
+    }
 
     const hudCards = [shot.statCard, shot.rankCard, shot.factToast].filter(
       (c) => c && typeof c === "object" && !Array.isArray(c)

@@ -100,21 +100,22 @@ export function resolveInkStyle({ styleMode = "2d-sketch", faceStyle = null, moo
   const stroke = isDarkMood ? "#140d1c" : "#24142b";
   const inkRing = isDarkMood ? "rgba(20, 13, 28, 0.28)" : "rgba(36, 20, 43, 0.28)";
   const darkRim = isDarkMood ? "rgba(180, 152, 224, 0.26)" : "rgba(196, 168, 224, 0.34)";
+  const isBeanFace = faceStyle === "bean";
   return {
     stroke,
     inkRing,
     darkRim,
     inkW,
     isDarkMood,
-    isBean: faceStyle === "bean",
-    outerW: 5.8 * inkW,
+    isBean: isBeanFace,
+    outerW: (isBeanFace ? 7.0 : 5.8) * inkW,
     secondaryW: 3.8 * inkW,
-    detailW: 3.0 * inkW,
+    detailW: (isBeanFace ? 2.9 : 3.0) * inkW,
     foldW: 2.4 * inkW,
     noseW: 3.2 * inkW,
     browW: 3.0 * inkW,
     lashW: 3.6 * inkW,
-    ringW: 5.8 * inkW + 2.6 * inkW,
+    ringW: (isBeanFace ? 7.0 : 5.8) * inkW + 2.6 * inkW,
   };
 }
 
@@ -2022,7 +2023,20 @@ function drawBeanTaperedBrow(ctx, x0, y0, cx, cy, x1, y1, color, baseW = 3.2) {
   ctx.restore();
 }
 
-function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed, isBean = false, ink = null, forceBlinkCover = 0 }) {
+function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift, isSideView = false, expr, face, skin = "#f5cfb0", hairColor, stroke, talking, speechAmp, t, ph, seed, isBean = false, ink = null, forceBlinkCover = 0, acting = null }) {
+  const actOn = Boolean(acting?.active);
+  const actBrowLiftPx = actOn && Number.isFinite(Number(acting.browLift))
+    ? Math.max(-1, Math.min(1, Number(acting.browLift))) * 7
+    : 0;
+  const actMouthCornerPx = actOn && Number.isFinite(Number(acting.mouthCorner))
+    ? Math.max(-1, Math.min(1, Number(acting.mouthCorner))) * 5
+    : 0;
+  const actGazeX = actOn && Number.isFinite(Number(acting.gazeBiasX))
+    ? Math.max(-1, Math.min(1, Number(acting.gazeBiasX))) * 3.2
+    : 0;
+  const actGazeY = actOn && Number.isFinite(Number(acting.gazeBiasY))
+    ? Math.max(-1, Math.min(1, Number(acting.gazeBiasY))) * 2.2
+    : 0;
   const baseLidCover = !["shock", "pop", "surprised", "cool", "sleepy"].includes(expr)
     ? computeBlinkLidCover(t, seed)
     : 0;
@@ -2130,8 +2144,8 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
               : expr === "whistle"
                 ? 2.2
                 : Math.max(-4.8, Math.min(4.8, lookShift * 0.42)));
-      const gazeX = isSideView ? rawGazeX * eyeScaleX : rawGazeX;
-      const gazeY = expr === "whistle" || expr === "side" ? -1.5 : 1;
+      const gazeX = Math.max(-5.5, Math.min(5.5, (isSideView ? rawGazeX * eyeScaleX : rawGazeX) + actGazeX));
+      const gazeY = Math.max(-3.5, Math.min(3.5, (expr === "whistle" || expr === "side" ? -1.5 : 1) + actGazeY));
       const irisR = expr === "pop"
         ? 3.5
         : expr === "shock"
@@ -2198,15 +2212,16 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
           ctx.quadraticCurveTo(ex, eyeY - 2.5, ex - rx - 2, eyeY - 4);
           ctx.closePath();
           ctx.fill();
-        } else if (expr === "neutral" || expr === "serious") {
-          // Lidded half-disc deadpan eye (claude-animated-shorts signature)
+        } else if (expr === "serious") {
+          // Focused subtle upper lid (leave "neutral" alert and fully open!)
+          const lidY = eyeY - ry * 0.32;
           ctx.fillStyle = skin;
-          ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, ry + 1);
+          ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, Math.max(0, lidY - (eyeY - ry - 2)));
           ctx.strokeStyle = stroke;
           ctx.lineWidth = Math.max(2.0, detW * 0.85);
           ctx.beginPath();
-          ctx.moveTo(ex - rx - 1, eyeY - 1);
-          ctx.lineTo(ex + rx + 1, eyeY - 1);
+          ctx.moveTo(ex - rx - 1, lidY);
+          ctx.lineTo(ex + rx + 1, lidY);
           ctx.stroke();
         }
       } else if (expr === "angry") {
@@ -2284,39 +2299,40 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
 
     // Expression-aware Eyebrows (tapered smooth curved brows in bean mode)
     const browHalfW = isSideView ? (isFarSideEye ? 6.5 : 9) : 11;
+    const bEyeY = eyeY - actBrowLiftPx;
     if (isBean) {
       const innerSign = isSideView ? (sx < 0 ? 1 : -1) : -sx;
       const outerSign = -innerSign;
       const xIn = ex + innerSign * browHalfW;
       const xOut = ex + outerSign * browHalfW;
       if (expr === "happy" || expr === "whistle") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 19, ex, eyeY - 26, xOut, eyeY - 20, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 19, ex, bEyeY - 26, xOut, bEyeY - 20, hairColor, browBaseW);
       } else if (expr === "sad" || expr === "cry") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 21.5, ex, eyeY - 20.5, xOut, eyeY - 15.5, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 21.5, ex, bEyeY - 20.5, xOut, bEyeY - 15.5, hairColor, browBaseW);
       } else if (expr === "angry") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 15.5, ex, eyeY - 19.5, xOut, eyeY - 23.5, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 15.5, ex, bEyeY - 19.5, xOut, bEyeY - 23.5, hairColor, browBaseW);
       } else if (expr === "surprised" || expr === "shock" || expr === "pop") {
         const liftY = expr === "pop" ? 25 : 23;
-        drawBeanTaperedBrow(ctx, xIn, eyeY - liftY, ex, eyeY - (liftY + 7), xOut, eyeY - liftY, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - liftY, ex, bEyeY - (liftY + 7), xOut, bEyeY - liftY, hairColor, browBaseW);
       } else if (expr === "scared") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 24.5, ex, eyeY - 25, xOut, eyeY - 18, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 24.5, ex, bEyeY - 25, xOut, bEyeY - 18, hairColor, browBaseW);
       } else if (expr === "curious") {
         const lift = sx > 0 ? -5 : 1;
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 19 + lift, ex, eyeY - 23 + lift * 1.3, xOut, eyeY - 19 + lift, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 19 + lift, ex, bEyeY - 23 + lift * 1.3, xOut, bEyeY - 19 + lift, hairColor, browBaseW);
       } else if (expr === "serious") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 15, ex, eyeY - 17, xOut, eyeY - 16, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 15, ex, bEyeY - 17, xOut, bEyeY - 16, hairColor, browBaseW);
       } else if (expr === "smug" || expr === "side") {
         if (sx > 0) {
-          drawBeanTaperedBrow(ctx, xIn, eyeY - 22, ex, eyeY - 27, xOut, eyeY - 21, hairColor, browBaseW);
+          drawBeanTaperedBrow(ctx, xIn, bEyeY - 22, ex, bEyeY - 27, xOut, bEyeY - 21, hairColor, browBaseW);
         } else {
-          drawBeanTaperedBrow(ctx, xIn, eyeY - 16, ex, eyeY - 18.5, xOut, eyeY - 15.5, hairColor, browBaseW);
+          drawBeanTaperedBrow(ctx, xIn, bEyeY - 16, ex, bEyeY - 18.5, xOut, bEyeY - 15.5, hairColor, browBaseW);
         }
       } else if (expr === "cool") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 17.5, ex, eyeY - 21, xOut, eyeY - 17.5, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 17.5, ex, bEyeY - 21, xOut, bEyeY - 17.5, hairColor, browBaseW);
       } else if (expr === "tired" || expr === "sleepy") {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 18, ex, eyeY - 17.5, xOut, eyeY - 13, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 18, ex, bEyeY - 17.5, xOut, bEyeY - 13, hairColor, browBaseW);
       } else {
-        drawBeanTaperedBrow(ctx, xIn, eyeY - 19, ex, eyeY - 23, xOut, eyeY - 19.5, hairColor, browBaseW);
+        drawBeanTaperedBrow(ctx, xIn, bEyeY - 19, ex, bEyeY - 23, xOut, bEyeY - 19.5, hairColor, browBaseW);
       }
     } else {
       ctx.strokeStyle = hairColor;
@@ -2324,45 +2340,45 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
       ctx.lineCap = "round";
       ctx.beginPath();
       if (expr === "happy" || expr === "whistle") {
-        ctx.moveTo(ex - browHalfW, eyeY - 19);
-        ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 19);
+        ctx.moveTo(ex - browHalfW, bEyeY - 19);
+        ctx.quadraticCurveTo(ex, bEyeY - 25, ex + browHalfW, bEyeY - 19);
       } else if (expr === "sad" || expr === "cry") {
-        ctx.moveTo(ex - browHalfW, eyeY - 18 - sx * 3.5);
-        ctx.lineTo(ex + browHalfW, eyeY - 18 + sx * 3.5);
+        ctx.moveTo(ex - browHalfW, bEyeY - 18 - sx * 3.5);
+        ctx.lineTo(ex + browHalfW, bEyeY - 18 + sx * 3.5);
       } else if (expr === "angry") {
-        ctx.moveTo(ex - browHalfW, eyeY - 19 + sx * 4.5);
-        ctx.lineTo(ex + browHalfW, eyeY - 19 - sx * 4.5);
+        ctx.moveTo(ex - browHalfW, bEyeY - 19 + sx * 4.5);
+        ctx.lineTo(ex + browHalfW, bEyeY - 19 - sx * 4.5);
       } else if (expr === "surprised" || expr === "shock" || expr === "pop") {
         const liftY = expr === "pop" ? 25 : 23;
-        ctx.moveTo(ex - browHalfW, eyeY - liftY);
-        ctx.quadraticCurveTo(ex, eyeY - (liftY + 7), ex + browHalfW, eyeY - liftY);
+        ctx.moveTo(ex - browHalfW, bEyeY - liftY);
+        ctx.quadraticCurveTo(ex, bEyeY - (liftY + 7), ex + browHalfW, bEyeY - liftY);
       } else if (expr === "scared") {
-        ctx.moveTo(ex - browHalfW, eyeY - 21 - sx * 4);
-        ctx.quadraticCurveTo(ex, eyeY - 25, ex + browHalfW, eyeY - 21 + sx * 4);
+        ctx.moveTo(ex - browHalfW, bEyeY - 21 - sx * 4);
+        ctx.quadraticCurveTo(ex, bEyeY - 25, ex + browHalfW, bEyeY - 21 + sx * 4);
       } else if (expr === "curious") {
         const lift = sx > 0 ? -5 : 1;
-        ctx.moveTo(ex - browHalfW, eyeY - 19 + lift);
-        ctx.quadraticCurveTo(ex, eyeY - 22 + lift * 1.3, ex + browHalfW, eyeY - 19 + lift);
+        ctx.moveTo(ex - browHalfW, bEyeY - 19 + lift);
+        ctx.quadraticCurveTo(ex, bEyeY - 22 + lift * 1.3, ex + browHalfW, bEyeY - 19 + lift);
       } else if (expr === "serious") {
-        ctx.moveTo(ex - browHalfW, eyeY - 14);
-        ctx.lineTo(ex + browHalfW, eyeY - 14);
+        ctx.moveTo(ex - browHalfW, bEyeY - 14);
+        ctx.lineTo(ex + browHalfW, bEyeY - 14);
       } else if (expr === "smug" || expr === "side") {
         if (sx > 0) {
-          ctx.moveTo(ex - browHalfW, eyeY - 22);
-          ctx.quadraticCurveTo(ex, eyeY - 27, ex + browHalfW, eyeY - 21);
+          ctx.moveTo(ex - browHalfW, bEyeY - 22);
+          ctx.quadraticCurveTo(ex, bEyeY - 27, ex + browHalfW, bEyeY - 21);
         } else {
-          ctx.moveTo(ex - browHalfW, eyeY - 16);
-          ctx.lineTo(ex + browHalfW, eyeY - 15);
+          ctx.moveTo(ex - browHalfW, bEyeY - 16);
+          ctx.lineTo(ex + browHalfW, bEyeY - 15);
         }
       } else if (expr === "cool") {
-        ctx.moveTo(ex - browHalfW, eyeY - 17);
-        ctx.quadraticCurveTo(ex, eyeY - 20, ex + browHalfW, eyeY - 17);
+        ctx.moveTo(ex - browHalfW, bEyeY - 17);
+        ctx.quadraticCurveTo(ex, bEyeY - 20, ex + browHalfW, bEyeY - 17);
       } else if (expr === "tired" || expr === "sleepy") {
-        ctx.moveTo(ex - browHalfW, eyeY - 15 - sx * 3);
-        ctx.lineTo(ex + browHalfW, eyeY - 15 + sx * 3);
+        ctx.moveTo(ex - browHalfW, bEyeY - 15 - sx * 3);
+        ctx.lineTo(ex + browHalfW, bEyeY - 15 + sx * 3);
       } else {
-        ctx.moveTo(ex - browHalfW, eyeY - 19);
-        ctx.lineTo(ex + browHalfW, eyeY - 19);
+        ctx.moveTo(ex - browHalfW, bEyeY - 19);
+        ctx.lineTo(ex + browHalfW, bEyeY - 19);
       }
       ctx.stroke();
     }
@@ -2512,7 +2528,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   } else if (expr === "curious") {
     ctx.beginPath();
     ctx.moveTo(mouthX - 8, mouthY + 2);
-    ctx.quadraticCurveTo(mouthX + 2, mouthY + 4, mouthX + 10, mouthY - 2);
+    ctx.quadraticCurveTo(mouthX + 2, mouthY + 4 + actMouthCornerPx * 0.2, mouthX + 10, mouthY - 2 - actMouthCornerPx * 0.5);
     ctx.stroke();
   } else if (expr === "side") {
     ctx.beginPath();
@@ -2532,7 +2548,7 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
   } else if (expr === "smug" || expr === "cool") {
     ctx.beginPath();
     ctx.moveTo(mouthX - 10, mouthY + 2);
-    ctx.quadraticCurveTo(mouthX + 2, mouthY + 4, mouthX + 13, mouthY - 5);
+    ctx.quadraticCurveTo(mouthX + 2, mouthY + 4, mouthX + 13, mouthY - 5 - actMouthCornerPx * 0.5);
     ctx.stroke();
   } else if (expr === "tired") {
     ctx.beginPath();
@@ -2545,8 +2561,10 @@ function drawFaceExpression(ctx, { headY, headR, eyeY, mouthX, mouthY, lookShift
     ctx.fill();
     ctx.stroke();
   } else {
+    // Genuinely neutral/deadpan closed mouth (flat line, no unintended smiling arc).
     ctx.beginPath();
-    ctx.arc(mouthX, mouthY - 4, 13, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.moveTo(mouthX - 10, mouthY + 2 - actMouthCornerPx * 0.45);
+    ctx.quadraticCurveTo(mouthX, mouthY + 2 + actMouthCornerPx * 0.45, mouthX + 10, mouthY + 2 - actMouthCornerPx * 0.45);
     ctx.stroke();
   }
 }
@@ -4233,6 +4251,7 @@ function drawHeadAndBeanFace(ctx, {
   ink,
   lightAngle = 0.6,
   forceBlinkCover = 0,
+  acting = null,
 }) {
   const outerW = ink.outerW;
   const secW = ink.secondaryW;
@@ -4426,6 +4445,7 @@ function drawHeadAndBeanFace(ctx, {
       isBean,
       ink,
       forceBlinkCover,
+      acting,
     });
   }
 
@@ -4981,6 +5001,15 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   ctx.save();
   ctx.translate(x + dx + shockShake, y + dy + cheerBob + (isRunning ? 0 : walkBob));
   ctx.scale(hScale * facingSign, hScale);
+  const actOffsets = computeActingLocalOffsets(opts.acting, {
+    facingDir: facingSign,
+    torsoW: drawProf.torsoW,
+    allowContrapposto: !isSitting && !isRunning && !isWalking && !opts.inVehicle && bodyFallRot === 0,
+  });
+  if (actOffsets.active) {
+    // Squash/stretch anchored at feet (y = 0) so feet stay firmly planted.
+    ctx.scale(actOffsets.stretchX, actOffsets.squashY);
+  }
 
   // Soft ground shadow (subtly shrinks when bouncing upward during stride or airborne launch; hidden in 3D billboard & car/moto mount)
   if (!opts.in3D && opts.inVehicle !== "car" && opts.inVehicle !== "moto") {
@@ -5419,8 +5448,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         };
       }
       if (!isWalking && !isRunning && !(isSneak && isSideView)) {
-        const hx = isSideView ? side * 2 : side * legSpread;
-        const fx = isSideView ? (side < 0 ? -8 : 6) : hx + side * 6;
+        const hx = (isSideView ? side * 2 : side * legSpread) + actOffsets.hipShiftLocalX;
+        const fx = isSideView ? (side < 0 ? -8 : 6) : side * legSpread + side * 6;
         return {
           hipX: hx,
           footX: fx,
@@ -5580,8 +5609,12 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   if (leanDeg !== 0) {
     torsoLean += (leanDeg * Math.PI) / 180;
   }
+  if (actOffsets.active) {
+    torsoLean += actOffsets.torsoLeanRad;
+    headTilt += actOffsets.headTiltRad;
+  }
   ctx.save();
-  ctx.translate(0, hipY);
+  ctx.translate(actOffsets.hipShiftLocalX, hipY);
   ctx.rotate(torsoLean);
   ctx.scale(1 - stretch * 0.48, 1 + stretch);
   ctx.translate(0, -hipY);
@@ -5628,8 +5661,8 @@ export function drawCharacter2D(ctx, look, opts = {}) {
   const back3qOffset = isBack3Q ? back3qSide * 4 : 0;
   const shL = (isSideView ? -4 : -drawProf.torsoW / 2 + 3) + back3qOffset;
   const shR = (isSideView ? 4 : drawProf.torsoW / 2 - 3) + back3qOffset;
-  let lShY = shoulderY + 11 - shrugLift;
-  let rShY = shoulderY + 11 - shrugLift;
+  let lShY = shoulderY + 11 - shrugLift - actOffsets.shoulderLiftPx - actOffsets.shoulderTiltPx;
+  let rShY = shoulderY + 11 - shrugLift - actOffsets.shoulderLiftPx + actOffsets.shoulderTiltPx;
   const upperLen = 50 + (prof.torsoW - 108) * 0.1;
   const lowerLen = 48 + (prof.torsoW - 108) * 0.1;
   const armReach = upperLen + lowerLen;
@@ -5686,6 +5719,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     let deferRightArm = false;
     let holdAngle = 0;
     let backDepthArmPump = null;
+    let isRelaxedIdle = false;
 
     const dirFlip = opts.facingDir !== undefined ? (opts.facingDir < 0 ? -1 : 1) : (opts.runDirection ?? 1);
 
@@ -6119,10 +6153,24 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       lHand = [shL - 12, shoulderY + 92 + gest2];
       lBend = 1;
     } else if (isStandingPose && !hold && !isSideView && !isWalking) {
-      lHand = [shL - 10, shoulderY + 93 + Math.sin(t * 1.8 + ph) * 2.5];
-      lBend = 1;
-      rHand = [shR + 14, shoulderY + 91 + Math.cos(t * 1.6 + ph) * 2.5];
-      rBend = -1;
+      const idleArms = computeStandingIdleArms({
+        pose,
+        shL,
+        shR,
+        shoulderY,
+        lShY,
+        rShY,
+        armReach,
+        t,
+        ph,
+        facingDir: facingSign,
+        acting: opts.acting,
+      });
+      lHand = idleArms.lHand;
+      lBend = idleArms.lBend;
+      rHand = idleArms.rHand;
+      rBend = idleArms.rBend;
+      isRelaxedIdle = idleArms.mode === "relaxed_idle";
     }
 
     let ikArmSide = null;
@@ -6151,8 +6199,20 @@ export function drawCharacter2D(ctx, look, opts = {}) {
       let hy = activeShY + dirY * baseReach;
       if (Array.isArray(opts.ik.handCardPosition)) {
         const pixelsPerMeter = 760 / 2.45;
-        hx = opts.ik.handCardPosition[0] * pixelsPerMeter / (hScale * facingSign);
-        hy = -opts.ik.handCardPosition[1] * pixelsPerMeter / hScale;
+        let cardLx = opts.ik.handCardPosition[0] * pixelsPerMeter / (hScale * facingSign);
+        let cardLy = -opts.ik.handCardPosition[1] * pixelsPerMeter / hScale;
+        if (actOffsets.active) {
+          cardLx /= Math.max(0.001, actOffsets.stretchX);
+          cardLy /= Math.max(0.001, actOffsets.squashY);
+          const dxH = cardLx - actOffsets.hipShiftLocalX;
+          const dyH = cardLy - hipY;
+          const cT = Math.cos(-torsoLean);
+          const sT = Math.sin(-torsoLean);
+          cardLx = dxH * cT - dyH * sT;
+          cardLy = dyH * cT + dxH * sT + hipY;
+        }
+        hx = cardLx;
+        hy = cardLy;
         [hx, hy] = constrainArmTarget([activeShX, activeShY], [hx, hy], armReach * 0.96).hand;
       }
 
@@ -6170,6 +6230,18 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         }
       }
 
+      const ikBlend = actOffsets.active && !opts.acting.gripLocked && Number.isFinite(Number(opts.acting.ikWeight))
+        ? Math.max(0, Math.min(1, Number(opts.acting.ikWeight)))
+        : 1;
+      const restHand = useFrontArm ? rHand : lHand;
+      if (ikBlend < 0.999) {
+        hx = restHand[0] + (hx - restHand[0]) * ikBlend;
+        hy = restHand[1] + (hy - restHand[1]) * ikBlend;
+        if (ikBlend < 0.08 && ikMode === "point_at") {
+          ikHandMode = null;
+        }
+      }
+
       ikAimLocalAngle = Math.atan2(hy - activeShY, hx - activeShX);
       const bend = dirX >= 0 ? 1 : -1;
       if (useFrontArm) {
@@ -6183,6 +6255,73 @@ export function drawCharacter2D(ctx, look, opts = {}) {
         lElbowOverride = null;
         lBend = bend;
         if (backDepthArmPump) backDepthArmPump.l = null;
+      }
+    }
+
+    if (actOffsets.active && !hold && !isWalking && !isRunning && !EXPLICIT_HIP_POSES.has(pose)) {
+      const swayX = actOffsets.freeArmSwayPx;
+      const dropY = actOffsets.freeArmDropPx;
+      const maxFreeReach = isRelaxedIdle ? armReach * 0.986 : armReach * 0.96;
+      if (ikArmSide !== "left") {
+        lHand = constrainArmTarget([shL, lShY], [lHand[0] + swayX, lHand[1] + dropY], maxFreeReach).hand;
+      }
+      if (ikArmSide !== "right") {
+        rHand = constrainArmTarget([shR, rShY], [rHand[0] - swayX * 0.65, rHand[1] + dropY], maxFreeReach).hand;
+      }
+    }
+
+    const singleHandHold = resolveSingleHandHoldFreeArm({
+      acting: opts.acting,
+      isStandingPose,
+      hold,
+      pose,
+      action,
+      ikArmSide,
+      isSideView,
+      isWalking,
+      isRunning,
+      isTwoHanded:
+        isCarryBackpack ||
+        isLiftHeavy ||
+        isHoldHands ||
+        isDragActor ||
+        isDragged ||
+        isShove ||
+        isPushed ||
+        isDropSpill ||
+        isThrowAt ||
+        isSplashThrow ||
+        isSwordClash ||
+        isStaffStrike ||
+        isPunchFlurry ||
+        isCastSpell ||
+        isZombieWalk ||
+        isSneak,
+    });
+    if (singleHandHold.active) {
+      const idleHoldArms = computeStandingIdleArms({
+        pose,
+        shL,
+        shR,
+        shoulderY,
+        lShY,
+        rShY,
+        armReach,
+        t,
+        ph,
+        facingDir: facingSign,
+        acting: opts.acting,
+        holdSide: singleHandHold.holdSide,
+      });
+      const swayX = actOffsets.freeArmSwayPx;
+      const dropY = actOffsets.freeArmDropPx;
+      const maxFreeReach = armReach * 0.986;
+      if (singleHandHold.freeSide === "left") {
+        lHand = constrainArmTarget([shL, lShY], [idleHoldArms.lHand[0] + swayX, idleHoldArms.lHand[1] + dropY], maxFreeReach).hand;
+        lBend = idleHoldArms.lBend;
+      } else if (singleHandHold.freeSide === "right") {
+        rHand = constrainArmTarget([shR, rShY], [idleHoldArms.rHand[0] - swayX * 0.65, idleHoldArms.rHand[1] + dropY], maxFreeReach).hand;
+        rBend = idleHoldArms.rBend;
       }
     }
 
@@ -6591,6 +6730,7 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     seed,
     isBean,
     ink,
+    acting: opts.acting?.active ? opts.acting : null,
   });
 
   // Face accessories (glasses, mustache) draw before after_head arms so facepalm/drink sit on top
@@ -6721,5 +6861,304 @@ export function drawCharacter2D(ctx, look, opts = {}) {
     y: Math.round(y + dy - bh),
     w: bw,
     h: bh,
+  };
+}
+
+/**
+ * Compute exact character rig geometry from the same formulas used by `drawCharacter2D`,
+ * in both local canvas units and 2D-in-3D billboard world meters (feet at y=0).
+ * Excludes hats, hair overhang, and transparent card padding so cameras and QA measure the true face.
+ */
+export const BILLBOARD_CARD_REF_HEIGHT_M = 2.45;
+export const BILLBOARD_CARD_REF_PX_H = 760;
+export const BILLBOARD_BASE_DRAW_SCALE = 1.25;
+export const POINT_FINGER_LEN_MULT = 1.65;
+
+export const ACTING_HIP_SHIFT_LOCAL_SCALE = 160;
+export const ACTING_SHOULDER_LIFT_LOCAL_SCALE = 120;
+
+/**
+ * Shared local-space offsets derived from `acting-planner.js` output.
+ * Reused identically by `drawCharacter2D` and `engine.js` shoulder IK so ray & grip never detach.
+ */
+export function computeActingLocalOffsets(acting, opts = {}) {
+  if (!acting || !acting.active) {
+    return {
+      active: false,
+      hipShiftLocalX: 0,
+      torsoLeanRad: 0,
+      headTiltRad: 0,
+      shoulderLiftPx: 0,
+      shoulderTiltPx: 0,
+      freeArmSwayPx: 0,
+      freeArmDropPx: 0,
+      squashY: 1,
+      stretchX: 1,
+    };
+  }
+  const f = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const facingSign = opts.facingDir !== undefined && Number(opts.facingDir) < 0 ? -1 : 1;
+  const allowContrapposto = opts.allowContrapposto !== false;
+  const torsoW = f(opts.torsoW, 108);
+
+  const hipShiftLocalX = allowContrapposto
+    ? clampN(f(acting.hipShiftX, 0) * ACTING_HIP_SHIFT_LOCAL_SCALE * facingSign, -16, 16)
+    : 0;
+  const torsoLeanRad = clampN(f(acting.torsoLeanOffset, 0) * facingSign, -0.35, 0.35);
+  const headTiltRad = clampN(f(acting.headTiltOffset, 0) * facingSign, -0.4, 0.4);
+  const shoulderLiftPx = clampN(f(acting.shoulderLift, 0) * ACTING_SHOULDER_LIFT_LOCAL_SCALE, -14, 14);
+  const shoulderTiltPx = clampN(Math.sin(f(acting.shoulderTilt, 0)) * (torsoW * 0.42), -10, 10);
+  const freeArmSwayPx = clampN(f(acting.freeArmSway, 0) * 26 * facingSign, -20, 20);
+  const freeArmDropPx = clampN(f(acting.freeArmDrop, 0) * 12, -10, 16);
+  const squashY = clampN(f(acting.squashY, 1), 0.85, 1.15);
+  const stretchX = clampN(f(acting.stretchX, 1), 0.85, 1.15);
+
+  return {
+    active: true,
+    hipShiftLocalX,
+    torsoLeanRad,
+    headTiltRad,
+    shoulderLiftPx,
+    shoulderTiltPx,
+    freeArmSwayPx,
+    freeArmDropPx,
+    squashY,
+    stretchX,
+  };
+}
+
+const EXPLICIT_HIP_POSES = new Set(["hands_on_hips", "akimbo", "proud"]);
+const TWO_ARM_HOLD_EXCLUDED_POSES = new Set(["arms_crossed", "thinking", "facepalm", "shrug", "angry", "pointing"]);
+const SINGLE_HAND_HOLD_ACTIONS = new Set([
+  "",
+  "idle",
+  "stand",
+  "look_at",
+  "hold",
+  "drink",
+  "drinking",
+  "pick_up",
+  "point_at",
+  "open_door",
+  "receive",
+  "hand_over",
+]);
+
+/**
+ * Determine whether the unoccupied opposite arm should relax at the character's side
+ * during a single-hand `hold` in preview mode.
+ * In `drawCharacter2D`, single-hand `hold` renders on the right arm (`armSpecs[1]`), so
+ * when `ikArmSide` is `null` or `"right"`, the left arm is free (`holdSide: "right"`).
+ */
+export function resolveSingleHandHoldFreeArm(params = {}) {
+  const inactive = { active: false, holdSide: null, freeSide: "none" };
+  if (!params.acting?.active || !params.hold) return inactive;
+  if (params.isStandingPose === false) return inactive;
+  if (params.isSideView || params.isWalking || params.isRunning || params.isTwoHanded) return inactive;
+  const pose = typeof params.pose === "string" ? params.pose : "idle";
+  if (EXPLICIT_HIP_POSES.has(pose) || TWO_ARM_HOLD_EXCLUDED_POSES.has(pose)) return inactive;
+  const action = typeof params.action === "string" ? params.action : "";
+  const ikArmSide = params.ikArmSide === "left" || params.ikArmSide === "right" ? params.ikArmSide : null;
+  if (!SINGLE_HAND_HOLD_ACTIONS.has(action) && ikArmSide === null) return inactive;
+  const holdSide = ikArmSide === "left" ? "left" : "right";
+  return {
+    active: true,
+    holdSide,
+    freeSide: holdSide === "right" ? "left" : "right",
+  };
+}
+
+/**
+ * Compute resting standing arm targets for front/3/4/back views.
+ * - Explicit hip poses (`hands_on_hips`, `akimbo`, `proud`): preserves akimbo hands-on-hips pose.
+ * - Legacy (`!acting?.active`): preserves prior arm coordinates bit-identically.
+ * - Preview (`acting?.active`): hangs arms relaxed and asymmetric at the sides.
+ */
+export function computeStandingIdleArms(params = {}) {
+  const f = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const pose = typeof params.pose === "string" ? params.pose : "idle";
+  const shL = f(params.shL, -51);
+  const shR = f(params.shR, 51);
+  const shoulderY = f(params.shoulderY, -276);
+  const lShY = f(params.lShY, shoulderY + 11);
+  const rShY = f(params.rShY, shoulderY + 11);
+  const armReach = Math.max(12, f(params.armReach, 98));
+  const t = f(params.t, 0);
+  const ph = f(params.ph, 0);
+  const holdSide = params.holdSide === "left" || params.holdSide === "right" ? params.holdSide : null;
+  const acting = params.acting && typeof params.acting === "object" ? params.acting : null;
+
+  if (EXPLICIT_HIP_POSES.has(pose)) {
+    return {
+      mode: "hands_on_hips",
+      lHand: [shL - 8, shoulderY + 94],
+      rHand: [shR + 8, shoulderY + 94],
+      lBend: 1,
+      rBend: -1,
+      freeSide: "none",
+    };
+  }
+
+  if (!acting?.active) {
+    return {
+      mode: "legacy",
+      lHand: [shL - 10, shoulderY + 93 + Math.sin(t * 1.8 + ph) * 2.5],
+      rHand: [shR + 14, shoulderY + 91 + Math.cos(t * 1.6 + ph) * 2.5],
+      lBend: 1,
+      rBend: -1,
+      freeSide: holdSide === "right" ? "left" : holdSide === "left" ? "right" : "both",
+    };
+  }
+
+  const facingSign = params.facingDir !== undefined && f(params.facingDir, 1) < 0 ? -1 : 1;
+  const styleBias = clampN(
+    Math.abs(f(acting.hipShiftX, 0)) * 12 + Math.abs(f(acting.freeArmDrop, 0)) * 3,
+    0,
+    1.2
+  );
+  const shoulderBias = clampN(f(acting.shoulderTilt, 0) * 1.5, -0.35, 0.35);
+  const breathScale = 0.35 + 0.65 * Math.min(1, styleBias);
+  const lBreath = Math.sin(t * 1.55 + ph) * 2.0 * breathScale;
+  const rBreath = Math.cos(t * 1.25 + ph + 0.9) * 1.8 * breathScale;
+
+  const leftIsRelaxed = facingSign >= 0;
+  const relaxRatioBase = 0.968 - styleBias * 0.008;
+  const plumbRatioBase = 0.982;
+  const lRatio = clampN(
+    (leftIsRelaxed ? relaxRatioBase : plumbRatioBase) + shoulderBias * 0.012,
+    0.958,
+    0.986
+  );
+  const rRatio = clampN(
+    (leftIsRelaxed ? plumbRatioBase : relaxRatioBase) - shoulderBias * 0.012,
+    0.958,
+    0.986
+  );
+
+  const relaxFlareBase = 0.145 + styleBias * 0.02;
+  const plumbFlareBase = 0.095 + styleBias * 0.01;
+  const lFlare = clampN(
+    (leftIsRelaxed ? relaxFlareBase : plumbFlareBase) * armReach,
+    7,
+    armReach * 0.22
+  );
+  const rFlare = clampN(
+    (leftIsRelaxed ? plumbFlareBase : relaxFlareBase) * armReach,
+    7,
+    armReach * 0.22
+  );
+
+  const lDist = armReach * lRatio;
+  const rDist = armReach * rRatio;
+  const lMinDy = Math.sqrt(Math.max(1, (armReach * 0.956) ** 2 - lFlare * lFlare));
+  const rMinDy = Math.sqrt(Math.max(1, (armReach * 0.956) ** 2 - rFlare * rFlare));
+  const lDy = Math.max(lMinDy, Math.sqrt(Math.max(1, lDist * lDist - lFlare * lFlare)) + lBreath);
+  const rDy = Math.max(rMinDy, Math.sqrt(Math.max(1, rDist * rDist - rFlare * rFlare)) + rBreath);
+
+  return {
+    mode: "relaxed_idle",
+    lHand: [shL - lFlare, lShY + lDy],
+    rHand: [shR + rFlare, rShY + rDy],
+    lBend: 1,
+    rBend: -1,
+    freeSide: holdSide === "right" ? "left" : holdSide === "left" ? "right" : "both",
+  };
+}
+
+export function computeCharacterRigMetrics(look, opts = {}) {
+  const body = look?.body || { height: 1.0, build: "regular", headScale: 1.0 };
+  const prof = BUILD_PROFILES[body.build] || BUILD_PROFILES.regular;
+  const effectiveFaceStyle = opts.faceStyle || look?.face?.style || null;
+  const isBean = effectiveFaceStyle === "bean";
+  const isSitting = opts.pose === "sitting" || opts.action === "sit_talk";
+  const isSideView = Boolean(opts.sideView);
+  const bodyHeight = Number.isFinite(Number(body.height)) && Number(body.height) > 0 ? Number(body.height) : 1.0;
+  const actorScale = Number.isFinite(Number(opts.actorScale)) && Number(opts.actorScale) > 0 ? Number(opts.actorScale) : 1.0;
+  const drawScale = Number.isFinite(Number(opts.drawScale)) && Number(opts.drawScale) > 0
+    ? Number(opts.drawScale)
+    : BILLBOARD_BASE_DRAW_SCALE;
+  const cardHeightM = Number.isFinite(Number(opts.cardHeightM)) && Number(opts.cardHeightM) > 0
+    ? Number(opts.cardHeightM)
+    : BILLBOARD_CARD_REF_HEIGHT_M;
+  const cardPxH = Number.isFinite(Number(opts.cardPxH)) && Number(opts.cardPxH) > 0
+    ? Number(opts.cardPxH)
+    : BILLBOARD_CARD_REF_PX_H;
+
+  const torsoW = isSideView ? Math.round(prof.torsoW * 0.56) : prof.torsoW;
+  const hipY = isSitting ? -105 : -158;
+  const torsoH = 136;
+  const shoulderY = hipY - torsoH + 18;
+  const armShoulderY = shoulderY + 11;
+  const shL = isSideView ? -4 : -torsoW / 2 + 3;
+  const shR = isSideView ? 4 : torsoW / 2 - 3;
+  const headScale = Number.isFinite(Number(body.headScale)) && Number(body.headScale) > 0 ? Number(body.headScale) : 1.0;
+  const headR = 64 * headScale * (isBean ? 1.05 : 1.0);
+  const headY = shoulderY - 22 - headR;
+  const eyeY = headY - (isBean ? 2 : 4);
+  const mouthY = headY + (isBean ? 22 : 24);
+  const upperLen = 50 + (prof.torsoW - 108) * 0.1;
+  const lowerLen = 48 + (prof.torsoW - 108) * 0.1;
+  const armReach = upperLen + lowerLen;
+  const handRadius = prof.limbW * 0.52;
+  const pointFingerLen = handRadius * POINT_FINGER_LEN_MULT;
+
+  // Convert local draw units -> world meters (origin at bottom-center feet)
+  const pxToM = bodyHeight * drawScale * actorScale * (cardHeightM / cardPxH);
+  const faceCenterY = -headY * pxToM;
+  // Face oval (strictly chin-to-forehead skin contour, excluding hat/hair)
+  const faceHeight = headR * (isBean ? 1.92 : 1.96) * pxToM;
+  const faceWidth = headR * (isBean ? 2.04 : 1.96) * pxToM;
+  const eyesCenterY = -eyeY * pxToM;
+  const eyesHalfH = headR * 0.24 * pxToM;
+  const eyesHalfW = headR * (isSideView ? 0.34 : 0.62) * pxToM;
+  const mouthCenterY = -mouthY * pxToM;
+  const mouthHalfH = headR * 0.14 * pxToM;
+  const mouthHalfW = headR * 0.30 * pxToM;
+
+  return {
+    isBean,
+    isSitting,
+    bodyHeight,
+    actorScale,
+    pxToM,
+    local: {
+      torsoW,
+      hipY,
+      torsoH,
+      shoulderY,
+      armShoulderY,
+      shL,
+      shR,
+      headR,
+      headY,
+      eyeY,
+      mouthY,
+      upperLen,
+      lowerLen,
+      armReach,
+      handRadius,
+      pointFingerLen,
+    },
+    world: {
+      faceCenterY,
+      faceHeight,
+      faceWidth,
+      eyesCenterY,
+      eyesHalfH,
+      eyesHalfW,
+      mouthCenterY,
+      mouthHalfH,
+      mouthHalfW,
+      shoulderY: -armShoulderY * pxToM,
+      leftShoulderX: shL * pxToM,
+      rightShoulderX: shR * pxToM,
+      upperLen: upperLen * pxToM,
+      lowerLen: lowerLen * pxToM,
+      armReach: armReach * pxToM,
+      handRadius: handRadius * pxToM,
+      pointFingerLen: pointFingerLen * pxToM,
+    },
   };
 }

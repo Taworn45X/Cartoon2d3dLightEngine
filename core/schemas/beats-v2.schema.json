@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LightEngine v2 • authoring example subset",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aspect": {
+      "enum": [
+        "9:16",
+        "16:9"
+      ]
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "beats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+          },
+          "sec": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 60
+          },
+          "show": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "speaker": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scene": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "foreground": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "montage": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bg": {
+                "type": "string",
+                "minLength": 1
+              },
+              "behind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "grade": {
+                "enum": [
+                  "bw",
+                  "color"
+                ]
+              },
+              "radial": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "bg"
+            ]
+          },
+          "insertSvg": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "svgAnim": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "pattern": "^#[a-zA-Z_][\\w-]*$"
+                },
+                "prop": {
+                  "enum": [
+                    "opacity",
+                    "scale",
+                    "x",
+                    "y",
+                    "rotate",
+                    "fill"
+                  ]
+                },
+                "easing": {
+                  "enum": [
+                    "step",
+                    "linear",
+                    "smooth"
+                  ]
+                },
+                "keyframes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "value": {
+                        "type": [
+                          "number",
+                          "string"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "value"
+                    ]
+                  },
+                  "minItems": 2,
+                  "maxItems": 32
+                }
+              },
+              "required": [
+                "target",
+                "prop",
+                "keyframes"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "crowd": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "n": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 300
+              },
+              "act": {
+                "enum": [
+                  "stare",
+                  "wave",
+                  "idle"
+                ]
+              }
+            },
+            "required": [
+              "n",
+              "act"
+            ]
+          },
+          "vfxOverlay": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "enum": [
+                    "fire",
+                    "lightning",
+                    "confetti",
+                    "speedlines",
+                    "ring",
+                    "debris"
+                  ]
+                },
+                "anchor": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "at": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "type",
+                "anchor",
+                "at"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 6
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "enum": [
+                    "light-dip",
+                    "blackout",
+                    "flash",
+                    "spot-pulse",
+                    "shake",
+                    "zoom-punch",
+                    "glitch",
+                    "vignette-hit"
+                  ]
+                },
+                "at": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "dur": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "exclusiveMinimum": 0
+                },
+                "sfx": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "type",
+                "at",
+                "dur"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "id",
+          "sec",
+          "show"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "scene"
+            ]
+          },
+          {
+            "required": [
+              "montage"
+            ]
+          },
+          {
+            "required": [
+              "insertSvg"
+            ]
+          }
+        ],
+        "dependentRequired": {
+          "svgAnim": [
+            "insertSvg"
+          ],
+          "speaker": [
+            "text"
+          ],
+          "action": [
+            "actor"
+          ]
+        }
+      },
+      "minItems": 1,
+      "maxItems": 800
+    }
+  },
+  "required": [
+    "version",
+    "title",
+    "aspect",
+    "seed",
+    "assets",
+    "beats"
+  ]
+}

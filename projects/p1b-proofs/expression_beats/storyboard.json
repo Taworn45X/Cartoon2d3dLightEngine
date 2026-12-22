@@ -1,0 +1,111 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "character-expression-beats-proof",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 105,
+  "style": "2din3dland",
+  "mood": "calm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural"
+  },
+  "music": {
+    "mood": "none",
+    "level": 0
+  },
+  "cast": {
+    "actor": {
+      "character": "char_ton",
+      "outfit": "outfit_casual_hoodie",
+      "faceStyle": "bean",
+      "actingStyle": "expressive"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1_expr_beats_closeup",
+      "key": "s1",
+      "t": "",
+      "sec": 4.5,
+      "silent": true,
+      "talking": false,
+      "show": "Close-up studio stage: mid-shot expressionBeats blending neutral -> curious (0.20) -> surprised (0.45) -> smug (0.72) via blendExpressionParams",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "close-up",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "neutral",
+          "lookAt": "camera",
+          "actingStyle": "expressive",
+          "talking": false,
+          "mouth": "closed",
+          "expressionBeats": [
+            {
+              "at": 0.2,
+              "expression": "curious"
+            },
+            {
+              "at": 0.45,
+              "expression": "surprised"
+            },
+            {
+              "at": 0.72,
+              "expression": "smug"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2_expr_beats_ecu",
+      "key": "s2",
+      "t": "",
+      "sec": 3.0,
+      "silent": true,
+      "talking": false,
+      "show": "Extreme close-up studio stage: mid-shot expressionBeats blending smug -> serious (0.30) -> neutral (0.68) confirming flat neutral mouth return",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "extreme-close-up",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "smug",
+          "lookAt": "right",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed",
+          "expressionBeats": [
+            {
+              "at": 0.3,
+              "expression": "serious"
+            },
+            {
+              "at": 0.68,
+              "expression": "neutral"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

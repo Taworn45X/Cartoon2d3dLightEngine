@@ -1,0 +1,160 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "หมู่บ้านห้ามฮัส (P0 Proof Slice)",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 73,
+  "style": "2din3dland",
+  "mood": "dread",
+  "assets": {
+    "ban-sign": "assets/svg/ban-sign.svg",
+    "moon": "assets/svg/moon-with-lips.svg",
+    "hero": "assets/svg/hero-lookup.svg"
+  },
+  "voice": {
+    "provider": "kokoro",
+    "id": "m_mid_warm",
+    "rateCharsPerSec": 13.8,
+    "pitch": "+0Hz"
+  },
+  "cast": {
+    "chief": {
+      "character": "char_uncle",
+      "outfit": "outfit_detective_trench",
+      "faceStyle": "bean"
+    }
+  },
+  "shots": [
+    {
+      "id": "s2",
+      "key": "s2",
+      "t": "ผู้ใหญ่บ้านเลยออกกฎ",
+      "sec": 2.5,
+      "show": "ผู้ใหญ่บ้านชี้ป้ายไม้กฎหมู่บ้านคำว่า ห้ามฮัส ที่มีวงกลมแดงขีดฆ่าด้านหน้า",
+      "speaker": "narrator",
+      "talking": false,
+      "scene": "isaan_village",
+      "camera": "ots-foreground-left",
+      "actor": "chief",
+      "target": "ban-sign.label",
+      "actors": [
+        {
+          "id": "chief",
+          "cast": "chief",
+          "at": "right",
+          "action": "point_at",
+          "target": "ban-sign.label",
+          "facing": "three-quarter-left",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ],
+      "action": "point_at",
+      "foreground": "ban-sign"
+    },
+    {
+      "id": "s5",
+      "key": "s5",
+      "t": "ปรับคนละห้าร้อยบาท",
+      "sec": 2.8,
+      "show": "หน้าจอประกาศหมู่บ้านขึ้นข้อความตัวโต แล้วตราประทับสีแดง ปรับคนละ ๕๐๐ บาท กระแทกโผล่ขึ้นมา",
+      "speaker": "narrator",
+      "insertSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1080 1920\" width=\"1080\" height=\"1920\"><defs><linearGradient id=\"bg\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop offset=\"0%\" stop-color=\"#0f172a\"/><stop offset=\"100%\" stop-color=\"#1e293b\"/></linearGradient><linearGradient id=\"paper\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop offset=\"0%\" stop-color=\"#fffbeb\"/><stop offset=\"100%\" stop-color=\"#fef3c7\"/></linearGradient></defs><rect x=\"0\" y=\"0\" width=\"1080\" height=\"1920\" fill=\"url(#bg)\"/><rect x=\"84\" y=\"210\" width=\"912\" height=\"960\" rx=\"44\" fill=\"#020617\" opacity=\"0.55\"/><rect x=\"64\" y=\"190\" width=\"912\" height=\"960\" rx=\"40\" fill=\"url(#paper)\" stroke=\"#0f172a\" stroke-width=\"14\"/><rect x=\"64\" y=\"190\" width=\"912\" height=\"170\" rx=\"32\" fill=\"#7f1d1d\"/><rect x=\"64\" y=\"310\" width=\"912\" height=\"50\" fill=\"#7f1d1d\"/><text x=\"520\" y=\"300\" text-anchor=\"middle\" font-family=\"Noto Sans Thai, Kanit, sans-serif\" font-size=\"82\" font-weight=\"900\" fill=\"#fef3c7\">ประกาศหมู่บ้าน</text><line x1=\"140\" y1=\"455\" x2=\"900\" y2=\"455\" stroke=\"#92400e\" stroke-width=\"6\" stroke-dasharray=\"18 14\"/><text x=\"520\" y=\"565\" text-anchor=\"middle\" font-family=\"Noto Sans Thai, Kanit, sans-serif\" font-size=\"68\" font-weight=\"900\" fill=\"#111827\">ห้ามฮัสทั้งหมู่บ้าน</text><text x=\"520\" y=\"655\" text-anchor=\"middle\" font-family=\"Noto Sans Thai, Kanit, sans-serif\" font-size=\"44\" font-weight=\"700\" fill=\"#334155\">ฝ่าฝืนมีโทษตามกฎ</text><g id=\"stamp\" opacity=\"0\" fill=\"#b51627\" transform=\"rotate(-8 520 865)\"><rect x=\"140\" y=\"760\" width=\"760\" height=\"210\" rx=\"24\" fill=\"none\" stroke=\"#b51627\" stroke-width=\"18\"/><rect x=\"162\" y=\"782\" width=\"716\" height=\"166\" rx=\"14\" fill=\"#fee2e2\" fill-opacity=\"0.85\" stroke=\"#b51627\" stroke-width=\"6\"/><text x=\"520\" y=\"890\" text-anchor=\"middle\" font-family=\"Noto Sans Thai, Kanit, sans-serif\" font-size=\"76\" font-weight=\"900\" fill=\"#b51627\">ปรับคนละ ๕๐๐ บาท</text></g></svg>",
+      "svgAnim": [
+        {
+          "target": "#stamp",
+          "prop": "opacity",
+          "easing": "step",
+          "keyframes": [
+            {
+              "at": 0,
+              "value": 0
+            },
+            {
+              "at": 0.44,
+              "value": 0
+            },
+            {
+              "at": 0.45,
+              "value": 1
+            },
+            {
+              "at": 1,
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "type": "shake",
+          "at": 0.45,
+          "dur": 0.16,
+          "sfx": "stamp"
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "key": "s6",
+      "t": "คืนนั้น พระจันทร์อ้าปาก",
+      "sec": 2.3,
+      "show": "ภาพขาวดำสุดหลอน พระจันทร์ยักษ์มีริมฝีปากอ้ากว้างเหนือตัวอักษร ฮัส ยักษ์ด้านหลังพระเอกที่เงยหน้ามอง สายฟ้าผ่าและเส้นสปีดพุ่งพร้อมซูมกระแทก",
+      "speaker": "narrator",
+      "montage": {
+        "bg": "moon",
+        "behind": "ฮัส",
+        "grade": "bw",
+        "radial": 0.65
+      },
+      "actor": "hero",
+      "vfxOverlay": [
+        {
+          "type": "lightning",
+          "at": 0.42,
+          "anchor": "moon"
+        },
+        {
+          "type": "speedlines",
+          "at": 0.42,
+          "anchor": "hero"
+        }
+      ],
+      "events": [
+        {
+          "type": "zoom-punch",
+          "at": 0.42,
+          "dur": 0.16
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "key": "s7",
+      "t": "",
+      "sec": 1.8,
+      "show": "ผู้ใหญ่บ้านยืนนิ่งหน้านิ่งอึ้งเงียบกลางหมู่บ้าน ไม่มีบทพูดและไม่มีซับไตเติล",
+      "silent": true,
+      "talking": false,
+      "scene": "isaan_village",
+      "camera": "extreme-close-up",
+      "actor": "chief",
+      "actors": [
+        {
+          "id": "chief",
+          "cast": "chief",
+          "at": "center",
+          "action": "look_at",
+          "expression": "neutral",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ],
+      "action": "look_at"
+    }
+  ]
+}

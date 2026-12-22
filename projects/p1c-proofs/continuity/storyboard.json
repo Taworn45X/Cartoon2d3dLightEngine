@@ -1,0 +1,133 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "p1c-continuity-proof",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 106,
+  "style": "2din3dland",
+  "mood": "calm",
+  "assets": {
+    "bridge-bg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1080 1920\" width=\"1080\" height=\"1920\"><defs><linearGradient id=\"bg\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop offset=\"0%\" stop-color=\"#1e293b\"/><stop offset=\"100%\" stop-color=\"#0f172a\"/></linearGradient></defs><rect width=\"1080\" height=\"1920\" fill=\"url(#bg)\"/><circle cx=\"540\" cy=\"680\" r=\"260\" fill=\"#cbd5e1\" opacity=\"0.22\"/><rect x=\"90\" y=\"200\" width=\"900\" height=\"12\" rx=\"6\" fill=\"#94a3b8\" opacity=\"0.35\"/><rect x=\"90\" y=\"1580\" width=\"900\" height=\"12\" rx=\"6\" fill=\"#94a3b8\" opacity=\"0.35\"/></svg>",
+    "hero-silhouette": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 540 960\" width=\"540\" height=\"960\"><circle cx=\"270\" cy=\"280\" r=\"95\" fill=\"#f8fafc\" stroke=\"#0f172a\" stroke-width=\"12\"/><path d=\"M155 410 Q270 375 385 410 L415 720 L125 720 Z\" fill=\"#334155\" stroke=\"#0f172a\" stroke-width=\"12\"/><rect x=\"190\" y=\"720\" width=\"62\" height=\"190\" rx=\"16\" fill=\"#1e293b\" stroke=\"#0f172a\" stroke-width=\"10\"/><rect x=\"288\" y=\"720\" width=\"62\" height=\"190\" rx=\"16\" fill=\"#1e293b\" stroke=\"#0f172a\" stroke-width=\"10\"/></svg>"
+  },
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural"
+  },
+  "music": {
+    "mood": "none",
+    "level": 0
+  },
+  "cast": {
+    "actor": {
+      "character": "char_ton",
+      "outfit": "outfit_casual_hoodie",
+      "faceStyle": "bean",
+      "actingStyle": "natural"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1_scene_before",
+      "key": "s1",
+      "t": "",
+      "sec": 2.5,
+      "silent": true,
+      "talking": false,
+      "show": "Scene before montage: actor holds coffee_cup, gazes right, and points at table1",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "props": [
+        {
+          "id": "table1",
+          "asset": "prop_table@1.0.0",
+          "x": 0.62,
+          "z": 0.08,
+          "scale": 0.62
+        }
+      ],
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": -0.22,
+          "z": 0.22,
+          "pose": "idle",
+          "action": "point_at",
+          "target": "table1",
+          "expression": "curious",
+          "lookAt": "right",
+          "hold": "coffee_cup",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed",
+          "sequence": [
+            {
+              "action": "point_at",
+              "target": "table1",
+              "start": 0.2,
+              "end": 0.92
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2_montage_bridge",
+      "key": "s2",
+      "t": "",
+      "sec": 1.8,
+      "silent": true,
+      "talking": false,
+      "show": "Montage cutaway bridging s1 and s3 to test scene -> montage -> scene state continuity",
+      "montage": {
+        "bg": "bridge-bg",
+        "behind": "CUT",
+        "grade": "bw",
+        "radial": 0.45
+      },
+      "actor": "hero-silhouette"
+    },
+    {
+      "id": "s3_scene_after",
+      "key": "s3",
+      "t": "",
+      "sec": 2.5,
+      "silent": true,
+      "talking": false,
+      "show": "Scene after montage: omits hold/lookAt/expression/point_at so P1-C continuity carries over coffee_cup, right gaze, curious emotion, and table1 pointing from s1 across s2 montage",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "close-up",
+      "foregroundEdge": false,
+      "props": [
+        {
+          "id": "table1",
+          "asset": "prop_table@1.0.0",
+          "x": 0.62,
+          "z": 0.08,
+          "scale": 0.62
+        }
+      ],
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": -0.22,
+          "z": 0.22,
+          "pose": "idle",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    }
+  ]
+}

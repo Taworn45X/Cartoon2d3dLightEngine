@@ -13,6 +13,7 @@ import {
   evaluateMacroCamera,
   interpolateCameraGlide,
 } from "../3d-diorama/stages-macro.js";
+import { computeCharacterRigMetrics } from "../shared-2d/character2d.js";
 
 const MACRO_CAMERA_SET = new Set(MACRO_CAMERA_NAMES);
 
@@ -136,6 +137,48 @@ export function computeActorCentroid(subjects = [], fallbackTarget = [0, 1.1, 0]
  * @param {number[]} [opts.stageOrigin=[0,0,0]]
  * @param {number[]} [opts.fallbackTarget=[0,1.1,0]]
  */
+/**
+ * Estimate screen-space horizontal offset (meters) of a billboard character's
+ * eyes/glasses center caused by `lookShift` (matching `character2d.js`).
+ */
+export function estimateBillboardEyesOffsetX({
+  lookAt = null,
+  action = null,
+  facingDir = 1,
+  faceStyle = null,
+  pxToM = 0.00403,
+  headR = 70,
+  eyesHalfW = 0.16,
+  lookAtIsScreenSpace = false,
+} = {}) {
+  const fDir = Number(facingDir) < 0 ? -1 : 1;
+  const safePxToM = Number.isFinite(Number(pxToM)) && Number(pxToM) > 0 ? Number(pxToM) : 0.00403;
+  const safeHeadR = Number.isFinite(Number(headR)) && Number(headR) > 0 ? Number(headR) : 70;
+  const safeEyesHalfW = Number.isFinite(Number(eyesHalfW)) && Number(eyesHalfW) > 0 ? Number(eyesHalfW) : 0.16;
+
+  let localLookShift = 0;
+  if (lookAt === "left" || lookAt === "right") {
+    const rawSign = lookAt === "left" ? -1 : 1;
+    // Screen-space lookAt stays ±12 on screen; local lookAt flips with facingDir.
+    localLookShift = lookAtIsScreenSpace ? rawSign * 12 * fDir : rawSign * 12;
+  } else if (typeof lookAt === "number" && Number.isFinite(lookAt)) {
+    localLookShift = Math.max(-14, Math.min(14, lookAt * 12));
+  } else if (action === "look_at") {
+    localLookShift = 12;
+  } else if (lookAt !== "camera" && fDir < 0) {
+    localLookShift = 8;
+  }
+
+  const isBean = String(faceStyle || "").toLowerCase() === "bean";
+  // Eyes shift by full beanShift while glasses rims use lookShift; 0.65 balances both.
+  const beanShift = isBean && localLookShift !== 0 ? Math.sign(localLookShift) * safeHeadR * 0.08 * 0.65 : 0;
+  const screenOffset = (localLookShift + beanShift) * fDir * safePxToM;
+  const maxOffset = safeEyesHalfW * 0.75;
+  return Number.isFinite(screenOffset)
+    ? +Math.max(-maxOffset, Math.min(maxOffset, screenOffset)).toFixed(5)
+    : 0;
+}
+
 export function trackActiveSubjectBounds(solved, opts = {}) {
   const origin = opts.stageOrigin || [0, 0, 0];
   const ox = Number(origin[0] ?? 0);
@@ -152,10 +195,66 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
   let walkInProgress = 1;
   let walkInFocusX = null;
 
+  let primaryHeadMetrics = null;
   if (solved?.actorStates) {
     for (const [actorId, st] of solved.actorStates.entries()) {
       const base = actorBasePlacements?.get?.(actorId);
       const scale = Number(base?.scale ?? 1.0);
+      const headM = base?.rigMetrics?.world
+        ? { ...base.rigMetrics.world, actorBaseY: oy + Number(st.y ?? 0) }
+        : (() => {
+            const m = computeCharacterRigMetrics(base?.look, {
+              actorScale: scale,
+              faceStyle: base?.actor?.faceStyle || base?.look?.face?.style || null,
+            }).world;
+            return { ...m, actorBaseY: oy + Number(st.y ?? 0) };
+          })();
+      if (!primaryHeadMetrics) {
+        const rotY = Number(st.rotationY ?? 0);
+        const sinRot = Math.sin(rotY);
+        const baseFacingDir = Math.abs(sinRot) <= 0.35 ? 1 : (sinRot < 0 ? -1 : 1);
+        const actorDef = base?.actor || {};
+        const contActors = opts.continuityState?.actors || null;
+        const contByCast = opts.continuityState?.byCast || null;
+        const contRec = contActors
+          ? (contActors[actorId] ||
+             (actorDef.cast && contByCast?.[actorDef.cast] ? contActors[contByCast[actorDef.cast]] : null) ||
+             null)
+          : null;
+        const useCont = Boolean(opts.useContinuity && contRec && !opts.continuityState?.reset);
+        const hasExplicitFacing =
+          (actorDef.facingDir !== undefined && actorDef.facingDir !== null) ||
+          (typeof actorDef.facing === "string" &&
+            (actorDef.facing.toLowerCase().includes("left") || actorDef.facing.toLowerCase().includes("right")));
+        const effectiveFacingDir =
+          hasExplicitFacing && Number.isFinite(Number(actorDef.facingDir)) && Number(actorDef.facingDir) !== 0
+            ? (Number(actorDef.facingDir) < 0 ? -1 : 1)
+            : (!hasExplicitFacing && Math.abs(sinRot) <= 0.35 && useCont && contRec?.facingDir
+                ? contRec.facingDir
+                : baseFacingDir);
+        const hasExplicitLookAt =
+          Object.prototype.hasOwnProperty.call(actorDef, "lookAt") && actorDef.lookAt !== undefined;
+        const effectiveLookAt = hasExplicitLookAt
+          ? (actorDef.lookAt || null)
+          : (useCont ? (contRec?.lookAt || null) : null);
+        const eyesOffsetX = estimateBillboardEyesOffsetX({
+          lookAt: effectiveLookAt,
+          action: st.activeAction || actorDef.action || null,
+          facingDir: effectiveFacingDir,
+          faceStyle: actorDef.faceStyle || base?.look?.face?.style || null,
+          pxToM: base?.rigMetrics?.pxToM,
+          headR: base?.rigMetrics?.local?.headR,
+          eyesHalfW: headM.eyesHalfW,
+          lookAtIsScreenSpace: effectiveLookAt === "left" || effectiveLookAt === "right",
+        });
+        primaryHeadMetrics = {
+          actorId,
+          x: ox + Number(st.x ?? 0),
+          z: oz + Number(st.z ?? 0),
+          eyesOffsetX,
+          ...headM,
+        };
+      }
       let ax = Number(st.x ?? 0);
       if (st.activeAction === "walk_in") {
         hasWalkIn = true;
@@ -307,11 +406,198 @@ export function trackActiveSubjectBounds(solved, opts = {}) {
   const bounds = computeActorCentroid(subjects, opts.fallbackTarget);
   bounds.hasWalkIn = hasWalkIn;
   bounds.hasLeftEntrance = hasLeftEntrance;
+  if (primaryHeadMetrics) {
+    bounds.primaryHeadMetrics = primaryHeadMetrics;
+  }
   if (hasWalkIn) {
     bounds.walkInProgress = walkInProgress;
     if (walkInFocusX !== null) bounds.walkInFocusX = walkInFocusX;
   }
   return bounds;
+}
+
+const DEFAULT_REF_RIG_WORLD = computeCharacterRigMetrics(null, { actorScale: 1.0 }).world;
+
+/**
+ * Resolve true face/eyes/mouth world metrics for framing from `bounds.primaryHeadMetrics`
+ * (or exact `character2d.js` default geometry when absent — never a guessed 30% ratio).
+ */
+export function resolvePrimaryHeadMetrics(bounds) {
+  const { minY, maxY, actorH, scale } = deriveActorVerticalSpan(bounds);
+  const m = bounds?.primaryHeadMetrics;
+  if (m && Number.isFinite(Number(m.faceHeight)) && Number.isFinite(Number(m.faceCenterY))) {
+    const baseY = Number.isFinite(Number(m.actorBaseY)) ? Number(m.actorBaseY) : minY;
+    return {
+      x: Number.isFinite(Number(m.x)) ? Number(m.x) : Number(bounds?.centroid?.[0] ?? 0),
+      z: Number.isFinite(Number(m.z)) ? Number(m.z) : Number(bounds?.centroid?.[2] ?? 0),
+      baseY,
+      faceHeight: Number(m.faceHeight),
+      faceWidth: Number.isFinite(Number(m.faceWidth)) ? Number(m.faceWidth) : Number(m.faceHeight),
+      faceCenterY: baseY + Number(m.faceCenterY),
+      eyesCenterY: baseY + (Number.isFinite(Number(m.eyesCenterY)) ? Number(m.eyesCenterY) : Number(m.faceCenterY)),
+      eyesHalfH: Number.isFinite(Number(m.eyesHalfH)) ? Number(m.eyesHalfH) : Number(m.faceHeight) * 0.12,
+      eyesHalfW: Number.isFinite(Number(m.eyesHalfW)) ? Number(m.eyesHalfW) : Number(m.faceHeight) * 0.31,
+      eyesOffsetX: Number.isFinite(Number(m.eyesOffsetX)) ? Number(m.eyesOffsetX) : 0,
+      mouthCenterY: baseY + (Number.isFinite(Number(m.mouthCenterY)) ? Number(m.mouthCenterY) : Number(m.faceCenterY) - Number(m.faceHeight) * 0.2),
+      mouthHalfH: Number.isFinite(Number(m.mouthHalfH)) ? Number(m.mouthHalfH) : Number(m.faceHeight) * 0.08,
+      actorH,
+      scale,
+      source: "rig-metrics",
+    };
+  }
+  const fh = DEFAULT_REF_RIG_WORLD.faceHeight * scale;
+  const fcy = minY + DEFAULT_REF_RIG_WORLD.faceCenterY * scale;
+  return {
+    x: Number(bounds?.centroid?.[0] ?? 0),
+    z: Number(bounds?.centroid?.[2] ?? 0),
+    baseY: minY,
+    faceHeight: fh,
+    faceWidth: DEFAULT_REF_RIG_WORLD.faceWidth * scale,
+    faceCenterY: fcy,
+    eyesCenterY: minY + DEFAULT_REF_RIG_WORLD.eyesCenterY * scale,
+    eyesHalfH: DEFAULT_REF_RIG_WORLD.eyesHalfH * scale,
+    eyesHalfW: DEFAULT_REF_RIG_WORLD.eyesHalfW * scale,
+    eyesOffsetX: 0,
+    mouthCenterY: minY + DEFAULT_REF_RIG_WORLD.mouthCenterY * scale,
+    mouthHalfH: DEFAULT_REF_RIG_WORLD.mouthHalfH * scale,
+    actorH,
+    scale,
+    source: "character2d-default",
+  };
+}
+
+function solveExtremeCloseUpCamera(head, fovDeg, aspect, maxIterations = 3) {
+  const safeFov = Math.max(15, Math.min(120, Number(fovDeg ?? 38)));
+  const safeAspect = Math.max(0.35, Number(aspect ?? DEFAULT_ASPECT));
+  const tanHalfV = Math.tan((safeFov * Math.PI) / 360);
+  const tanHalfH = tanHalfV * safeAspect;
+
+  const targetFaceRatio = 0.73;
+  const minFaceRatio = 0.70;
+  const maxFaceRatio = 0.96;
+  const eyesSafeX = 0.85;
+  const rawOffsetX = Number(head.eyesOffsetX);
+  const safeOffsetX = Number.isFinite(rawOffsetX)
+    ? Math.max(-head.eyesHalfW * 0.75, Math.min(head.eyesHalfW * 0.75, rawOffsetX))
+    : 0;
+  const targetX = head.x + safeOffsetX;
+  const targetY = head.faceCenterY;
+  // Required distance to hit target face height ratio
+  let dist = (head.faceHeight * 0.5) / (tanHalfV * targetFaceRatio);
+  // Ensure eyes + glasses core never clips horizontally even in narrow 9:16
+  // (1.02 / 0.85 = 1.20 keeps bean faces >= 0.70 heightRatio for CAM-01-9x16 while pulling genuinely wide faces back)
+  const minEyesHorizDist = (head.eyesHalfW * 1.02) / (tanHalfH * eyesSafeX);
+  if (minEyesHorizDist > dist) dist = minEyesHorizDist;
+
+  let iterations = 0;
+  let lastRatio = 0;
+  for (let i = 0; i < Math.max(1, maxIterations); i++) {
+    iterations = i + 1;
+    const camPos = [targetX, targetY, head.z + dist];
+    const tgtPos = [targetX, targetY, head.z];
+    const check = estimateFaceFrameRatio(camPos, tgtPos, safeFov, head.faceHeight, head.faceCenterY);
+    lastRatio = check.faceHeightRatio;
+    if (lastRatio >= minFaceRatio && lastRatio <= maxFaceRatio) break;
+    if (lastRatio > 1e-4) {
+      dist *= lastRatio / targetFaceRatio;
+      // Preserve minimum near-plane clearance AND horizontal eyes-safe distance
+      dist = Math.max(0.35, minEyesHorizDist, dist);
+      if (dist === minEyesHorizDist) break;
+    }
+  }
+  const finalCamPos = [targetX, targetY, head.z + dist];
+  const finalTgtPos = [targetX, targetY, head.z];
+  const finalCheck = estimateFaceFrameRatio(finalCamPos, finalTgtPos, safeFov, head.faceHeight, head.faceCenterY);
+  const eyesTopNdc = Math.abs((head.eyesCenterY + head.eyesHalfH - targetY) / Math.max(1e-4, dist * tanHalfV));
+  const eyesSideNdc = Math.abs(head.eyesHalfW / Math.max(1e-4, dist * tanHalfH));
+  const mouthBotNdc = Math.abs((head.mouthCenterY - head.mouthHalfH - targetY) / Math.max(1e-4, dist * tanHalfV));
+
+  return {
+    position: finalCamPos,
+    target: finalTgtPos,
+    distance: +dist.toFixed(4),
+    eyesOffsetX: +safeOffsetX.toFixed(5),
+    iterations,
+    predictedFaceRatio: +finalCheck.faceHeightRatio.toFixed(4),
+    eyesInFrame: eyesTopNdc <= 0.92 && eyesSideNdc <= 0.95 && mouthBotNdc <= 0.95,
+    source: head.source,
+  };
+}
+
+function deriveActorVerticalSpan(bounds) {
+  const minY = Number.isFinite(Number(bounds?.minY)) ? Number(bounds.minY) : 0;
+  const maxY = Number.isFinite(Number(bounds?.maxY))
+    ? Number(bounds.maxY)
+    : minY + BILLBOARD_CARD_HEIGHT_M;
+  const actorH = Math.max(0.8, maxY - minY);
+  const scale = actorH / BILLBOARD_CARD_HEIGHT_M;
+  return { minY, maxY, actorH, scale };
+}
+
+/**
+ * Estimate how tightly a perspective camera frames a character's head/face vertically.
+ * Pure math helper usable in Node tests without Three.js/WebGL.
+ *
+ * @param {number[]} camPos - Camera world position `[x, y, z]`
+ * @param {number[]} targetPos - Camera look-at world position `[x, y, z]`
+ * @param {number} fovDeg - Vertical field of view in degrees
+ * @param {number} headHeight - Head/face vertical height in meters
+ * @param {number} headCenterY - World Y coordinate of the head/face center in meters
+ * @returns {{ faceHeightRatio: number, headTopNdc: number, headBottomNdc: number }}
+ */
+export function estimateFaceFrameRatio(camPos, targetPos, fovDeg, headHeight, headCenterY) {
+  const cx = Number(camPos?.[0] ?? 0);
+  const cy = Number(camPos?.[1] ?? 0);
+  const cz = Number(camPos?.[2] ?? 0);
+  const tx = Number(targetPos?.[0] ?? 0);
+  const ty = Number(targetPos?.[1] ?? 0);
+  const tz = Number(targetPos?.[2] ?? 0);
+  const h = Math.max(0, Number(headHeight ?? 0));
+  const hcY = Number(headCenterY ?? ty);
+  const fov = Math.max(1, Math.min(179, Number(fovDeg ?? 46)));
+  const tanHalfV = Math.tan((fov * Math.PI) / 360);
+
+  let fx = tx - cx;
+  let fy = ty - cy;
+  let fz = tz - cz;
+  const fLen = Math.hypot(fx, fy, fz);
+  if (fLen <= 1e-6) {
+    return { faceHeightRatio: 0, headTopNdc: 0, headBottomNdc: 0 };
+  }
+  fx /= fLen;
+  fy /= fLen;
+  fz /= fLen;
+
+  let rx = -fz;
+  let ry = 0;
+  let rz = fx;
+  const rLen = Math.hypot(rx, ry, rz);
+  if (rLen <= 1e-6) {
+    rx = 1;
+    ry = 0;
+    rz = 0;
+  } else {
+    rx /= rLen;
+    rz /= rLen;
+  }
+  const ux = ry * fz - rz * fy;
+  const uy = rz * fx - rx * fz;
+  const uz = rx * fy - ry * fx;
+
+  const projectYToNdc = (worldY) => {
+    const vx = tx - cx;
+    const vy = worldY - cy;
+    const vz = tz - cz;
+    const zCam = vx * fx + vy * fy + vz * fz;
+    if (zCam <= 1e-4) return 0;
+    const yCam = vx * ux + vy * uy + vz * uz;
+    return yCam / (zCam * tanHalfV);
+  };
+
+  const headTopNdc = projectYToNdc(hcY + h * 0.5);
+  const headBottomNdc = projectYToNdc(hcY - h * 0.5);
+  const faceHeightRatio = Math.abs(headTopNdc - headBottomNdc) * 0.5;
+  return { faceHeightRatio, headTopNdc, headBottomNdc };
 }
 
 /**
@@ -332,6 +618,12 @@ export function computeMinSafeDistance(bounds, opts = {}) {
 
   const tanHalfV = Math.tan((fovDeg * Math.PI) / 360);
   const tanHalfH = tanHalfV * aspect;
+
+  if (cameraType === "extreme-close-up") {
+    const head = resolvePrimaryHeadMetrics(bounds);
+    const ecu = solveExtremeCloseUpCamera(head, fovDeg, aspect, 3);
+    return ecu.distance;
+  }
 
   const isHero = cameraType === "explainer-hero" || cameraType === "cutaway-interior";
   const isClose =
@@ -862,12 +1154,23 @@ export function evaluate2d3dCamera(cameraType, railCfg, progress, t, bounds, bas
   }
 
   if (cameraType === "extreme-close-up") {
-    const ecuZ = Math.max(minDist * 0.58, 2.05);
-    const raw = {
-      position: [cx + (ease - 0.5) * 0.12, cy + 0.38, cz + ecuZ],
-      target: [cx, cy + 0.36, cz],
+    const head = resolvePrimaryHeadMetrics(bounds);
+    const ecu = solveExtremeCloseUpCamera(head, effectiveFov, aspect, 3);
+    const initial = { position: [...ecu.position], target: [...ecu.target], fov: effectiveFov };
+    const finalized = finalize({ position: [...ecu.position], target: [...ecu.target] });
+    return {
+      ...finalized,
+      cameraTrace: {
+        preset: "extreme-close-up",
+        headSource: ecu.source,
+        iterations: ecu.iterations,
+        predictedFaceRatio: ecu.predictedFaceRatio,
+        eyesOffsetX: ecu.eyesOffsetX,
+        eyesInFrame: ecu.eyesInFrame,
+        initial,
+        finalized: { position: [...finalized.position], target: [...finalized.target], fov: finalized.fov },
+      },
     };
-    return finalize(raw);
   }
 
   if (cameraType === "dutch-left" || cameraType === "dutch-right") {

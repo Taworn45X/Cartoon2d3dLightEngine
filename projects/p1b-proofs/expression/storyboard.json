@@ -1,0 +1,144 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "character-expression-proof",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920
+  },
+  "aspect": "9:16",
+  "seed": 101,
+  "style": "2din3dland",
+  "mood": "calm",
+  "voice": {
+    "provider": "edge",
+    "id": "th-TH-NiwatNeural"
+  },
+  "music": {
+    "mood": "none",
+    "level": 0
+  },
+  "cast": {
+    "actor": {
+      "character": "char_ton",
+      "outfit": "outfit_casual_hoodie",
+      "faceStyle": "bean",
+      "actingStyle": "natural"
+    }
+  },
+  "shots": [
+    {
+      "id": "s1_neutral_deadpan",
+      "key": "s1",
+      "t": "",
+      "sec": 2.5,
+      "silent": true,
+      "talking": false,
+      "show": "Plain stage locked camera: neutral deadpan baseline",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "idle",
+          "expression": "neutral",
+          "lookAt": "camera",
+          "actingStyle": "deadpan",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    },
+    {
+      "id": "s2_curious",
+      "key": "s2",
+      "t": "",
+      "sec": 2.5,
+      "silent": true,
+      "talking": false,
+      "show": "Plain stage locked camera: curious transition",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "thinking",
+          "expression": "curious",
+          "lookAt": "left",
+          "actingStyle": "natural",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    },
+    {
+      "id": "s3_surprised",
+      "key": "s3",
+      "t": "",
+      "sec": 2.5,
+      "silent": true,
+      "talking": false,
+      "sfx": "pop@0.12",
+      "show": "Plain stage locked camera: surprised reaction",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "shocked",
+          "expression": "surprised",
+          "lookAt": "camera",
+          "actingStyle": "expressive",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    },
+    {
+      "id": "s4_smug",
+      "key": "s4",
+      "t": "",
+      "sec": 2.5,
+      "silent": true,
+      "talking": false,
+      "show": "Plain stage locked camera: smug holding laugh",
+      "scene": "studio_stage",
+      "mood": "calm",
+      "lighting": "studio-key",
+      "camera": "static",
+      "foregroundEdge": false,
+      "actors": [
+        {
+          "id": "actor",
+          "cast": "actor",
+          "x": 0,
+          "z": 0.15,
+          "pose": "arms_crossed",
+          "expression": "smug",
+          "lookAt": "right",
+          "actingStyle": "expressive",
+          "talking": false,
+          "mouth": "closed"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,295 @@
+{
+  "project": "projects/huss-p0-proof/storyboard.json",
+  "timestamp": "2026-12-21T16:12:55.058Z",
+  "checks": [
+    {
+      "code": "IK-HUSS-S2",
+      "ok": true,
+      "detail": {
+        "shot": "s2",
+        "hasLayoutTargets": true,
+        "targetSource": "svg-text-bbox",
+        "fgOverlay": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left",
+          "vAlign": "bottom",
+          "key": "ban-sign"
+        },
+        "targetRect": {
+          "x": 0.12914,
+          "y": 0.74505,
+          "w": 0.20284,
+          "h": 0.05634
+        },
+        "shoulderNorm": {
+          "x": 0.38855,
+          "y": 0.54299
+        },
+        "handNorm": {
+          "x": 0.33535,
+          "y": 0.62052
+        },
+        "fingertipNorm": {
+          "x": 0.31894,
+          "y": 0.64442
+        },
+        "aimAngle2D": -1.939157,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0,
+          "intersected": true
+        }
+      }
+    },
+    {
+      "code": "SUB-01-HUSS-S2",
+      "ok": true,
+      "detail": {
+        "subtitles": [
+          {
+            "x": 0.5124814814814815,
+            "y": 0.7552083333333334,
+            "w": 0.3953981481481481,
+            "h": 0.05024479166666666,
+            "text": "ผู้ใหญ่บ้านเลย"
+          }
+        ],
+        "target": {
+          "x": 0.12914,
+          "y": 0.74505,
+          "w": 0.20284,
+          "h": 0.05634
+        },
+        "violations": []
+      }
+    },
+    {
+      "code": "CAM-01-9x16",
+      "ok": true,
+      "detail": {
+        "shot": "s7",
+        "faceRect": {
+          "x": -0.14889,
+          "y": 0.135,
+          "w": 1.29778,
+          "h": 0.73
+        },
+        "eyesRect": {
+          "x": 0.08948,
+          "y": 0.38733,
+          "w": 0.82104,
+          "h": 0.17878
+        },
+        "framing": {
+          "ok": true,
+          "heightRatio": 0.73,
+          "expectedRange": [
+            0.7,
+            1.1
+          ],
+          "reason": "Face height ratio 0.730 fits \"extreme-close-up\" (0.70-1.10)."
+        },
+        "eyesVisible": {
+          "ok": true,
+          "visibleRatio": 1
+        }
+      }
+    },
+    {
+      "code": "CAM-03-STABLE",
+      "ok": true,
+      "detail": {
+        "ratios": [
+          0.73,
+          0.73,
+          0.73,
+          0.73,
+          0.73
+        ],
+        "spread": 0
+      }
+    },
+    {
+      "code": "IK-03-SEEK-ISOLATION",
+      "ok": true,
+      "detail": {
+        "s7FgAfterS2": null,
+        "s2FgAfterS7": {
+          "x": 0.03,
+          "y": 0.695,
+          "w": 0.4,
+          "h": 0.225,
+          "side": "left",
+          "vAlign": "bottom",
+          "key": "ban-sign"
+        }
+      }
+    },
+    {
+      "code": "CAM-01-16x9",
+      "ok": true,
+      "detail": {
+        "faceRect": {
+          "x": 0.29469,
+          "y": 0.135,
+          "w": 0.41062,
+          "h": 0.73
+        },
+        "eyesRect": {
+          "x": 0.37011,
+          "y": 0.38733,
+          "w": 0.25978,
+          "h": 0.17878
+        },
+        "framing": {
+          "ok": true,
+          "heightRatio": 0.73,
+          "expectedRange": [
+            0.7,
+            1.1
+          ],
+          "reason": "Face height ratio 0.730 fits \"extreme-close-up\" (0.70-1.10)."
+        },
+        "eyesVisible": {
+          "ok": true,
+          "visibleRatio": 1
+        }
+      }
+    },
+    {
+      "code": "IK-01-top-left",
+      "ok": true,
+      "detail": {
+        "side": "left",
+        "vAlign": "top",
+        "targetRect": {
+          "x": 0.12914,
+          "y": 0.13005,
+          "w": 0.20284,
+          "h": 0.05634
+        },
+        "shoulder": {
+          "x": 0.44518,
+          "y": 0.50843
+        },
+        "hand": {
+          "x": 0.4136,
+          "y": 0.4569
+        },
+        "fingertip": {
+          "x": 0.40458,
+          "y": 0.44218
+        },
+        "aimAngle2D": 1.902768,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0,
+          "intersected": true
+        }
+      }
+    },
+    {
+      "code": "IK-01-top-right",
+      "ok": true,
+      "detail": {
+        "side": "right",
+        "vAlign": "top",
+        "targetRect": {
+          "x": 0.66914,
+          "y": 0.13005,
+          "w": 0.20284,
+          "h": 0.05634
+        },
+        "shoulder": {
+          "x": 0.55482,
+          "y": 0.50843
+        },
+        "hand": {
+          "x": 0.58655,
+          "y": 0.45693
+        },
+        "fingertip": {
+          "x": 0.59562,
+          "y": 0.44223
+        },
+        "aimAngle2D": 1.237218,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0,
+          "intersected": true
+        }
+      }
+    },
+    {
+      "code": "IK-01-bottom-left",
+      "ok": true,
+      "detail": {
+        "side": "left",
+        "vAlign": "bottom",
+        "targetRect": {
+          "x": 0.12914,
+          "y": 0.74505,
+          "w": 0.20284,
+          "h": 0.05634
+        },
+        "shoulder": {
+          "x": 0.44518,
+          "y": 0.50843
+        },
+        "hand": {
+          "x": 0.40496,
+          "y": 0.55802
+        },
+        "fingertip": {
+          "x": 0.39351,
+          "y": 0.5722
+        },
+        "aimAngle2D": -1.99857,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0,
+          "intersected": true
+        }
+      }
+    },
+    {
+      "code": "IK-01-bottom-right",
+      "ok": true,
+      "detail": {
+        "side": "right",
+        "vAlign": "bottom",
+        "targetRect": {
+          "x": 0.66914,
+          "y": 0.74505,
+          "w": 0.20284,
+          "h": 0.05634
+        },
+        "shoulder": {
+          "x": 0.55482,
+          "y": 0.50843
+        },
+        "hand": {
+          "x": 0.59519,
+          "y": 0.55798
+        },
+        "fingertip": {
+          "x": 0.60672,
+          "y": 0.57214
+        },
+        "aimAngle2D": -1.141055,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0,
+          "intersected": true
+        }
+      }
+    }
+  ],
+  "summary": {
+    "pass": 10,
+    "fail": 0
+  }
+}

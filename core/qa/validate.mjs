@@ -35,7 +35,12 @@ import {
   evaluateStoryHudState,
 } from "../render/story-hud.mjs";
 import { VALID_SCREEN_MODES } from "../render/screen-mode.mjs";
-import { VALID_INSERT_MOTIONS } from "../render/insert-svg.mjs";
+import {
+  VALID_INSERT_MOTIONS,
+  VALID_SVG_ANIM_PROPS,
+  VALID_SVG_ANIM_EASINGS,
+} from "../render/insert-svg.mjs";
+import { VALID_SHOT_EVENT_TYPES } from "../render/shot-events.mjs";
 import {
   VALID_SVG_PROP_MOTIONS,
   VALID_SVG_ATTACH_PARTS,
@@ -150,6 +155,7 @@ const VEHICLE_TYPES = new Set(["dek_waen_moto", "civic_car", "racing_pickup", "c
 const DOOR_TYPES = new Set(["interactive_door", "doorframe"]);
 // A roughly six-second shot at the default Thai narration rate has room for ~85 characters.
 const LONG_NARRATION_CHARS = 85;
+const TELL_DONT_SHOW_RE = /(กะพริบ|ดับ|สั่น|กระแทก|เปิดประตู|ปิดประตู|โผล่|แตก|ระเบิด)/u;
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isStr = (v) => typeof v === "string" && v.trim().length > 0;
@@ -526,14 +532,31 @@ export function validateStoryboard(input, options = {}) {
         seenKeys.set(shot.key, idx);
       }
 
-      if (!isStr(shot.t) || !isStr(stripAccentMarkers(shot.t))) {
+      const isV2Shot =
+        sb.version === 2 ||
+        shot.montage !== undefined ||
+        shot.silent !== undefined ||
+        shot.sec !== undefined ||
+        shot.vfxOverlay !== undefined ||
+        isObj(shot.crowd);
+      const isSilentShot =
+        isV2Shot &&
+        (shot.silent === true || shot.t === "" || shot.t === undefined);
+      const hasDisplayText = isStr(shot.t) && isStr(stripAccentMarkers(shot.t));
+      const hasBeatText = isStr(shot.text) && isStr(stripAccentMarkers(shot.text));
+
+      if (!isSilentShot && !hasDisplayText) {
         errors.push(`${p}.t: must be a non-empty display text string.`);
+      } else if (isSilentShot && shot.t !== undefined && typeof shot.t !== "string") {
+        errors.push(`${p}.t: must be a string.`);
       }
       if (shot.say !== undefined && typeof shot.say !== "string") {
         errors.push(`${p}.say: must be a string.`);
       }
       if (shot.speaker !== undefined && !isStr(shot.speaker)) {
         errors.push(`${p}.speaker: must be a non-empty string.`);
+      } else if (isV2Shot && isStr(shot.speaker) && !hasDisplayText && !hasBeatText && !isStr(shot.say)) {
+        errors.push(`${p}.speaker: requires non-empty text (shot.t or shot.text).`);
       }
       if (shot.speakerLabel !== undefined && !isStr(shot.speakerLabel)) {
         errors.push(`${p}.speakerLabel: must be a non-empty string.`);
@@ -552,7 +575,24 @@ export function validateStoryboard(input, options = {}) {
         errors.push(`${p}.pause: must be a number between 0 and 30.`);
       }
 
-      if (!isStr(shot.scene)) {
+      const enforceV2BaseMode = sb.version === 2 || shot.montage !== undefined;
+      const hasScene = isStr(shot.scene);
+      const hasMontage = shot.montage !== undefined;
+      const hasInsertSvg = isStr(shot.insertSvg);
+      if (enforceV2BaseMode) {
+        const activeModes = [];
+        if (hasScene) activeModes.push("scene");
+        if (hasMontage) activeModes.push("montage");
+        if (hasInsertSvg) activeModes.push("insertSvg");
+        if (activeModes.length === 0) {
+          errors.push(`${p}: must specify exactly one base mode ("scene", "montage", or "insertSvg").`);
+        } else if (activeModes.length > 1) {
+          errors.push(`${p}: base modes are mutually exclusive (${activeModes.join(", ")}); specify only one of "scene", "montage", or "insertSvg".`);
+        }
+        if (hasScene && manifest && Array.isArray(manifest.scenes) && !manifest.scenes.includes(shot.scene)) {
+          errors.push(`${p}.scene: "${shot.scene}" is not valid for style "${sb.style}".${closestMatch(shot.scene, manifest.scenes)} Allowed: ${manifest.scenes.join(", ")}`);
+        }
+      } else if (!hasScene) {
         errors.push(`${p}.scene: must be a non-empty string.`);
       } else if (manifest && Array.isArray(manifest.scenes) && !manifest.scenes.includes(shot.scene)) {
         errors.push(`${p}.scene: "${shot.scene}" is not valid for style "${sb.style}".${closestMatch(shot.scene, manifest.scenes)} Allowed: ${manifest.scenes.join(", ")}`);
@@ -716,12 +756,24 @@ export function validateStoryboard(input, options = {}) {
         errors.push(`${p}.transition: invalid "${shot.transition}".${closestMatch(shot.transition, VALID_TRANSITIONS)} Allowed: ${VALID_TRANSITIONS.join(", ")}`);
       }
 
-      if (shot.foreground !== undefined && !VALID_FOREGROUND_MODES.includes(shot.foreground)) {
-        errors.push(`${p}.foreground: invalid "${shot.foreground}".${closestMatch(shot.foreground, VALID_FOREGROUND_MODES)} Allowed: ${VALID_FOREGROUND_MODES.join(", ")}`);
+      if (shot.foreground !== undefined) {
+        const isAssetForeground =
+          isStr(shot.foreground) &&
+          isObj(sb.assets) &&
+          Object.prototype.hasOwnProperty.call(sb.assets, shot.foreground);
+        if (!VALID_FOREGROUND_MODES.includes(shot.foreground) && !isAssetForeground) {
+          errors.push(`${p}.foreground: invalid "${shot.foreground}".${closestMatch(shot.foreground, VALID_FOREGROUND_MODES)} Allowed: ${VALID_FOREGROUND_MODES.join(", ")}`);
+        }
       }
 
-      if (shot.crowd !== undefined && !VALID_CROWD_MODES.includes(shot.crowd)) {
-        errors.push(`${p}.crowd: invalid "${shot.crowd}".${closestMatch(shot.crowd, VALID_CROWD_MODES)} Allowed: ${VALID_CROWD_MODES.join(", ")}`);
+      if (shot.crowd !== undefined) {
+        if (isObj(shot.crowd)) {
+          if (!Number.isInteger(shot.crowd.n) || shot.crowd.n < 10 || shot.crowd.n > 300) {
+            errors.push(`${p}.crowd.n: must be an integer between 10 and 300.`);
+          }
+        } else if (!VALID_CROWD_MODES.includes(shot.crowd)) {
+          errors.push(`${p}.crowd: invalid "${shot.crowd}".${closestMatch(shot.crowd, VALID_CROWD_MODES)} Allowed: ${VALID_CROWD_MODES.join(", ")}`);
+        }
       }
 
       if (shot.titleStamp !== undefined) {
@@ -1619,6 +1671,8 @@ export function validateStoryboard(input, options = {}) {
       if (shot.insertSvg !== undefined) {
         if (!isStr(shot.insertSvg)) {
           errors.push(`${p}.insertSvg: must be a non-empty relative .svg path.`);
+        } else if (isV2Shot && shot.insertSvg.trimStart().startsWith("<svg")) {
+          // Inline <svg> markup is allowed on v2 shots.
         } else {
           const pathCheck = resolveProjectSvgPath(shot.insertSvg, projectDir || engineRoot);
           if (!pathCheck.ok) {
@@ -1664,6 +1718,102 @@ export function validateStoryboard(input, options = {}) {
               errors.push(`${sp}.color: must be a non-empty string.`);
             }
           });
+        }
+      }
+
+      if (shot.events !== undefined) {
+        if (!Array.isArray(shot.events)) {
+          errors.push(`${p}.events: must be an array.`);
+        } else {
+          shot.events.forEach((ev, ei) => {
+            const ep = `${p}.events[${ei}]`;
+            if (!isObj(ev)) {
+              errors.push(`${ep}: must be an object { type, at, dur?, intensity?, amount? }.`);
+              return;
+            }
+            if (!isStr(ev.type) || !VALID_SHOT_EVENT_TYPES.includes(ev.type)) {
+              const hint = isStr(ev.type) ? closestMatch(ev.type, VALID_SHOT_EVENT_TYPES) : "";
+              errors.push(
+                `${ep}.type: invalid "${ev.type}".${hint} Allowed: ${VALID_SHOT_EVENT_TYPES.join(", ")}`,
+              );
+            }
+            if (!isNum(ev.at) || ev.at < 0 || ev.at > 1) {
+              errors.push(`${ep}.at: must be a finite number in [0, 1].`);
+            }
+            for (const numField of ["dur", "intensity", "amount"]) {
+              if (ev[numField] !== undefined && !isNum(ev[numField])) {
+                errors.push(`${ep}.${numField}: must be a finite number.`);
+              }
+            }
+            if (isV2Shot && isNum(ev.at) && isNum(ev.dur) && ev.at + ev.dur > 1.001) {
+              errors.push(`${ep}: at + dur (${(ev.at + ev.dur).toFixed(4)}) exceeds 1.001.`);
+            }
+          });
+        }
+      }
+
+      if (shot.svgAnim !== undefined) {
+        if (!Array.isArray(shot.svgAnim)) {
+          errors.push(`${p}.svgAnim: must be an array.`);
+        } else {
+          if (isV2Shot && shot.svgAnim.length > 0 && !isStr(shot.insertSvg)) {
+            errors.push(`${p}.svgAnim: requires "insertSvg" on v2 shots.`);
+          }
+          shot.svgAnim.forEach((anim, ai) => {
+            const ap = `${p}.svgAnim[${ai}]`;
+            if (!isObj(anim)) {
+              errors.push(`${ap}: must be an object { target, prop, easing?, keyframes }.`);
+              return;
+            }
+            if (!isStr(anim.target)) {
+              errors.push(`${ap}.target: must be a non-empty string.`);
+            }
+            if (!isStr(anim.prop) || !VALID_SVG_ANIM_PROPS.includes(anim.prop)) {
+              const hint = isStr(anim.prop) ? closestMatch(anim.prop, VALID_SVG_ANIM_PROPS) : "";
+              errors.push(
+                `${ap}.prop: invalid "${anim.prop}".${hint} Allowed: ${VALID_SVG_ANIM_PROPS.join(", ")}`,
+              );
+            }
+            if (anim.easing !== undefined && (!isStr(anim.easing) || !VALID_SVG_ANIM_EASINGS.includes(anim.easing))) {
+              const hint = isStr(anim.easing) ? closestMatch(anim.easing, VALID_SVG_ANIM_EASINGS) : "";
+              errors.push(
+                `${ap}.easing: invalid "${anim.easing}".${hint} Allowed: ${VALID_SVG_ANIM_EASINGS.join(", ")}`,
+              );
+            }
+            if (!Array.isArray(anim.keyframes) || anim.keyframes.length === 0) {
+              errors.push(`${ap}.keyframes: must be a non-empty array.`);
+            } else {
+              anim.keyframes.forEach((kf, ki) => {
+                const kp = `${ap}.keyframes[${ki}]`;
+                if (!isObj(kf)) {
+                  errors.push(`${kp}: must be an object { at, value }.`);
+                  return;
+                }
+                if (!isNum(kf.at) || kf.at < 0 || kf.at > 1) {
+                  errors.push(`${kp}.at: must be a finite number in [0, 1].`);
+                }
+              });
+            }
+          });
+        }
+      }
+
+      if (isStr(narration)) {
+        const cleanNarration = stripAccentMarkers(narration);
+        const actionMatch = TELL_DONT_SHOW_RE.exec(cleanNarration);
+        const hasEvents = Array.isArray(shot.events) && shot.events.length > 0;
+        const hasSvgAnim = Array.isArray(shot.svgAnim) && shot.svgAnim.length > 0;
+        const hasSfx = Array.isArray(shot.sfx) ? shot.sfx.length > 0 : isStr(shot.sfx);
+        const isDoorVerb = actionMatch && (actionMatch[1] === "เปิดประตู" || actionMatch[1] === "ปิดประตู");
+        const hasActorDoorAction = isDoorVerb && Array.isArray(shot.actors) && shot.actors.some((a) => {
+          if (!isObj(a)) return false;
+          if (a.action === "open_door" || a.action === "close_door") return true;
+          return Array.isArray(a.sequence) && a.sequence.some((st) => st?.action === "open_door" || st?.action === "close_door" || st?.type === "open_door" || st?.type === "close_door");
+        });
+        if (actionMatch && !hasEvents && !hasSvgAnim && !hasSfx && !hasActorDoorAction) {
+          warnings.push(
+            `${p} (${shot.id || "?"}): [tell-dont-show] narration mentions "${actionMatch[1]}" without visual events[], svgAnim[], or sfx.`,
+          );
         }
       }
 
@@ -1931,6 +2081,11 @@ export function validateStoryboard(input, options = {}) {
           (socket === "knife" && effectiveShot.mechanisms.some((m) =>
             m?.id === baseId && m.type === "cut_potato" && m.showKnife === true));
       };
+      const isAssetTarget = (targetVal) => {
+        if (!isStr(targetVal) || !isObj(sb.assets)) return false;
+        const baseKey = targetVal.trim().split(".")[0];
+        return Boolean(baseKey) && Object.prototype.hasOwnProperty.call(sb.assets, baseKey);
+      };
 
       const shotItemIds = new Set();
       if (isContinue && prevShotCtx?.snapshot?.items) {
@@ -2103,7 +2258,9 @@ export function validateStoryboard(input, options = {}) {
             errors.push(`${ctxTag} [${sp}.target]: look_at target "${step.target}" does not exist in ${p} (actors, props, items, or mechanisms).`);
           }
         }
-        if (VALID_IK_ACTIONS.has(act) && step.target !== undefined) {
+        if (sb.version === 2 && act === "point_at" && !isStr(step.target) && !isVec3(step.target)) {
+          errors.push(`${shot.id || p} / ${actorId} / point_at / target missing`);
+        } else if (VALID_IK_ACTIONS.has(act) && step.target !== undefined) {
           if (!isStr(step.target) && !isVec3(step.target)) {
             errors.push(`${ctxTag} [${sp}.target]: target must be a non-empty id string or [x, y, z] triple.`);
           } else if (
@@ -2111,7 +2268,8 @@ export function validateStoryboard(input, options = {}) {
             !shotActorIds.has(step.target) &&
             !shotPropTypes.has(step.target) &&
             !shotItemIds.has(step.target) &&
-            !isMechanismTarget(step.target)
+            !isMechanismTarget(step.target) &&
+            !(sb.version === 2 && isAssetTarget(step.target))
           ) {
             errors.push(`${ctxTag} [${sp}.target]: target "${step.target}" does not exist in ${p} (actors, props, items, or mechanisms).`);
           }
@@ -2307,7 +2465,13 @@ export function validateStoryboard(input, options = {}) {
     const hasAnyShotSpeaker = sb.shots.some((s) => isObj(s) && isStr(s.speaker));
     const storyboardHasCastOrSpeakers = hasVoiceCast || hasAnyShotSpeaker;
     if (storyboardHasCastOrSpeakers) {
-      const missingSpeakerShots = sb.shots.filter((s) => isObj(s) && !isStr(s.speaker));
+      const missingSpeakerShots = sb.shots.filter((s) => {
+        if (!isObj(s) || isStr(s.speaker)) return false;
+        if (s.silent === true) return false;
+        const shotText = isStr(s.t) ? s.t : (isStr(s.text) ? s.text : (isStr(s.say) ? s.say : ""));
+        if (!isStr(shotText)) return false;
+        return true;
+      });
       if (missingSpeakerShots.length > 0) {
         const sampleIds = missingSpeakerShots
           .slice(0, 5)
@@ -2653,7 +2817,13 @@ export function sanitizeStoryboard(input, options = {}) {
           snapField(shot, "transition", VALID_TRANSITIONS, `${sp}.transition`, "none");
         }
         if (shot.foreground !== undefined) {
-          snapField(shot, "foreground", VALID_FOREGROUND_MODES, `${sp}.foreground`, "none");
+          const isAssetForeground =
+            isStr(shot.foreground) &&
+            isObj(sb.assets) &&
+            Object.prototype.hasOwnProperty.call(sb.assets, shot.foreground);
+          if (!isAssetForeground) {
+            snapField(shot, "foreground", VALID_FOREGROUND_MODES, `${sp}.foreground`, "none");
+          }
         }
         if (shot.crowd !== undefined) {
           snapField(shot, "crowd", VALID_CROWD_MODES, `${sp}.crowd`, "none");

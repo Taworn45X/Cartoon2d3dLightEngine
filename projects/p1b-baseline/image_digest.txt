@@ -1,0 +1,67 @@
+﻿[
+    {
+        "Id": "sha256:af7106ce05d074aea801c7cbeadb082c232120c474e4fa4091db6fcaae31fec1",
+        "RepoTags": [
+            "cartoon2d3d-lightengine:latest"
+        ],
+        "RepoDigests": [
+            "cartoon2d3d-lightengine@sha256:af7106ce05d074aea801c7cbeadb082c232120c474e4fa4091db6fcaae31fec1"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-12-21T16:12:53.581689096Z",
+        "Config": {
+            "Env": [
+                "PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "DEBIAN_FRONTEND=noninteractive",
+                "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright"
+            ],
+            "Entrypoint": [
+                "node",
+                "/workspace/core/cli.mjs"
+            ],
+            "Cmd": [
+                "doctor"
+            ],
+            "WorkingDir": "/workspace",
+            "ArgsEscaped": true
+        },
+        "Architecture": "amd64",
+        "Os": "linux",
+        "Size": 5526235574,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2",
+                "sha256:7fb54ebd74a8a1ba6e33dbfbdda3394bd5f6b3ea33012c9dd8b16396c13dd6b2",
+                "sha256:6a181c30704f51ec639f1a5a3adc688e03713703c62e7cd81ebb33e689cce3fe",
+                "sha256:bc5489028cc3a79889d2748b1131f87cc91fcedab1e8281a8b5df385d6846a55",
+                "sha256:8e53cb6d940a2f365545e553619f7b745ec6528bd7b1690690a136412f61b155",
+                "sha256:46263948489090d78798dd44e25486f5a89f645f95cc62e8a609c8a926af7152",
+                "sha256:cd5a6ec95130fe89809c86257d011e0b7dc4578ecef7601d70964c25e79e8ccc",
+                "sha256:fa66a9a63940f6c8e02388f683516b5bc84898da3e4ae5fabffd2b1920636880",
+                "sha256:33ba3421aad3d308841ab923e833f161df93974d0c50b8c757f9523ed17b41ed",
+                "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+                "sha256:3be39097204c19d62deab33c4c0c1eed6a68d8285940930983cb8a85f71082b8",
+                "sha256:773a8fade95dd97ca063acd4660aee8be9a4bf5cb295b9b70b12f605d8da6625",
+                "sha256:97120756e385729f1aeba9ce854903c5032ff6e31371008af494d780f9f84c83",
+                "sha256:4f9655512e2dea69576be2c8d8887fd7289e8fec89b5722ef3f67fb5ced7bb5e"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-12-21T16:12:53.886698945Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:af7106ce05d074aea801c7cbeadb082c232120c474e4fa4091db6fcaae31fec1",
+            "size": 856
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "lzpwngymx8426p2iwdvi8796m",
+                    "CreatedAt": "2026-12-21T16:12:54.014537174Z"
+                }
+            ]
+        }
+    }
+]

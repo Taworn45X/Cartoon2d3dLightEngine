@@ -61,6 +61,69 @@
       height: 1920px;
       z-index: 1;
     }
+    #montage-2d-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      visibility: hidden;
+      z-index: 5;
+      overflow: hidden;
+    }
+    #foreground-svg-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      visibility: hidden;
+      pointer-events: none;
+      z-index: 8;
+      overflow: hidden;
+    }
+    #foreground-svg-overlay img {
+      position: absolute;
+      left: 3%;
+      right: auto;
+      bottom: 8%;
+      top: auto;
+      width: 40%;
+      height: auto;
+      max-height: 52%;
+      object-fit: contain;
+      object-position: left bottom;
+      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
+    }
+    #foreground-svg-overlay img[data-side="right"] {
+      left: auto;
+      right: 3%;
+      object-position: right bottom;
+    }
+    #foreground-svg-overlay img[data-valign="top"] {
+      top: 8%;
+      bottom: auto;
+      object-position: left top;
+    }
+    #foreground-svg-overlay img[data-side="right"][data-valign="top"] {
+      left: auto;
+      right: 3%;
+      top: 8%;
+      bottom: auto;
+      object-position: right top;
+    }
+    #foreground-svg-overlay img[data-valign="center"] {
+      top: 25%;
+      bottom: auto;
+      object-position: left center;
+    }
+    #foreground-svg-overlay img[data-side="right"][data-valign="center"] {
+      left: auto;
+      right: 3%;
+      top: 25%;
+      bottom: auto;
+      object-position: right center;
+    }
     #insert-svg-overlay {
       position: absolute;
       inset: 0;
@@ -68,6 +131,14 @@
       height: 100%;
       pointer-events: none;
       z-index: 10;
+    }
+    #shot-events-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 12;
     }
     #screen-mode-overlay {
       position: absolute;
@@ -104,7 +175,10 @@
 <body>
   <div id="root">
     <div id="stage"></div>
+    <div id="montage-2d-layer"></div>
+    <div id="foreground-svg-overlay"><img id="foreground-svg-img" alt="" /></div>
     <div id="insert-svg-overlay"></div>
+    <div id="shot-events-overlay"></div>
     <div id="screen-mode-overlay"></div>
     <div id="explainer-overlay"></div>
     <div id="captions"></div>
@@ -116,7 +190,14 @@
     import { createExplainerOverlay } from "./explainer-overlay.mjs";
     import { createScreenModeOverlay } from "./screen-mode.mjs";
     import { createInsertSvgOverlay } from "./insert-svg.mjs";
-    import { buildShotWindows, resolveShotAtTime } from "./shot-timeline.mjs";
+    import { createMontage2dRenderer } from "./montage-2d.mjs";
+    import { createShotEventsOverlay } from "./shot-events.mjs";
+    import {
+      buildShotWindows,
+      resolveShotAtTime,
+      buildShotContinuityMap,
+      resolveShotContinuityState,
+    } from "./shot-timeline.mjs";
 
     const params = new URLSearchParams(window.location.search);
 
@@ -134,24 +215,84 @@
       const storyboard = await loadJson("storyboard", injected.storyboard);
       if (!storyboard) throw new Error("Missing storyboard data or ?storyboard= URL");
 
-      const timing = (await loadJson("timing", injected.timing)) || {
-        duration: Math.max(1, (storyboard.shots?.length || 1) * 3),
-        chunks: (storyboard.shots || []).map((s, i) => ({
-          key: s.key,
-          shotId: s.id,
-          start: i * 3,
-          end: (i + 1) * 3,
-          words: [],
-        })),
-      };
+      const rawTiming = await loadJson("timing", injected.timing);
+      let timing = rawTiming;
+      if (!timing) {
+        let cursor = 0;
+        const fallbackChunks = (storyboard.shots || []).map((s) => {
+          const rawSec = Number(s?.sec);
+          const dur = Number.isFinite(rawSec) && rawSec > 0 ? rawSec : 3;
+          const start = +cursor.toFixed(4);
+          cursor += dur;
+          const end = +cursor.toFixed(4);
+          return {
+            key: s.key,
+            shotId: s.id,
+            start,
+            end,
+            words: [],
+          };
+        });
+        timing = {
+          duration: Math.max(1, +cursor.toFixed(4)),
+          chunks: fallbackChunks,
+        };
+      }
 
-      const styleName = params.get("style") || storyboard.style || "3d-diorama";
-      const enginePath = params.get("engine") || `../../styles/${styleName}/engine.js`;
-      const engineMod = await import(enginePath);
-      const engine = engineMod.default || engineMod;
+      const injectedProfile =
+        injected.renderProfile && typeof injected.renderProfile === "object"
+          ? injected.renderProfile
+          : {};
+      const proxyParam = params.get("proxy");
+      const draftParam = params.get("draft");
+      const actingModeParam = params.get("actingMode");
+      const actingMode =
+        actingModeParam === "legacy" || actingModeParam === "preview"
+          ? actingModeParam
+          : (injected.actingMode === "legacy" || injectedProfile.actingMode === "legacy")
+            ? "legacy"
+            : "preview";
+      const isProxy =
+        proxyParam === "true" ||
+        proxyParam === "1" ||
+        injected.proxy === true ||
+        injectedProfile.proxy === true;
+      const isDraft =
+        !isProxy &&
+        (draftParam === "true" ||
+          draftParam === "1" ||
+          injected.draft === true ||
+          injectedProfile.draft === true);
+      const logicalWidth = Math.max(1, Number(storyboard.meta?.width || (storyboard.aspect === "16:9" ? 1920 : 1080)));
+      const logicalHeight = Math.max(1, Number(storyboard.meta?.height || (storyboard.aspect === "16:9" ? 1080 : 1920)));
+      const isLandscape = logicalWidth > logicalHeight;
+      const rawRasterW = Number(params.get("rasterWidth") || injectedProfile.rasterWidth);
+      const rawRasterH = Number(params.get("rasterHeight") || injectedProfile.rasterHeight);
+      const defaultRasterW = isProxy
+        ? isLandscape ? 480 : 270
+        : isDraft
+          ? isLandscape ? 960 : 540
+          : logicalWidth;
+      const defaultRasterH = isProxy
+        ? isLandscape ? 270 : 480
+        : isDraft
+          ? isLandscape ? 540 : 960
+          : logicalHeight;
+      const rasterWidth =
+        Number.isFinite(rawRasterW) && rawRasterW > 0 ? Math.round(rawRasterW) : defaultRasterW;
+      const rasterHeight =
+        Number.isFinite(rawRasterH) && rawRasterH > 0 ? Math.round(rawRasterH) : defaultRasterH;
+
+      const shots = Array.isArray(storyboard.shots) ? storyboard.shots : [];
+      const has3dShots = shots.some((s) => s && !s.montage && !s.insertSvg);
+      const styleName = params.get("style") || storyboard.style || (has3dShots ? "3d-diorama" : "2d-montage");
 
       const stageEl = document.getElementById("stage");
+      const montageEl = document.getElementById("montage-2d-layer");
+      const fgSvgEl = document.getElementById("foreground-svg-overlay");
+      const fgSvgImg = document.getElementById("foreground-svg-img");
       const insertSvgEl = document.getElementById("insert-svg-overlay");
+      const shotEventsEl = document.getElementById("shot-events-overlay");
       const screenModeEl = document.getElementById("screen-mode-overlay");
       const overlayEl = document.getElementById("explainer-overlay");
       const captionsEl = document.getElementById("captions");
@@ -159,22 +300,55 @@
 
       const baseDir = params.get("projectDir") || "";
       const resolveProjectAssetUrl = (relPath) => {
-        if (!relPath) return "";
-        if (/^(?:\/|https?:|data:|blob:)/i.test(relPath)) return relPath;
-        if (!baseDir) return relPath;
-        return `${baseDir.replace(/\/+$/, "")}/${relPath.replace(/^\/+/, "")}`;
+        if (!relPath || typeof relPath !== "string") return "";
+        const trimmed = relPath.trim();
+        if (!trimmed) return "";
+        if (trimmed.startsWith("<svg")) {
+          return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
+        }
+        if (/^(?:\/|https?:|data:|blob:)/i.test(trimmed)) return trimmed;
+        if (!baseDir) return trimmed;
+        return `${baseDir.replace(/\/+$/, "")}/${trimmed.replace(/^\/+/, "")}`;
       };
-      await engine.init(stageEl, storyboard, timing, { projectDir: baseDir });
+
+      // Only load/init Three.js engine when the storyboard has at least one 3D scene shot.
+      let engine = null;
+      if (has3dShots) {
+        const enginePath = params.get("engine") || `../../styles/${styleName}/engine.js`;
+        const engineMod = await import(enginePath);
+        engine = engineMod.default || engineMod;
+        await engine.init(stageEl, storyboard, timing, {
+          projectDir: baseDir,
+          proxy: isProxy,
+          draft: isDraft,
+          rasterWidth,
+          rasterHeight,
+          actingMode,
+        });
+      } else if (stageEl) {
+        stageEl.style.display = "none";
+        stageEl.style.visibility = "hidden";
+      }
+
+      const montageRenderer = createMontage2dRenderer(montageEl, storyboard, {
+        resolveUrl: resolveProjectAssetUrl,
+        width: logicalWidth,
+        height: logicalHeight,
+        rasterWidth,
+        rasterHeight,
+      });
 
       const insertSvgOverlay = createInsertSvgOverlay(insertSvgEl);
+      const shotEventsOverlay = createShotEventsOverlay(shotEventsEl);
       const screenModeOverlay = createScreenModeOverlay(screenModeEl);
 
       const explainerOverlay = createExplainerOverlay(overlayEl, storyboard, {
         projectWorldPoint:
-          typeof engine.projectWorldPoint === "function"
+          engine && typeof engine.projectWorldPoint === "function"
             ? (x, y, z) => engine.projectWorldPoint(x, y, z)
             : undefined,
-        getAvoidRects: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
+        getAvoidRects: () =>
+          engine && typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : [],
       });
 
       const showSubs = params.get("subtitles") !== "false";
@@ -191,7 +365,432 @@
 
       const totalDuration = Math.max(0.001, Number(timing.duration || 1));
       const shotWindows = buildShotWindows(storyboard, timing);
+      const shotContinuityMap = buildShotContinuityMap(storyboard);
       const isLoop = Boolean(storyboard.loop);
+
+      const assetAnchorCache = new Map();
+
+      function normalizeBoxInViewBox(bx, by, bw, bh, vb) {
+        if (!vb || vb.w <= 0 || vb.h <= 0) return null;
+        if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bw) || !Number.isFinite(bh)) return null;
+        if (bw <= 0 || bh <= 0) return null;
+        return {
+          x: +((bx - vb.x) / vb.w).toFixed(5),
+          y: +((by - vb.y) / vb.h).toFixed(5),
+          w: +(bw / vb.w).toFixed(5),
+          h: +(bh / vb.h).toFixed(5),
+        };
+      }
+
+      async function extractSvgAnchors(key, url) {
+        const result = { anchors: {}, viewBox: null, naturalWidth: 0, naturalHeight: 0 };
+        const explicit = storyboard?.assetAnchors?.[key];
+        let svgMarkup = "";
+        try {
+          if (/^data:image\/svg\+xml/i.test(url)) {
+            const commaIdx = url.indexOf(",");
+            if (commaIdx > 0) {
+              const header = url.slice(0, commaIdx);
+              const payload = url.slice(commaIdx + 1);
+              svgMarkup = /;base64/i.test(header) ? atob(payload) : decodeURIComponent(payload);
+            }
+          } else if (/\.svg(?:[?#]|$)/i.test(url)) {
+            const res = await fetch(url);
+            if (res.ok) svgMarkup = await res.text();
+          }
+        } catch {
+          svgMarkup = "";
+        }
+
+        if (svgMarkup && typeof DOMParser === "function") {
+          const probeHost = document.createElement("div");
+          probeHost.style.cssText = "position:absolute;left:-99999px;top:-99999px;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;";
+          try {
+            const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+            const svgEl = parsed.querySelector("svg");
+            if (svgEl) {
+              const vbAttr = (svgEl.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+              const attrW = parseFloat(svgEl.getAttribute("width") || "0");
+              const attrH = parseFloat(svgEl.getAttribute("height") || "0");
+              const vb =
+                vbAttr.length === 4 && vbAttr.every(Number.isFinite) && vbAttr[2] > 0 && vbAttr[3] > 0
+                  ? { x: vbAttr[0], y: vbAttr[1], w: vbAttr[2], h: vbAttr[3] }
+                  : attrW > 0 && attrH > 0
+                    ? { x: 0, y: 0, w: attrW, h: attrH }
+                    : null;
+              if (vb) {
+                result.viewBox = vb;
+                result.naturalWidth = vb.w;
+                result.naturalHeight = vb.h;
+                const liveSvg = document.importNode(svgEl, true);
+                liveSvg.setAttribute("width", String(vb.w));
+                liveSvg.setAttribute("height", String(vb.h));
+                probeHost.appendChild(liveSvg);
+                document.body.appendChild(probeHost);
+
+                const rootCtm = typeof liveSvg.getCTM === "function" ? liveSvg.getCTM() : null;
+                const invRoot = rootCtm && typeof rootCtm.inverse === "function" ? rootCtm.inverse() : null;
+                const getTransformedBox = (el) => {
+                  try {
+                    const bb = el.getBBox();
+                    if (!bb || bb.width <= 0 || bb.height <= 0) return null;
+                    const elCtm = typeof el.getCTM === "function" ? el.getCTM() : null;
+                    if (elCtm && invRoot) {
+                      const m = invRoot.multiply(elCtm);
+                      const pts = [
+                        new DOMPoint(bb.x, bb.y).matrixTransform(m),
+                        new DOMPoint(bb.x + bb.width, bb.y).matrixTransform(m),
+                        new DOMPoint(bb.x, bb.y + bb.height).matrixTransform(m),
+                        new DOMPoint(bb.x + bb.width, bb.y + bb.height).matrixTransform(m),
+                      ];
+                      const xs = pts.map((p) => p.x);
+                      const ys = pts.map((p) => p.y);
+                      const minX = Math.min(...xs);
+                      const minY = Math.min(...ys);
+                      return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY };
+                    }
+                    return { x: bb.x, y: bb.y, w: bb.width, h: bb.height };
+                  } catch {
+                    return null;
+                  }
+                };
+
+                // Named anchors from SVG id / data-anchor attributes
+                for (const el of liveSvg.querySelectorAll("[data-anchor], [id]")) {
+                  const anchorName = el.getAttribute("data-anchor") || el.getAttribute("id");
+                  if (!anchorName || el.closest("defs")) continue;
+                  const box = getTransformedBox(el);
+                  const norm = box ? normalizeBoxInViewBox(box.x, box.y, box.w, box.h, vb) : null;
+                  if (norm) {
+                    result.anchors[anchorName] = {
+                      rect: norm,
+                      source: el.hasAttribute("data-anchor") ? "svg-data-anchor" : "svg-id",
+                    };
+                  }
+                }
+
+                // Generic ".label" anchor derived from actual <text> bounding boxes (zero asset-specific hardcoding)
+                if (!result.anchors.label) {
+                  let minX = Infinity;
+                  let minY = Infinity;
+                  let maxX = -Infinity;
+                  let maxY = -Infinity;
+                  for (const textEl of liveSvg.querySelectorAll("text")) {
+                    if (textEl.closest("defs")) continue;
+                    const box = getTransformedBox(textEl);
+                    if (!box) continue;
+                    minX = Math.min(minX, box.x);
+                    minY = Math.min(minY, box.y);
+                    maxX = Math.max(maxX, box.x + box.w);
+                    maxY = Math.max(maxY, box.y + box.h);
+                  }
+                  if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
+                    const norm = normalizeBoxInViewBox(minX, minY, maxX - minX, maxY - minY, vb);
+                    if (norm) {
+                      result.anchors.label = { rect: norm, source: "svg-text-bbox" };
+                    }
+                  }
+                }
+              }
+            }
+          } catch {
+            // Keep result safe even if SVG probe fails
+          } finally {
+            probeHost.remove();
+          }
+        }
+
+        // Explicit storyboard.assetAnchors override auto-detected SVG boxes
+        if (explicit && typeof explicit === "object") {
+          for (const [anchorName, spec] of Object.entries(explicit)) {
+            if (!spec || typeof spec !== "object") continue;
+            const space = spec.space || "viewBox";
+            const rect =
+              space === "normalized"
+                ? {
+                    x: Number(spec.x),
+                    y: Number(spec.y),
+                    w: Number(spec.w ?? spec.width),
+                    h: Number(spec.h ?? spec.height),
+                  }
+                : normalizeBoxInViewBox(
+                    Number(spec.x),
+                    Number(spec.y),
+                    Number(spec.w ?? spec.width),
+                    Number(spec.h ?? spec.height),
+                    result.viewBox
+                  );
+            if (rect && rect.w > 0 && rect.h > 0 && Number.isFinite(rect.x) && Number.isFinite(rect.y)) {
+              result.anchors[anchorName] = { rect, source: "asset-anchor" };
+            }
+          }
+        }
+
+        // Preload rasterized image dimensions for object-fit calculations
+        await new Promise((resolve) => {
+          const probeImg = new Image();
+          probeImg.onload = () => {
+            if (probeImg.naturalWidth > 0 && probeImg.naturalHeight > 0) {
+              result.naturalWidth = probeImg.naturalWidth;
+              result.naturalHeight = probeImg.naturalHeight;
+            }
+            if (typeof probeImg.decode === "function") {
+              probeImg.decode().catch(() => {}).finally(resolve);
+            } else {
+              resolve();
+            }
+          };
+          probeImg.onerror = resolve;
+          probeImg.src = url;
+        });
+
+        assetAnchorCache.set(key, result);
+        return result;
+      }
+
+      if (storyboard?.assets && typeof storyboard.assets === "object") {
+        await Promise.all(
+          Object.entries(storyboard.assets).map(async ([key, rel]) => {
+            if (typeof rel !== "string") return;
+            const url = resolveProjectAssetUrl(rel);
+            if (!url) return;
+            await extractSvgAnchors(key, url);
+          })
+        );
+      }
+
+      const BUILTIN_FG_MODES = new Set(["none", "bush", "leaves", "cart", "railing", "auto"]);
+      let lastLayoutTargets = null;
+      let lastForegroundKey = null;
+      let lastSubtitleDodge = null;
+
+      function getForegroundOverlayRect(fgKeyOverride = null) {
+        if (!fgSvgEl || !fgSvgImg) return null;
+        if (fgSvgEl.style.display === "none" || fgSvgEl.style.visibility === "hidden") return null;
+        if (!fgSvgImg.getAttribute("src")) return null;
+
+        const rootEl = document.getElementById("root") || document.documentElement;
+        const rootRect = rootEl.getBoundingClientRect();
+        const rw = rootRect.width > 0 ? rootRect.width : logicalWidth;
+        const rh = rootRect.height > 0 ? rootRect.height : logicalHeight;
+        const imgRect = fgSvgImg.getBoundingClientRect();
+        if (imgRect.width <= 0 || imgRect.height <= 0) return null;
+
+        let left = imgRect.left - rootRect.left;
+        let top = imgRect.top - rootRect.top;
+        let width = imgRect.width;
+        let height = imgRect.height;
+
+        const side = fgSvgImg.dataset.side === "right" ? "right" : "left";
+        const vAlign = fgSvgImg.dataset.valign || "bottom";
+        const activeKey = fgKeyOverride || fgSvgImg.dataset.assetKey || lastForegroundKey || null;
+        const cached = activeKey ? assetAnchorCache.get(activeKey) : null;
+        const natW = fgSvgImg.naturalWidth > 0 ? fgSvgImg.naturalWidth : (cached?.naturalWidth || 0);
+        const natH = fgSvgImg.naturalHeight > 0 ? fgSvgImg.naturalHeight : (cached?.naturalHeight || 0);
+        if (natW > 0 && natH > 0) {
+          const scale = Math.min(width / natW, height / natH);
+          const drawW = natW * scale;
+          const drawH = natH * scale;
+          if (side === "right") {
+            left += width - drawW;
+          }
+          if (vAlign === "top") {
+            // top unchanged
+          } else if (vAlign === "center") {
+            top += (height - drawH) * 0.5;
+          } else {
+            top += height - drawH;
+          }
+          width = drawW;
+          height = drawH;
+        }
+
+        return {
+          x: +(left / rw).toFixed(4),
+          y: +(top / rh).toFixed(4),
+          w: +(width / rw).toFixed(4),
+          h: +(height / rh).toFixed(4),
+          side,
+          vAlign,
+          key: activeKey,
+        };
+      }
+
+      function buildLayoutTargets(fgKey, fgRect) {
+        const targets = {};
+        if (fgKey && fgRect) {
+          targets[fgKey] = {
+            rect: { x: fgRect.x, y: fgRect.y, w: fgRect.w, h: fgRect.h },
+            source: "layout",
+            side: fgRect.side,
+            vAlign: fgRect.vAlign,
+          };
+          const cached = assetAnchorCache.get(fgKey);
+          if (cached?.anchors) {
+            for (const [anchorName, info] of Object.entries(cached.anchors)) {
+              const ar = info.rect;
+              targets[`${fgKey}.${anchorName}`] = {
+                rect: {
+                  x: +(fgRect.x + ar.x * fgRect.w).toFixed(5),
+                  y: +(fgRect.y + ar.y * fgRect.h).toFixed(5),
+                  w: +(ar.w * fgRect.w).toFixed(5),
+                  h: +(ar.h * fgRect.h).toFixed(5),
+                },
+                source: info.source,
+                side: fgRect.side,
+                vAlign: fgRect.vAlign,
+              };
+            }
+          }
+        }
+        return {
+          space: "output-normalized",
+          frame: { width: logicalWidth, height: logicalHeight },
+          targets,
+        };
+      }
+
+      function normalizeViewportRectList(rawList) {
+        const rootEl = document.getElementById("root") || document.documentElement;
+        const rootRect = rootEl.getBoundingClientRect();
+        const sx = rootRect.width > 0 ? rootRect.width / logicalWidth : 1;
+        const sy = rootRect.height > 0 ? rootRect.height / logicalHeight : 1;
+        return (Array.isArray(rawList) ? rawList : []).map((b) => ({
+          ...b,
+          x: Math.round(((b.x - rootRect.left) / sx) * 100) / 100,
+          y: Math.round(((b.y - rootRect.top) / sy) * 100) / 100,
+          w: Math.round((b.w / sx) * 100) / 100,
+          h: Math.round((b.h / sy) * 100) / 100,
+        }));
+      }
+
+      function rectsOverlap(a, b, pad = 0) {
+        if (!a || !b) return false;
+        return !(
+          a.x + a.w <= b.x - pad ||
+          a.x >= b.x + b.w + pad ||
+          a.y + a.h <= b.y - pad ||
+          a.y >= b.y + b.h + pad
+        );
+      }
+
+      function applyGenericSubtitleDodge(fgRect, isSilentShot, shot) {
+        lastSubtitleDodge = { active: false, mode: "default" };
+        if (!captionsEl || !showSubs) return;
+        // Always reset inline overrides so seeks stay strictly deterministic.
+        captionsEl.style.top = "";
+        captionsEl.style.bottom = "";
+        captionsEl.style.left = "";
+        captionsEl.style.width = "";
+        captionsEl.style.maxWidth = "";
+        if (isSilentShot) return;
+
+        const protectedExtra = Array.isArray(shot?.protectedRects) ? shot.protectedRects : [];
+        const obstacles = [];
+        if (fgRect) obstacles.push(fgRect);
+        for (const pr of protectedExtra) {
+          if (pr && Number.isFinite(pr.x) && Number.isFinite(pr.y) && Number.isFinite(pr.w) && Number.isFinite(pr.h)) {
+            obstacles.push(pr);
+          }
+        }
+        if (obstacles.length === 0) return;
+
+        const rawSubs = normalizeViewportRectList(subRenderer.getVisibleBounds());
+        if (!rawSubs.length) return;
+        const sr = rawSubs[0];
+        const subNorm = {
+          x: sr.x / logicalWidth,
+          y: sr.y / logicalHeight,
+          w: sr.w / logicalWidth,
+          h: sr.h / logicalHeight,
+        };
+        const pad = 0.015;
+        const hitsObstacle = (cand) => obstacles.some((ob) => rectsOverlap(cand, ob, pad));
+        if (!hitsObstacle(subNorm)) return;
+
+        const engineAnchors =
+          engine && typeof engine.getDebugAnchors === "function" ? engine.getDebugAnchors() : [];
+        const actorList = Array.isArray(engineAnchors) ? engineAnchors : [];
+        const actorFaces = actorList.map((a) => a?.faceRectNorm).filter(Boolean);
+        const actorHands = [];
+        for (const a of actorList) {
+          if (a?.handNorm) {
+            actorHands.push({
+              x: a.handNorm.x - 0.055,
+              y: a.handNorm.y - 0.045,
+              w: 0.11,
+              h: 0.09,
+            });
+          }
+          if (a?.fingertipNorm) {
+            actorHands.push({
+              x: a.fingertipNorm.x - 0.045,
+              y: a.fingertipNorm.y - 0.04,
+              w: 0.09,
+              h: 0.08,
+            });
+          }
+        }
+        const hitsFace = (cand) => actorFaces.some((fr) => rectsOverlap(cand, fr, 0.02));
+        const hitsHand = (cand) => actorHands.some((hr) => rectsOverlap(cand, hr, 0.015));
+
+        // 1. If a foreground prop sits on one side, try placing captions on the open opposite side first
+        //    (keeps both the prop AND the pointing hand/arm/torso fully unobstructed!).
+        if (fgRect) {
+          const openLeft = fgRect.side === "right";
+          const xNorm = openLeft ? 0.04 : fgRect.x + fgRect.w + 0.03;
+          const wNorm = openLeft ? fgRect.x - 0.07 : 0.96 - xNorm;
+          if (wNorm >= 0.40) {
+            const sideCand = { x: xNorm, y: subNorm.y, w: wNorm, h: subNorm.h };
+            if (!hitsObstacle(sideCand) && !hitsFace(sideCand) && !hitsHand(sideCand)) {
+              const leftPx = Math.round(xNorm * logicalWidth);
+              const widthPx = Math.round(wNorm * logicalWidth);
+              captionsEl.style.left = `${leftPx}px`;
+              captionsEl.style.width = `${widthPx}px`;
+              captionsEl.style.top = `${Math.round(Math.max(subNorm.y, fgRect.y + 0.06) * logicalHeight)}px`;
+              captionsEl.style.bottom = "auto";
+              lastSubtitleDodge = { active: true, mode: openLeft ? "side-left" : "side-right", xNorm, wNorm };
+              return;
+            }
+          }
+        }
+
+        // 2. Otherwise try vertical slots clear of obstacles, faces, AND active hands
+        let minObY = 1;
+        let maxObY = 0;
+        for (const ob of obstacles) {
+          if (rectsOverlap(subNorm, ob, pad)) {
+            minObY = Math.min(minObY, ob.y);
+            maxObY = Math.max(maxObY, ob.y + ob.h);
+          }
+        }
+        const belowY = maxObY + 0.024;
+        const belowCand = { x: subNorm.x, y: belowY, w: subNorm.w, h: subNorm.h };
+        const aboveY = minObY - subNorm.h - 0.024;
+        const aboveCand = { x: subNorm.x, y: aboveY, w: subNorm.w, h: subNorm.h };
+
+        if (belowY + subNorm.h <= 0.90 && !hitsObstacle(belowCand) && !hitsFace(belowCand) && !hitsHand(belowCand)) {
+          const topPx = Math.round(belowY * logicalHeight);
+          captionsEl.style.top = `${topPx}px`;
+          captionsEl.style.bottom = "auto";
+          lastSubtitleDodge = { active: true, mode: "below", topPx };
+          return;
+        }
+        if (aboveY >= 0.14 && !hitsObstacle(aboveCand) && !hitsFace(aboveCand) && !hitsHand(aboveCand)) {
+          const topPx = Math.round(aboveY * logicalHeight);
+          captionsEl.style.top = `${topPx}px`;
+          captionsEl.style.bottom = "auto";
+          lastSubtitleDodge = { active: true, mode: "above", topPx };
+          return;
+        }
+        // 3. Fallback: shift vertically above obstacle even if hand is nearby (never cover target or face)
+        if (aboveY >= 0.14 && !hitsObstacle(aboveCand) && !hitsFace(aboveCand)) {
+          const topPx = Math.round(aboveY * logicalHeight);
+          captionsEl.style.top = `${topPx}px`;
+          captionsEl.style.bottom = "auto";
+          lastSubtitleDodge = { active: true, mode: "above-fallback", topPx };
+        }
+      }
 
       function seek(t) {
         const rawT = Number(t) || 0;
@@ -201,6 +800,7 @@
             : rawT;
         const clampedT = Math.max(0, Math.min(totalDuration, wrappedT));
         const active = resolveShotAtTime(clampedT, storyboard, timing, shotWindows);
+        const continuityState = resolveShotContinuityState(shotContinuityMap, active.index);
         const ctx = {
           chunk: active.chunk,
           shotIndex: active.index,
@@ -211,25 +811,152 @@
           windowEnd: active.windowEnd,
           duration: totalDuration,
           loop: isLoop,
+          actingMode,
+          continuityState,
         };
-        engine.seek(clampedT, active.shot, ctx);
-        insertSvgOverlay.update(active.shot, active.progress, clampedT, resolveProjectAssetUrl);
-        screenModeOverlay.update(active.shot, active.progress, clampedT, storyboard?.meta);
-        explainerOverlay.seek(clampedT, active.shot, ctx);
+        const shot = active.shot;
+        const isMontage = Boolean(shot?.montage);
+        const isInsertSvg = !isMontage && Boolean(shot?.insertSvg);
+        const isScene = !isMontage && !isInsertSvg;
+        const isSilentShot = Boolean(shot?.silent) || !String(shot?.t || "").trim();
+
+        const fgKey = typeof shot?.foreground === "string" ? shot.foreground.trim() : "";
+        const rawFgAsset =
+          fgKey &&
+          !BUILTIN_FG_MODES.has(fgKey) &&
+          storyboard.assets &&
+          typeof storyboard.assets === "object" &&
+          Object.prototype.hasOwnProperty.call(storyboard.assets, fgKey)
+            ? storyboard.assets[fgKey]
+            : null;
+        const fgAssetUrl =
+          isScene && typeof rawFgAsset === "string" ? resolveProjectAssetUrl(rawFgAsset) : "";
+        const fgSide = shot?.foregroundSide === "right" ? "right" : "left";
+        const fgVAlign =
+          shot?.foregroundVAlign === "top" || shot?.foregroundVAlign === "center"
+            ? shot.foregroundVAlign
+            : "bottom";
+
+        // Update foreground SVG overlay and measure shared layout targets BEFORE engine seek.
+        if (fgSvgEl && fgSvgImg) {
+          if (fgAssetUrl) {
+            if (fgSvgImg.getAttribute("src") !== fgAssetUrl) {
+              fgSvgImg.setAttribute("src", fgAssetUrl);
+            }
+            fgSvgImg.alt = fgKey;
+            fgSvgImg.dataset.assetKey = fgKey;
+            fgSvgImg.dataset.side = fgSide;
+            fgSvgImg.dataset.valign = fgVAlign;
+            fgSvgEl.style.display = "block";
+            fgSvgEl.style.visibility = "visible";
+            lastForegroundKey = fgKey;
+          } else {
+            fgSvgImg.removeAttribute("data-asset-key");
+            fgSvgImg.dataset.side = "left";
+            fgSvgImg.dataset.valign = "bottom";
+            fgSvgEl.style.display = "none";
+            fgSvgEl.style.visibility = "hidden";
+            lastForegroundKey = null;
+          }
+        }
+
+        const fgRect = fgAssetUrl ? getForegroundOverlayRect(fgKey) : null;
+        const layoutTargets = buildLayoutTargets(fgAssetUrl ? fgKey : null, fgRect);
+        lastLayoutTargets = layoutTargets;
+        ctx.foregroundOverlay = fgRect;
+        ctx.layoutTargets = layoutTargets;
+
+        // Route strictly to the active backend and hide inactive layers to prevent stale bleed.
+        if (stageEl) {
+          const showStage = isScene && Boolean(engine);
+          stageEl.style.display = showStage ? "block" : "none";
+          stageEl.style.visibility = showStage ? "visible" : "hidden";
+          if (!showStage) stageEl.style.transform = "";
+        }
+        if (isScene && engine) {
+          const engineShot = fgAssetUrl ? { ...shot, foreground: "none" } : shot;
+          engine.seek(clampedT, engineShot, ctx);
+        }
+
+        if (isMontage) {
+          montageRenderer.show();
+          montageRenderer.seek(clampedT, shot, ctx);
+        } else {
+          montageRenderer.hide();
+        }
+
+        insertSvgOverlay.update(isInsertSvg ? shot : null, active.progress, clampedT, resolveProjectAssetUrl);
+        if (!isInsertSvg && insertSvgEl) {
+          insertSvgEl.style.transform = "";
+        }
+
+        const fxState = shotEventsOverlay.update(shot, active.progress, clampedT);
+        const hasStageTransform =
+          fxState && (fxState.shakeX !== 0 || fxState.shakeY !== 0 || fxState.scale !== 1);
+        const fxTransform = hasStageTransform
+          ? `translate3d(${fxState.shakeX.toFixed(2)}px, ${fxState.shakeY.toFixed(2)}px, 0) scale(${fxState.scale.toFixed(4)})`
+          : "";
+        const activeTargetEl = isMontage ? montageEl : isInsertSvg ? insertSvgEl : stageEl;
+        if (activeTargetEl) {
+          activeTargetEl.style.transform = fxTransform;
+        }
+
+        screenModeOverlay.update(shot, active.progress, clampedT, storyboard?.meta);
+        explainerOverlay.seek(clampedT, shot, ctx);
         subRenderer.seek(clampedT);
+        if (captionsEl && showSubs) {
+          captionsEl.style.display = isSilentShot ? "none" : "";
+        }
+        applyGenericSubtitleDodge(fgRect, isSilentShot, shot);
         if (progressEl) {
           progressEl.style.transform = `scaleX(${(clampedT / totalDuration).toFixed(4)})`;
         }
         return active;
       }
 
+      async function seekAndWait(t) {
+        seek(t);
+        if (fgSvgEl && fgSvgImg && fgSvgEl.style.display !== "none" && fgSvgImg.getAttribute("src")) {
+          if (!fgSvgImg.complete) {
+            await new Promise((resolve) => {
+              fgSvgImg.addEventListener("load", resolve, { once: true });
+              fgSvgImg.addEventListener("error", resolve, { once: true });
+            });
+          }
+          if (typeof fgSvgImg.decode === "function") {
+            await fgSvgImg.decode().catch(() => {});
+          }
+          return seek(t);
+        }
+        return seek(t);
+      }
+
       window.__LIGHTENGINE__ = {
-        init: engine.init,
+        init: engine ? engine.init : async () => {},
         seek,
-        getSubjectBounds: () => (typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : []),
-        getActiveState: () => (typeof engine.getActiveState === "function" ? engine.getActiveState() : null),
+        seekAndWait,
+        getSubjectBounds: () =>
+          engine && typeof engine.getSubjectBounds === "function" ? engine.getSubjectBounds() : [],
+        getActiveState: () =>
+          engine && typeof engine.getActiveState === "function"
+            ? engine.getActiveState()
+            : montageRenderer.getState(),
         getOverlayBounds: () => explainerOverlay.getVisibleBounds(),
-        getSubtitleBounds: () => subRenderer.getVisibleBounds(),
+        getSubtitleBounds: () => normalizeViewportRectList(subRenderer.getVisibleBounds()),
+        getLayoutTargets: () => lastLayoutTargets,
+        getDebugAnchors: () => {
+          const engineAnchors =
+            engine && typeof engine.getDebugAnchors === "function"
+              ? engine.getDebugAnchors()
+              : null;
+          return {
+            ...(engineAnchors && typeof engineAnchors === "object" ? engineAnchors : {}),
+            actors: Array.isArray(engineAnchors) ? engineAnchors : (engineAnchors?.actors || []),
+            layoutTargets: lastLayoutTargets,
+            subtitleDodge: lastSubtitleDodge,
+            foregroundOverlay: getForegroundOverlayRect(),
+          };
+        },
         resolveShot: (t) => {
           const a = resolveShotAtTime(t, storyboard, timing, shotWindows);
           return { id: a.shot?.id ?? null, phase: a.phase, progress: a.progress };
@@ -237,8 +964,13 @@
         getMeta: () => ({
           duration: totalDuration,
           fps: Number(storyboard.meta?.fps || 30),
-          width: Number(storyboard.meta?.width || 1080),
-          height: Number(storyboard.meta?.height || 1920),
+          width: logicalWidth,
+          height: logicalHeight,
+          rasterWidth,
+          rasterHeight,
+          proxy: isProxy,
+          draft: isDraft,
+          has3dShots,
           style: styleName,
         }),
       };

@@ -1,0 +1,140 @@
+{
+  "video": "projects/huss-p0-proof/renders/huss-p0-proof-SYSFIX-draft.mp4",
+  "checks": [
+    {
+      "code": "TIME-01-MP4",
+      "ok": true,
+      "detail": {
+        "expectedDur": 9.4,
+        "actualDur": 9.4,
+        "fps": 15,
+        "nbFrames": 141,
+        "res": "540x960",
+        "codec": "h264"
+      }
+    },
+    {
+      "code": "MP4-EXTRACT",
+      "ok": true,
+      "detail": {
+        "files": [
+          "projects/huss-p0-proof/after_sys/mp4_qa/mp4_s2_1p25s.png",
+          "projects/huss-p0-proof/after_sys/mp4_qa/mp4_s5_4p20s.png",
+          "projects/huss-p0-proof/after_sys/mp4_qa/mp4_s6_6p50s.png",
+          "projects/huss-p0-proof/after_sys/mp4_qa/mp4_s7_8p50s.png"
+        ]
+      }
+    },
+    {
+      "code": "MP4-LUMA",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "duration": 9.4,
+        "sampledFrames": 8,
+        "frames": [
+          {
+            "index": 0,
+            "meanLuma": 84.88,
+            "delta": null
+          },
+          {
+            "index": 1,
+            "meanLuma": 84.32,
+            "delta": 3.946
+          },
+          {
+            "index": 2,
+            "meanLuma": 107.6,
+            "delta": 84.155
+          },
+          {
+            "index": 3,
+            "meanLuma": 108.74,
+            "delta": 20.292
+          },
+          {
+            "index": 4,
+            "meanLuma": 114.04,
+            "delta": 17.098
+          },
+          {
+            "index": 5,
+            "meanLuma": 129.4,
+            "delta": 81.421
+          },
+          {
+            "index": 6,
+            "meanLuma": 91.87,
+            "delta": 92.457
+          },
+          {
+            "index": 7,
+            "meanLuma": 91.97,
+            "delta": 11.495
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "code": "IK-02-NEG-DETECT",
+      "ok": true,
+      "detail": {
+        "ok": false,
+        "missDist": 0.388329756778952,
+        "intersected": false
+      }
+    },
+    {
+      "code": "CAM-02-NEG-DETECT",
+      "ok": true,
+      "detail": {
+        "ok": false,
+        "heightRatio": 0.25,
+        "expectedRange": [
+          0.7,
+          1.1
+        ],
+        "reason": "Face height ratio 0.250 is too small for \"extreme-close-up\" (expected 0.70-1.10)."
+      }
+    },
+    {
+      "code": "IK-04-MISSING-ANCHOR",
+      "ok": true,
+      "detail": {
+        "missingAnchor": true
+      }
+    },
+    {
+      "code": "SUB-01-DUAL-CHECK",
+      "ok": true,
+      "detail": {
+        "labelClear": true,
+        "boardClear": true,
+        "boardOverlapPct": 0,
+        "note": "Clear of both label and full board via auto-dodge"
+      }
+    },
+    {
+      "code": "OLD-01-demo-cinematic-campfire",
+      "ok": true,
+      "detail": {
+        "style": "2din3dland",
+        "errors": []
+      }
+    },
+    {
+      "code": "OLD-01-demo-comedy-cafe",
+      "ok": true,
+      "detail": {
+        "style": "2din3dland",
+        "errors": []
+      }
+    }
+  ],
+  "summary": {
+    "pass": 9,
+    "fail": 0
+  }
+}

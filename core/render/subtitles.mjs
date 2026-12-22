@@ -6,6 +6,11 @@
 
 export const COMB = /[ัิ-ฺ็-๎]/;
 const COMB_ONLY_RE = /^[ัิ-ฺ็-๎]+$/;
+const THAI_CHAR_RE = /[\u0E00-\u0E7F]/;
+const THAI_LEADING_VOWEL_RE = /^[เแโใไ]+$/;
+const THAI_REPEAT_RE = /^[ๆฯ]/;
+const THAI_LOANWORD_TAIL_RE = /^[\u0E01-\u0E2E]{1,2}์$/;
+const SHORT_NUMBER_RE = /^\d{1,3}$/;
 
 export const SAFE_SUBTITLE_LANE = Object.freeze({
   xMin: 96,
@@ -76,8 +81,30 @@ export function parseAccentText(rawText) {
 }
 
 /**
- * Segment a plain string into karaoke word tokens, keeping Thai combining marks
- * and punctuation attached to the preceding word, and merging glued phrases.
+ * Segment Thai text using built-in Intl.Segmenter("th", { granularity: "word" }),
+ * falling back safely to whitespace/script-boundary splitting if unavailable.
+ * @param {string} text
+ * @param {string} lang
+ * @returns {Array<{ segment: string, isWordLike: boolean }>}
+ */
+function segmentThaiText(text, lang) {
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const seg = new Intl.Segmenter(lang.startsWith("th") ? lang : "th", { granularity: "word" });
+    return [...seg.segment(text)];
+  }
+  return text
+    .split(/(\s+|[^\s\u0E00-\u0E7F]+)/)
+    .filter(Boolean)
+    .map((segment) => ({
+      segment,
+      isWordLike: THAI_CHAR_RE.test(segment) || /[\p{L}\p{N}]/u.test(segment),
+    }));
+}
+
+/**
+ * Segment a plain string into karaoke word tokens, keeping Thai combining marks,
+ * leading vowels, repetition marks, loanword silent tails, and punctuation attached
+ * cleanly to real word boundaries, and merging glued phrases.
  * @param {string} plainText
  * @param {{ lang?: string, glue?: Iterable<string> }} [opts]
  * @returns {string[]}
@@ -86,20 +113,27 @@ export function tokenizeLine(plainText, opts = {}) {
   const lang = opts.lang || "th";
   const s = String(plainText ?? "");
   if (!s) return [];
-  const thai = lang.startsWith("th") || /[\u0E00-\u0E7F]/.test(s);
+  const thai = lang.startsWith("th") || THAI_CHAR_RE.test(s);
 
   if (!thai) {
     return s.split(/(\s+)/).filter(Boolean);
   }
 
-  const seg = new Intl.Segmenter(lang.startsWith("th") ? lang : "th", { granularity: "word" });
   const out = [];
-  for (const { segment, isWordLike } of seg.segment(s)) {
+  for (const { segment, isWordLike } of segmentThaiText(s, lang)) {
+    const prev = out.length > 0 ? out[out.length - 1] : "";
+    const hasPrevWord = prev.trim() !== "";
     const isStandaloneComb = COMB_ONLY_RE.test(segment) || COMB.test(segment[0]);
+    const isThaiRepeat = THAI_REPEAT_RE.test(segment);
+    const isLoanwordTail = THAI_LOANWORD_TAIL_RE.test(segment) && THAI_CHAR_RE.test(prev);
+    const prevIsOrphanLeadingVowel = hasPrevWord && THAI_LEADING_VOWEL_RE.test(prev);
     const shouldGluePrev =
-      out.length > 0 &&
-      out[out.length - 1].trim() !== "" &&
-      ((!isWordLike && segment.trim() !== "") || isStandaloneComb);
+      hasPrevWord &&
+      ((!isWordLike && segment.trim() !== "") ||
+        isStandaloneComb ||
+        isThaiRepeat ||
+        isLoanwordTail ||
+        (prevIsOrphanLeadingVowel && segment.trim() !== ""));
 
     if (shouldGluePrev) {
       out[out.length - 1] += segment;
@@ -184,6 +218,7 @@ function ensureSubtitleStyles(doc) {
       display: inline-block;
     }
     #captions.le-captions .cap .w {
+      position: relative;
       display: inline-block;
       white-space: pre;
       transform-origin: center bottom;
@@ -204,7 +239,10 @@ function ensureSubtitleStyles(doc) {
     }
     #captions.le-captions.viral-pop .cap {
       font-size: 86px;
-      -webkit-text-stroke: 16px #0d0f14;
+      -webkit-text-stroke: 12px #0d0f14;
+    }
+    #captions.le-captions.viral-pop .cap .w {
+      padding: 0 3px;
     }
     #captions.le-captions.viral-pop .cap .w.hl {
       transform-origin: center center;
@@ -300,11 +338,13 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
     ? Number.isFinite(Number(opts.maxChars)) ? Math.min(viralMaxCharsCap, Math.max(1, Number(opts.maxChars))) : viralMaxCharsCap
     : Number.isFinite(Number(opts.maxChars)) ? Math.max(1, Number(opts.maxChars)) : MAX_CUE_CHARS;
 
+  const isThai = (opts.lang || "th").startsWith("th") || THAI_CHAR_RE.test(plain.join(""));
   const groups = [];
   let words = [];
   let width = 0;
   let charIndex = 0;
   let space = "";
+  let prevWasSpaceBreak = false;
   for (const segment of segments) {
     const index = charIndex;
     const length = [...segment].length;
@@ -313,10 +353,14 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
       space = " ";
       continue;
     }
-    if (words.length && (words.length === maxWords || width + space.length + length > maxChars)) {
-      groups.push(words);
+    const prevWordText = words.length ? words[words.length - 1].text.trim() : "";
+    const keepNumberWithUnit = isViralPop && isThai && space && SHORT_NUMBER_RE.test(prevWordText);
+    const thaiSpaceClauseBreak = isViralPop && isThai && Boolean(space) && words.length > 0 && !keepNumberWithUnit;
+    if (words.length && (thaiSpaceClauseBreak || words.length === maxWords || width + space.length + length > maxChars)) {
+      groups.push({ words, width, brokeOnSpace: prevWasSpaceBreak });
       words = [];
       width = 0;
+      prevWasSpaceBreak = thaiSpaceClauseBreak;
     }
     const prefix = words.length ? space : "";
     const tier = tiers[index] ?? (hl[index] ? 1 : 0);
@@ -331,18 +375,43 @@ export function buildCaptionCues(rawText, chunk, opts = {}) {
     width += prefix.length + length;
     space = "";
   }
-  if (words.length) groups.push(words);
+  if (words.length) groups.push({ words, width, brokeOnSpace: prevWasSpaceBreak });
+
+  // Merge a trailing 1-word Thai orphan into the previous group within the same clause
+  // when viral-pop allows up to 3 words and the cue still fits maxChars.
+  if (isViralPop && isThai) {
+    const merged = [];
+    for (let i = 0; i < groups.length; i++) {
+      const cur = groups[i];
+      const prev = merged[merged.length - 1];
+      if (
+        prev &&
+        !cur.brokeOnSpace &&
+        cur.words.length === 1 &&
+        prev.words.length + cur.words.length <= 3 &&
+        prev.width + cur.width <= maxChars &&
+        (i === groups.length - 1 || groups[i + 1].brokeOnSpace)
+      ) {
+        prev.words.push(...cur.words);
+        prev.width += cur.width;
+      } else {
+        merged.push(cur);
+      }
+    }
+    groups.splice(0, groups.length, ...merged);
+  }
+  const cueGroups = groups.map((g) => g.words);
 
   // A fallback word can share a timestamp with its neighbor. Keep the cues in order
   // and reserve one video frame per cue when the duration allows it.
-  const minSpan = Math.min(1 / 30, (end - start) / Math.max(1, groups.length));
+  const minSpan = Math.min(1 / 30, (end - start) / Math.max(1, cueGroups.length));
   let previousStart = start - minSpan;
-  const starts = groups.map((group, index) => {
-    const latest = end - (groups.length - index) * minSpan;
+  const starts = cueGroups.map((group, index) => {
+    const latest = end - (cueGroups.length - index) * minSpan;
     previousStart = Math.min(latest, Math.max(previousStart + minSpan, group[0].t0));
     return previousStart;
   });
-  return groups.map((group, index) => ({
+  return cueGroups.map((group, index) => ({
     text: group.map((word) => word.text).join(""),
     start: starts[index],
     end: starts[index + 1] ?? end,
@@ -493,6 +562,7 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       const isAccent = word.tier === 1 || word.tier === 2 || word.isHighlight;
       const tiltDeg = isViralPop && isAccent ? (wordIdx % 2 === 0 ? -2 : 2) * popAmount : 0;
       word.el.style.opacity = "1";
+      word.el.style.zIndex = isActiveWindow ? "2" : "1";
       word.el.style.transform = isViralPop
         ? `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)}) rotate(${tiltDeg.toFixed(2)}deg)`
         : `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(3)})`;
@@ -512,7 +582,7 @@ export function createSubtitleRenderer(container, storyboard, timing, opts = {})
       if (!visible) return [];
       const r = visible.line.getBoundingClientRect();
       if (!r.width || !r.height) return [];
-      return [{ id: visible.el.id, x: r.left, y: r.top, w: r.width, h: r.height }];
+      return [{ id: visible.el.id, x: r.left, y: r.top, w: r.width, h: r.height, text: visible.line.textContent || "" }];
     },
   };
 }

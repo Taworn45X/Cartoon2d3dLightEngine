@@ -18,6 +18,21 @@ export const VALID_INSERT_MOTIONS = Object.freeze([
   "static",
 ]);
 
+export const VALID_SVG_ANIM_PROPS = Object.freeze([
+  "opacity",
+  "x",
+  "y",
+  "scale",
+  "rotate",
+  "fill",
+]);
+
+export const VALID_SVG_ANIM_EASINGS = Object.freeze([
+  "linear",
+  "smooth",
+  "step",
+]);
+
 const OUTLINE_COLOR = "#1a1220";
 const DEFAULT_MOTION = "zoom-in";
 const DEFAULT_SFX_COLOR = "#ffd23f";
@@ -59,6 +74,175 @@ function normalizeMotion(raw) {
     if (VALID_INSERT_MOTIONS.includes(key)) return key;
   }
   return DEFAULT_MOTION;
+}
+
+function normalizeAnimEasing(raw) {
+  if (typeof raw === "string") {
+    const key = raw.trim().toLowerCase();
+    if (VALID_SVG_ANIM_EASINGS.includes(key)) return key;
+  }
+  return "linear";
+}
+
+function normalizeAnimKeyframes(rawKeyframes, prop) {
+  if (!Array.isArray(rawKeyframes) || rawKeyframes.length === 0) return [];
+  const isStringProp = prop === "fill";
+  const result = [];
+  for (let i = 0; i < rawKeyframes.length; i++) {
+    const kf = rawKeyframes[i];
+    if (!kf || typeof kf !== "object") continue;
+    const atNum = Number(kf.at);
+    if (!Number.isFinite(atNum)) continue;
+    const at = clamp01(atNum);
+    if (isStringProp) {
+      if (typeof kf.value !== "string" || !kf.value.trim()) continue;
+      result.push({ at, value: kf.value.trim() });
+    } else {
+      const val = Number(kf.value);
+      if (!Number.isFinite(val)) continue;
+      result.push({ at, value: val });
+    }
+  }
+  result.sort((a, b) => a.at - b.at);
+  return result;
+}
+
+function interpolateKeyframeValue(prev, next, p, easing, isStringProp) {
+  if (isStringProp || easing === "step" || next.at <= prev.at) {
+    return p >= next.at ? next.value : prev.value;
+  }
+  const localT = clamp01((p - prev.at) / (next.at - prev.at));
+  const eased = easing === "smooth" ? smoothstep(localT) : localT;
+  return round4(lerp(prev.value, next.value, eased));
+}
+
+/**
+ * Evaluate declarative SVG layer keyframe animations deterministically.
+ *
+ * Each track has `{ target: "#id", prop, easing?, keyframes: [{ at: 0..1, value }] }`.
+ * Numeric props (`opacity`, `x`, `y`, `scale`, `rotate`) support `linear`, `smooth`
+ * (smoothstep), and `step`. String props (`fill`) always use step transitions.
+ *
+ * @param {Array<object>|null|undefined} svgAnim
+ * @param {number} [progress=0] - Normalized shot progress in [0, 1].
+ * @returns {Array<{ target: string, prop: string, value: number|string }>}
+ */
+export function evaluateSvgAnim(svgAnim, progress = 0) {
+  if (!Array.isArray(svgAnim) || svgAnim.length === 0) return [];
+  const p = clamp01(progress);
+  const out = [];
+
+  for (let i = 0; i < svgAnim.length; i++) {
+    const track = svgAnim[i];
+    if (!track || typeof track !== "object") continue;
+
+    const target = typeof track.target === "string" ? track.target.trim() : "";
+    if (!target.startsWith("#") || target.length < 2) continue;
+
+    const prop = typeof track.prop === "string" ? track.prop.trim().toLowerCase() : "";
+    if (!VALID_SVG_ANIM_PROPS.includes(prop)) continue;
+
+    const easing = normalizeAnimEasing(track.easing);
+    const keyframes = normalizeAnimKeyframes(track.keyframes, prop);
+    if (keyframes.length === 0) continue;
+
+    const isStringProp = prop === "fill";
+    let value;
+    if (p <= keyframes[0].at) {
+      value = keyframes[0].value;
+    } else if (p >= keyframes[keyframes.length - 1].at) {
+      value = keyframes[keyframes.length - 1].value;
+    } else {
+      value = keyframes[keyframes.length - 1].value;
+      for (let j = 0; j < keyframes.length - 1; j++) {
+        const prev = keyframes[j];
+        const next = keyframes[j + 1];
+        if (p >= prev.at && p <= next.at) {
+          value = interpolateKeyframeValue(prev, next, p, easing, isStringProp);
+          break;
+        }
+      }
+    }
+
+    if (prop === "opacity" && typeof value === "number") {
+      value = round4(clamp01(value));
+    } else if (typeof value === "number") {
+      value = round4(value);
+    }
+
+    out.push({ target, prop, value });
+  }
+
+  return out;
+}
+
+function sanitizeSvgNode(svgEl) {
+  const forbiddenTags = new Set(["script", "foreignobject"]);
+  const toRemove = [];
+  const all = svgEl.querySelectorAll("*");
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    if (forbiddenTags.has(el.tagName.toLowerCase())) {
+      toRemove.push(el);
+    }
+  }
+  for (let i = 0; i < toRemove.length; i++) {
+    toRemove[i].parentNode?.removeChild(toRemove[i]);
+  }
+
+  const cleanAttrs = (el) => {
+    const attrs = el.attributes;
+    if (!attrs) return;
+    const removeNames = [];
+    for (let i = 0; i < attrs.length; i++) {
+      const attr = attrs[i];
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on")) {
+        removeNames.push(attr.name);
+        continue;
+      }
+      if (name === "href" || name === "xlink:href") {
+        const compactVal = String(attr.value || "").replace(/[\s\u0000-\u001f]+/g, "").toLowerCase();
+        if (compactVal.startsWith("javascript:") || compactVal.startsWith("data:text/html")) {
+          removeNames.push(attr.name);
+        }
+      }
+    }
+    for (let i = 0; i < removeNames.length; i++) {
+      el.removeAttribute(removeNames[i]);
+    }
+  };
+
+  cleanAttrs(svgEl);
+  const remaining = svgEl.querySelectorAll("*");
+  for (let i = 0; i < remaining.length; i++) {
+    cleanAttrs(remaining[i]);
+  }
+}
+
+function parseSanitizedSvgElement(rawSvgText) {
+  if (typeof rawSvgText !== "string" || !rawSvgText.trim() || typeof DOMParser === "undefined") {
+    return null;
+  }
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawSvgText, "image/svg+xml");
+  if (doc.querySelector("parsererror")) return null;
+  const root = doc.documentElement;
+  if (!root || root.tagName.toLowerCase() !== "svg") return null;
+  sanitizeSvgNode(root);
+  return document.importNode(root, true);
+}
+
+function findSvgTargetElement(svgEl, targetSelector) {
+  if (!svgEl || typeof targetSelector !== "string" || !targetSelector.startsWith("#")) return null;
+  const id = targetSelector.slice(1);
+  if (!id) return null;
+  if (typeof svgEl.getElementById === "function") {
+    const byId = svgEl.getElementById(id);
+    if (byId) return byId;
+  }
+  const escaped = id.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return svgEl.querySelector(`[id="${escaped}"]`);
 }
 
 function buildComicOutlineShadow(radius = 5, color = OUTLINE_COLOR) {
@@ -230,6 +414,19 @@ export function createInsertSvgOverlay(container, opts = {}) {
     userSelect: "none",
   });
 
+  const inlineHost = document.createElement("div");
+  inlineHost.className = "insert-svg-inline-host";
+  Object.assign(inlineHost.style, {
+    position: "absolute",
+    inset: "0",
+    width: "100%",
+    height: "100%",
+    display: "none",
+    transformOrigin: "50% 50%",
+    willChange: "transform",
+    userSelect: "none",
+  });
+
   const sfxLayer = document.createElement("div");
   sfxLayer.className = "insert-svg-sfx-layer";
   Object.assign(sfxLayer.style, {
@@ -242,12 +439,142 @@ export function createInsertSvgOverlay(container, opts = {}) {
   });
 
   root.appendChild(img);
+  root.appendChild(inlineHost);
   root.appendChild(sfxLayer);
   container.appendChild(root);
 
   let currentSrc = "";
   let sfxNodes = [];
   let destroyed = false;
+  let activeInlineSrc = "";
+  let activeSvgEl = null;
+  let originalStyles = new Map();
+  const svgTextCache = new Map();
+  const svgFetchInFlight = new Map();
+
+  function clearInlineSvg() {
+    activeInlineSrc = "";
+    activeSvgEl = null;
+    originalStyles = new Map();
+    inlineHost.style.display = "none";
+    while (inlineHost.firstChild) {
+      inlineHost.removeChild(inlineHost.firstChild);
+    }
+  }
+
+  function mountInlineSvg(src, rawText) {
+    const svgEl = parseSanitizedSvgElement(rawText);
+    if (!svgEl) return false;
+    clearInlineSvg();
+    svgEl.style.width = "100%";
+    svgEl.style.height = "100%";
+    svgEl.style.display = "block";
+    if (!svgEl.getAttribute("preserveAspectRatio")) {
+      svgEl.setAttribute("preserveAspectRatio", "xMidYMid slice");
+    }
+    inlineHost.appendChild(svgEl);
+    activeSvgEl = svgEl;
+    activeInlineSrc = src;
+    return true;
+  }
+
+  function ensureInlineSvgLoaded(src) {
+    if (activeInlineSrc === src && activeSvgEl) return true;
+    if (svgTextCache.has(src)) {
+      return mountInlineSvg(src, svgTextCache.get(src));
+    }
+    if (!svgFetchInFlight.has(src) && typeof fetch === "function") {
+      const promise = fetch(src)
+        .then((res) => (res.ok ? res.text() : null))
+        .then((text) => {
+          svgFetchInFlight.delete(src);
+          if (typeof text !== "string" || !text.trim()) return;
+          svgTextCache.set(src, text);
+          if (destroyed || currentSrc !== src) return;
+          mountInlineSvg(src, text);
+        })
+        .catch(() => {
+          svgFetchInFlight.delete(src);
+        });
+      svgFetchInFlight.set(src, promise);
+    }
+    return false;
+  }
+
+  function resetTouchedElements() {
+    for (const [el, saved] of originalStyles.entries()) {
+      el.style.opacity = saved.opacity;
+      el.style.transform = saved.transform;
+      el.style.transformBox = saved.transformBox;
+      el.style.transformOrigin = saved.transformOrigin;
+      el.style.fill = saved.fill;
+      if (saved.fillAttr === null) {
+        el.removeAttribute("fill");
+      } else {
+        el.setAttribute("fill", saved.fillAttr);
+      }
+    }
+  }
+
+  function applySvgAnim(svgAnim, progress) {
+    if (!activeSvgEl) return;
+    resetTouchedElements();
+    const evaluated = evaluateSvgAnim(svgAnim, progress);
+    if (evaluated.length === 0) return;
+
+    const grouped = new Map();
+    for (let i = 0; i < evaluated.length; i++) {
+      const { target, prop, value } = evaluated[i];
+      let bucket = grouped.get(target);
+      if (!bucket) {
+        bucket = { hasTransform: false, x: 0, y: 0, scale: 1, rotate: 0 };
+        grouped.set(target, bucket);
+      }
+      if (prop === "x" || prop === "y" || prop === "scale" || prop === "rotate") {
+        bucket.hasTransform = true;
+        bucket[prop] = value;
+      } else {
+        bucket[prop] = value;
+      }
+    }
+
+    for (const [target, props] of grouped.entries()) {
+      const el = findSvgTargetElement(activeSvgEl, target);
+      if (!el) continue;
+      if (!originalStyles.has(el)) {
+        originalStyles.set(el, {
+          opacity: el.style.opacity,
+          transform: el.style.transform,
+          transformBox: el.style.transformBox,
+          transformOrigin: el.style.transformOrigin,
+          fill: el.style.fill,
+          fillAttr: el.getAttribute("fill"),
+        });
+      }
+      if (props.opacity !== undefined) {
+        el.style.opacity = String(props.opacity);
+      }
+      if (props.fill !== undefined) {
+        el.style.fill = String(props.fill);
+        el.setAttribute("fill", String(props.fill));
+      }
+      if (props.hasTransform) {
+        const parts = [];
+        if (props.x !== 0 || props.y !== 0) {
+          parts.push(`translate(${props.x}px, ${props.y}px)`);
+        }
+        if (props.scale !== 1) {
+          parts.push(`scale(${props.scale})`);
+        }
+        if (props.rotate !== 0) {
+          parts.push(`rotate(${props.rotate}deg)`);
+        }
+        el.style.transformBox = "fill-box";
+        el.style.transformOrigin = "center";
+        el.style.transform = parts.join(" ");
+      }
+    }
+  }
 
   function ensureSfxPool(count) {
     while (sfxNodes.length < count) {
@@ -289,9 +616,22 @@ export function createInsertSvgOverlay(container, opts = {}) {
       img.src = resolvedSrc;
     }
 
+    const transformStr = `translate(${state.txPct}%, ${state.tyPct}%) scale(${state.scale})`;
+    const hasSvgAnim = Array.isArray(shot?.svgAnim) && shot.svgAnim.length > 0;
+    const inlineReady = hasSvgAnim && ensureInlineSvgLoaded(resolvedSrc);
+
     root.style.display = "block";
     root.style.opacity = String(state.opacity);
-    img.style.transform = `translate(${state.txPct}%, ${state.tyPct}%) scale(${state.scale})`;
+    if (inlineReady) {
+      img.style.display = "none";
+      inlineHost.style.display = "block";
+      inlineHost.style.transform = transformStr;
+      applySvgAnim(shot.svgAnim, progress);
+    } else {
+      inlineHost.style.display = "none";
+      img.style.display = "block";
+      img.style.transform = transformStr;
+    }
 
     ensureSfxPool(state.sfx.length);
     for (let i = 0; i < sfxNodes.length; i++) {
@@ -315,6 +655,9 @@ export function createInsertSvgOverlay(container, opts = {}) {
     destroyed = true;
     sfxNodes = [];
     currentSrc = "";
+    clearInlineSvg();
+    svgTextCache.clear();
+    svgFetchInFlight.clear();
     if (root.parentNode) {
       root.parentNode.removeChild(root);
     }

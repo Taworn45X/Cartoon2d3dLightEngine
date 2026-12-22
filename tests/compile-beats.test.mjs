@@ -202,3 +202,128 @@ test("CLI compile-beats writes compiled storyboard JSON", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("compileBeatSheet forwards hudMode, screenMode, insertSvg, insertMotion, insertSfxText", () => {
+  const screenMode = { type: "cctv", peopleCount: 0, label: "CAM-01" };
+  const insertSfxText = { text: "ติ๊ก…", x: 82, y: 12 };
+  const sb = compileBeatSheet({
+    title: "Test Insert Forwarding",
+    setting: "convenience_store",
+    mood: "dread",
+    lighting: "night-fluorescent",
+    hudMode: "minimal",
+    cast: {
+      clerk: { character: "char_ton@1.0.0" },
+    },
+    beats: [
+      {
+        text: "ตีสามสิบเจ็ดนาที ร้านสะดวกซื้อเงียบสนิทจนได้ยินเสียงคอมเพรสเซอร์ตู้แช่",
+        screenMode,
+        emotion: "dread",
+      },
+      {
+        text: "บนเคาน์เตอร์มีกระดาษโน้ตเก่าๆ วางทับไว้ด้วยกฎข้อเดียวที่ไม่ควรฝ่าฝืน",
+        camera: "insert",
+        insertSvg: "assets/svg/note-rule.svg",
+        insertMotion: "slow-push",
+        insertSfxText,
+        emotion: "dread",
+      },
+    ],
+  });
+
+  assert.equal(sb.hudMode, "minimal");
+  assert.deepEqual(sb.shots[0].screenMode, screenMode);
+  assert.notEqual(sb.shots[0].screenMode, screenMode, "screenMode should be cloned");
+  assert.equal(sb.shots[1].insertSvg, "assets/svg/note-rule.svg");
+  assert.equal(sb.shots[1].insertMotion, "slow-push");
+  assert.deepEqual(sb.shots[1].insertSfxText, insertSfxText);
+  assert.notEqual(sb.shots[1].insertSfxText, insertSfxText, "insertSfxText should be cloned");
+});
+
+test("compileBeatSheet defaults shot.speaker to narrator in story mode and keeps explicit speaker", () => {
+  const sb = compileBeatSheet({
+    title: "Narrator Default Test",
+    setting: "forest_camp",
+    mood: "dread",
+    cast: {
+      ton: { character: "char_ton@1.0.0" },
+    },
+    beats: [
+      { text: "เสียงฝีเท้าดังขึ้นเบาๆ ข้างหน้าต่างโดยไม่มีใครพูดอะไรเลย" },
+      { text: "ใครอยู่ตรงนั้น ออกมาเดี๋ยวนี้นะ!", speaker: "ton", emotion: "angry" },
+    ],
+  });
+
+  assert.equal(sb.narrativeMode, "story");
+  assert.equal(sb.shots[0].speaker, "narrator");
+  assert.equal(sb.shots[1].speaker, "ton");
+});
+
+test("compileBeatSheet does not auto-inject cameraBeats onto insert or insertSvg shots", () => {
+  const longText =
+    "นี่คือประโยคเล่าเรื่องที่ยาวมากพอที่จะทำให้ระบบคอมไพล์ปกติสร้างการตัดกล้องอัตโนมัติในช็อตนี้ได้อย่างแน่นอน";
+  const sb = compileBeatSheet({
+    title: "Insert CameraBeats Guard",
+    setting: "convenience_store",
+    mood: "dread",
+    cast: {
+      clerk: { character: "char_ton@1.0.0" },
+    },
+    beats: [
+      { text: longText, camera: "wide-establish" },
+      { text: longText, camera: "insert" },
+      { text: longText, camera: "extreme-close-up", insertSvg: "assets/svg/receipt.svg" },
+    ],
+  });
+
+  assert.ok(Array.isArray(sb.shots[0].cameraBeats) && sb.shots[0].cameraBeats.length > 0);
+  assert.equal(sb.shots[1].cameraBeats, undefined);
+  assert.equal(sb.shots[2].cameraBeats, undefined);
+});
+
+test("compileBeatSheet defaults voice.provider to omnivoice with id narrator_male", () => {
+  const sb = compileBeatSheet({
+    title: "Voice Default Test",
+    setting: "forest_camp",
+    mood: "dread",
+    beats: [{ text: "ทดสอบเสียงพากย์เริ่มต้น" }],
+  });
+
+  assert.equal(sb.voice.provider, "omnivoice");
+  assert.equal(sb.voice.id, "narrator_male");
+});
+
+test("compileBeatSheet forwards and clones events and svgAnim", () => {
+  const events = [
+    { at: 0.22, type: "light-dip", dur: 0.08, intensity: 0.8 },
+    { at: 0.74, type: "spot-pulse", x: 52, y: 42, radius: 42, color: "#93c5fd" },
+  ];
+  const svgAnim = [
+    {
+      target: "#buyer-reveal",
+      prop: "opacity",
+      easing: "step",
+      keyframes: [
+        { at: 0, value: 0 },
+        { at: 0.52, value: 1 },
+      ],
+    },
+  ];
+  const sb = compileBeatSheet({
+    title: "Events And SvgAnim Forwarding",
+    setting: "convenience_store",
+    mood: "dread",
+    beats: [
+      { text: "ไฟตู้แช่กะพริบสามครั้ง", events },
+      { text: "ใบเสร็จปริ้นต์ออกมาเอง", camera: "insert", insertSvg: "assets/svg/receipt.svg", svgAnim },
+    ],
+  });
+
+  assert.deepEqual(sb.shots[0].events, events);
+  assert.notEqual(sb.shots[0].events, events, "events should be cloned");
+  assert.notEqual(sb.shots[0].events[0], events[0], "event items should be cloned");
+  assert.deepEqual(sb.shots[1].svgAnim, svgAnim);
+  assert.notEqual(sb.shots[1].svgAnim, svgAnim, "svgAnim should be cloned");
+  assert.notEqual(sb.shots[1].svgAnim[0], svgAnim[0], "svgAnim items should be cloned");
+});

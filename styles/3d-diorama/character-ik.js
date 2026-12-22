@@ -319,6 +319,7 @@ export function resolveActorIkTarget(actorState, shot, progress = 0, t = 0, opts
   }
 
   if (!targetPos) return inactive;
+  if (!targetPos.every(Number.isFinite)) return inactive;
 
   const ax = Number(actorState.x ?? 0);
   const ay = Number(actorState.y ?? 0);
@@ -327,9 +328,18 @@ export function resolveActorIkTarget(actorState, shot, progress = 0, t = 0, opts
   const bodyH = Math.max(0.4, Number(opts?.bodyHeight ?? actorState.bodyHeight ?? 1.0));
 
   const explicitSide = opts?.side || actorState.side || actorState.hand;
+  let horizDot;
+  if (opts?.camRight && typeof opts.camRight === "object") {
+    const crx = Number.isFinite(Number(opts.camRight.x)) ? Number(opts.camRight.x) : 1;
+    const crz = Number.isFinite(Number(opts.camRight.z)) ? Number(opts.camRight.z) : 0;
+    const crLen = Math.hypot(crx, crz) || 1;
+    horizDot = ((targetPos[0] - ax) * crx + (targetPos[2] - az) * crz) / crLen;
+  } else {
+    horizDot = targetPos[0] - ax;
+  }
   const side = explicitSide === "left" || explicitSide === "right"
     ? explicitSide
-    : targetPos[0] >= ax - 0.05
+    : horizDot >= -0.05
       ? "right"
       : "left";
 
@@ -548,4 +558,218 @@ export function applyIkPoleHint(elbowPos, shoulderPos, wristPos, polePos) {
     qy + pry * scale,
     qz + prz * scale,
   ];
+}
+
+function normalizeTargetBox(rect) {
+  if (!rect || typeof rect !== "object") return null;
+  let minX;
+  let maxX;
+  let minY;
+  let maxY;
+  let minZ;
+  let maxZ;
+  let is3D = false;
+
+  if (Array.isArray(rect.min) && Array.isArray(rect.max) && rect.min.length >= 2 && rect.max.length >= 2) {
+    minX = Number(rect.min[0]);
+    maxX = Number(rect.max[0]);
+    minY = Number(rect.min[1]);
+    maxY = Number(rect.max[1]);
+    if (rect.min.length >= 3 && rect.max.length >= 3) {
+      minZ = Number(rect.min[2]);
+      maxZ = Number(rect.max[2]);
+      is3D = true;
+    }
+  } else if (
+    rect.minX !== undefined &&
+    rect.maxX !== undefined &&
+    rect.minY !== undefined &&
+    rect.maxY !== undefined
+  ) {
+    minX = Number(rect.minX);
+    maxX = Number(rect.maxX);
+    minY = Number(rect.minY);
+    maxY = Number(rect.maxY);
+    if (rect.minZ !== undefined && rect.maxZ !== undefined) {
+      minZ = Number(rect.minZ);
+      maxZ = Number(rect.maxZ);
+      is3D = true;
+    }
+  } else {
+    const x0 = rect.x ?? rect.left;
+    const y0 = rect.y ?? rect.top;
+    const w = rect.w ?? rect.width;
+    const h = rect.h ?? rect.height;
+    if (x0 === undefined || y0 === undefined || w === undefined || h === undefined) {
+      return null;
+    }
+    minX = Number(x0);
+    maxX = minX + Number(w);
+    minY = Number(y0);
+    maxY = minY + Number(h);
+    const z0 = rect.z ?? rect.front;
+    const d = rect.d ?? rect.depth;
+    if (z0 !== undefined && d !== undefined) {
+      minZ = Number(z0);
+      maxZ = minZ + Number(d);
+      is3D = true;
+    }
+  }
+
+  if (
+    !Number.isFinite(minX) ||
+    !Number.isFinite(maxX) ||
+    !Number.isFinite(minY) ||
+    !Number.isFinite(maxY)
+  ) {
+    return null;
+  }
+  if (minX > maxX) [minX, maxX] = [maxX, minX];
+  if (minY > maxY) [minY, maxY] = [maxY, minY];
+
+  if (is3D) {
+    if (!Number.isFinite(minZ) || !Number.isFinite(maxZ)) return null;
+    if (minZ > maxZ) [minZ, maxZ] = [maxZ, minZ];
+  } else {
+    minZ = 0;
+    maxZ = 0;
+  }
+  return { minX, maxX, minY, maxY, minZ, maxZ, is3D };
+}
+
+function pointToBoxDist(px, py, pz, box) {
+  const cx = clamp(px, box.minX, box.maxX);
+  const cy = clamp(py, box.minY, box.maxY);
+  const cz = box.is3D ? clamp(pz, box.minZ, box.maxZ) : pz;
+  return Math.hypot(px - cx, py - cy, box.is3D ? pz - cz : 0);
+}
+
+function raySlabIntersects(origin, dir, box, use3D) {
+  let tMin = 0;
+  let tMax = Infinity;
+  const axes = use3D ? 3 : 2;
+  const mins = [box.minX, box.minY, box.minZ];
+  const maxs = [box.maxX, box.maxY, box.maxZ];
+  for (let i = 0; i < axes; i++) {
+    const o = origin[i];
+    const d = dir[i];
+    if (Math.abs(d) < 1e-8) {
+      if (o < mins[i] || o > maxs[i]) return false;
+    } else {
+      let t1 = (mins[i] - o) / d;
+      let t2 = (maxs[i] - o) / d;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tMin = Math.max(tMin, t1);
+      tMax = Math.min(tMax, t2);
+      if (tMin > tMax) return false;
+    }
+  }
+  return tMax >= Math.max(0, tMin);
+}
+
+/**
+ * Check whether the forward ray from `shoulder` through `hand` intersects `targetRect`
+ * within `tolerance` (supports both 2D and 3D coordinates/boxes).
+ *
+ * Returns `{ ok, missDist, dir }`.
+ */
+export function checkPointingRay({ shoulder, hand, targetRect, tolerance = 0.08 } = {}) {
+  const fail = { ok: false, missDist: Infinity, dir: null };
+  if (shoulder == null || hand == null) return fail;
+  const s = toVec3(shoulder);
+  const h = toVec3(hand);
+  if (!s.every(Number.isFinite) || !h.every(Number.isFinite)) return fail;
+
+  const box = normalizeTargetBox(targetRect);
+  if (!box) return fail;
+
+  const dx = h[0] - s[0];
+  const dy = h[1] - s[1];
+  const dz = box.is3D ? h[2] - s[2] : 0;
+  const len = Math.hypot(dx, dy, dz);
+  if (!Number.isFinite(len) || len < 1e-6) return fail;
+
+  const dir = [dx / len, dy / len, dz / len];
+  const tol = Number.isFinite(Number(tolerance)) ? Math.max(0, Number(tolerance)) : 0.08;
+
+  if (raySlabIntersects(s, dir, box, box.is3D)) {
+    return {
+      ok: true,
+      missDist: 0,
+      dir: dir.map((v) => +v.toFixed(6)),
+    };
+  }
+
+  let best = pointToBoxDist(s[0], s[1], s[2], box);
+  const xs = [box.minX, box.maxX];
+  const ys = [box.minY, box.maxY];
+  const zs = box.is3D ? [box.minZ, box.maxZ] : [0];
+  for (const cx of xs) {
+    for (const cy of ys) {
+      for (const cz of zs) {
+        const tProj = Math.max(0, (cx - s[0]) * dir[0] + (cy - s[1]) * dir[1] + (box.is3D ? (cz - s[2]) * dir[2] : 0));
+        const px = s[0] + tProj * dir[0];
+        const py = s[1] + tProj * dir[1];
+        const pz = box.is3D ? s[2] + tProj * dir[2] : 0;
+        const d = pointToBoxDist(px, py, pz, box);
+        if (d < best) best = d;
+      }
+    }
+  }
+
+  if (box.is3D) {
+    // Also sample closest approach against box center/edges for skewed 3D rays
+    const edges = [
+      [[box.minX, box.minY, box.minZ], [box.maxX, box.minY, box.minZ]],
+      [[box.minX, box.maxY, box.minZ], [box.maxX, box.maxY, box.minZ]],
+      [[box.minX, box.minY, box.maxZ], [box.maxX, box.minY, box.maxZ]],
+      [[box.minX, box.maxY, box.maxZ], [box.maxX, box.maxY, box.maxZ]],
+      [[box.minX, box.minY, box.minZ], [box.minX, box.maxY, box.minZ]],
+      [[box.maxX, box.minY, box.minZ], [box.maxX, box.maxY, box.minZ]],
+      [[box.minX, box.minY, box.maxZ], [box.minX, box.maxY, box.maxZ]],
+      [[box.maxX, box.minY, box.maxZ], [box.maxX, box.maxY, box.maxZ]],
+      [[box.minX, box.minY, box.minZ], [box.minX, box.minY, box.maxZ]],
+      [[box.maxX, box.minY, box.minZ], [box.maxX, box.minY, box.maxZ]],
+      [[box.minX, box.maxY, box.minZ], [box.minX, box.maxY, box.maxZ]],
+      [[box.maxX, box.maxY, box.minZ], [box.maxX, box.maxY, box.maxZ]],
+    ];
+    for (const [a, b] of edges) {
+      const ex = b[0] - a[0];
+      const ey = b[1] - a[1];
+      const ez = b[2] - a[2];
+      const rx = s[0] - a[0];
+      const ry = s[1] - a[1];
+      const rz = s[2] - a[2];
+      const A = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+      const B = dir[0] * ex + dir[1] * ey + dir[2] * ez;
+      const C = ex * ex + ey * ey + ez * ez;
+      const D = dir[0] * rx + dir[1] * ry + dir[2] * rz;
+      const E = ex * rx + ey * ry + ez * rz;
+      const denom = A * C - B * B;
+      let tRay = 0;
+      let uSeg = 0;
+      if (Math.abs(denom) > 1e-8) {
+        tRay = clamp((B * E - C * D) / denom, 0, Infinity);
+        uSeg = clamp((A * E - B * D) / denom, 0, 1);
+      } else {
+        uSeg = clamp(E / (C || 1), 0, 1);
+      }
+      tRay = Math.max(0, -(D - B * uSeg) / (A || 1));
+      uSeg = clamp((B * tRay + E) / (C || 1), 0, 1);
+      const qx = s[0] + tRay * dir[0];
+      const qy = s[1] + tRay * dir[1];
+      const qz = s[2] + tRay * dir[2];
+      const exP = a[0] + uSeg * ex;
+      const eyP = a[1] + uSeg * ey;
+      const ezP = a[2] + uSeg * ez;
+      const d = Math.hypot(qx - exP, qy - eyP, qz - ezP);
+      if (d < best) best = d;
+    }
+  }
+
+  return {
+    ok: Number.isFinite(best) && best <= tol,
+    missDist: Number.isFinite(best) ? +best.toFixed(6) : Infinity,
+    dir: dir.map((v) => +v.toFixed(6)),
+  };
 }

@@ -1,0 +1,474 @@
+{
+  "generatedAt": "2026-12-21T16:38:59.194Z",
+  "checks": [
+    {
+      "name": "COMPAT-legacy-actingState-inactive",
+      "ok": true,
+      "details": {
+        "samples": [
+          {
+            "t": 0.8,
+            "actingState": null
+          },
+          {
+            "t": 3.5,
+            "actingState": null
+          },
+          {
+            "t": 6.2,
+            "actingState": null
+          },
+          {
+            "t": 8.8,
+            "actingState": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "SEEK-determinism-preview",
+      "ok": true,
+      "details": {
+        "times": [
+          0,
+          1.2,
+          3.3,
+          7.8,
+          11.4
+        ],
+        "mismatches": [],
+        "sampleT12": {
+          "actingState": {
+            "active": true,
+            "mode": "preview",
+            "phase": "hold",
+            "ikWeight": 1,
+            "actingStyle": "natural",
+            "hipShiftX": 0.048,
+            "torsoLeanOffset": 0.08155171609796667,
+            "headTiltOffset": 0.05,
+            "browLift": 0.22,
+            "mouthCorner": 0,
+            "squashY": 1.0007758580489834,
+            "stretchX": 0.9992247434400586,
+            "debugTag": "point_at:natural:hold:p0.60:ik1.00"
+          },
+          "feetPos": [
+            -0.26,
+            0,
+            0.24
+          ],
+          "shoulderNorm": {
+            "x": 0.4543,
+            "y": 0.4957
+          },
+          "handNorm": {
+            "x": 0.36008,
+            "y": 0.51247
+          },
+          "fingertipNorm": {
+            "x": 0.33319,
+            "y": 0.51726
+          },
+          "aimAngle2D": -2.835209,
+          "faceRectNorm": {
+            "x": 0.42278,
+            "y": 0.40033,
+            "w": 0.13813,
+            "h": 0.07769
+          }
+        }
+      }
+    },
+    {
+      "name": "AIM-frame0-ramps-not-snapped",
+      "ok": true,
+      "details": {
+        "previewFrame0IkWeight": 0,
+        "previewFrame0ActingState": {
+          "active": true,
+          "mode": "preview",
+          "phase": "rest",
+          "ikWeight": 0,
+          "actingStyle": "natural",
+          "hipShiftX": 0,
+          "torsoLeanOffset": 0,
+          "headTiltOffset": 0,
+          "browLift": 0,
+          "mouthCorner": 0,
+          "squashY": 1,
+          "stretchX": 1,
+          "debugTag": "point_at:natural:rest:p0.00:ik0.00"
+        },
+        "legacyFrame0ActingState": null
+      }
+    },
+    {
+      "name": "AIM-hold-left-ray",
+      "ok": true,
+      "details": {
+        "label": "sign-left",
+        "ok": true,
+        "ikWeight": 1,
+        "phase": "hold",
+        "shoulderNorm": {
+          "x": 0.45388,
+          "y": 0.4959
+        },
+        "fingertipNorm": {
+          "x": 0.33208,
+          "y": 0.51738
+        },
+        "targetPos": [
+          -0.88,
+          0.95,
+          -0.45
+        ],
+        "targetRectNorm": {
+          "x": 0.25604,
+          "y": 0.47451,
+          "w": 0.06,
+          "h": 0.04,
+          "source": "studioStage+targetPos"
+        },
+        "aimAngle2D": -2.837762,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0.005612125978903145,
+          "intersected": false
+        }
+      }
+    },
+    {
+      "name": "AIM-hold-right-ray",
+      "ok": true,
+      "details": {
+        "label": "sign-right",
+        "ok": true,
+        "ikWeight": 1,
+        "phase": "hold",
+        "shoulderNorm": {
+          "x": 0.57316,
+          "y": 0.50063
+        },
+        "fingertipNorm": {
+          "x": 0.71315,
+          "y": 0.51061
+        },
+        "targetPos": [
+          0.88,
+          0.95,
+          -0.45
+        ],
+        "targetRectNorm": {
+          "x": 0.68396,
+          "y": 0.47451,
+          "w": 0.06,
+          "h": 0.04,
+          "source": "studioStage+targetPos"
+        },
+        "aimAngle2D": -0.126193,
+        "ray2D": {
+          "ok": true,
+          "missDist": 0,
+          "intersected": true
+        }
+      }
+    },
+    {
+      "name": "FOOT-expression-planted",
+      "ok": true,
+      "details": {
+        "samples": [
+          {
+            "t": 1,
+            "feetY": 0,
+            "ok": true
+          },
+          {
+            "t": 3.5,
+            "feetY": 0,
+            "ok": true
+          },
+          {
+            "t": 6.2,
+            "feetY": 0,
+            "ok": true
+          },
+          {
+            "t": 8.8,
+            "feetY": 0,
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "FACE-expression-in-frame",
+      "ok": true,
+      "details": {
+        "samples": [
+          {
+            "t": 1,
+            "face": {
+              "x": 0.43243,
+              "y": 0.40235,
+              "w": 0.13515,
+              "h": 0.07603
+            },
+            "eyes": {
+              "x": 0.45724,
+              "y": 0.42863,
+              "w": 0.08552,
+              "h": 0.01862
+            },
+            "faceVis": {
+              "ok": true,
+              "visibleRatio": 0.9999999999999998
+            },
+            "eyesVis": {
+              "ok": true,
+              "visibleRatio": 1
+            },
+            "ok": true
+          },
+          {
+            "t": 3.5,
+            "face": {
+              "x": 0.43243,
+              "y": 0.40235,
+              "w": 0.13515,
+              "h": 0.07603
+            },
+            "eyes": {
+              "x": 0.45724,
+              "y": 0.42863,
+              "w": 0.08552,
+              "h": 0.01862
+            },
+            "faceVis": {
+              "ok": true,
+              "visibleRatio": 0.9999999999999998
+            },
+            "eyesVis": {
+              "ok": true,
+              "visibleRatio": 1
+            },
+            "ok": true
+          },
+          {
+            "t": 6.2,
+            "face": {
+              "x": 0.43178,
+              "y": 0.40142,
+              "w": 0.13644,
+              "h": 0.07675
+            },
+            "eyes": {
+              "x": 0.45683,
+              "y": 0.42794,
+              "w": 0.08633,
+              "h": 0.0188
+            },
+            "faceVis": {
+              "ok": true,
+              "visibleRatio": 0.9999999999999996
+            },
+            "eyesVis": {
+              "ok": true,
+              "visibleRatio": 0.9999999999999986
+            },
+            "ok": true
+          },
+          {
+            "t": 8.8,
+            "face": {
+              "x": 0.43145,
+              "y": 0.40095,
+              "w": 0.13709,
+              "h": 0.07712
+            },
+            "eyes": {
+              "x": 0.45662,
+              "y": 0.4276,
+              "w": 0.08676,
+              "h": 0.01889
+            },
+            "faceVis": {
+              "ok": true,
+              "visibleRatio": 1
+            },
+            "eyesVis": {
+              "ok": true,
+              "visibleRatio": 1
+            },
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "FACE-deadpan-vs-expressive-delta",
+      "ok": true,
+      "details": {
+        "t": 6.625,
+        "deadpanActingState": {
+          "active": true,
+          "mode": "preview",
+          "phase": "idle",
+          "ikWeight": 0,
+          "actingStyle": "deadpan",
+          "hipShiftX": 0.007637791361199984,
+          "torsoLeanOffset": -0.0014817262448632263,
+          "headTiltOffset": 0.002331489486815972,
+          "browLift": 0.10400000000000001,
+          "mouthCorner": -0.0075,
+          "squashY": 0.9993713888658156,
+          "stretchX": 1.0006290065346957,
+          "debugTag": "shocked:deadpan:idle:p0.65:ik0.00:mupper:pr3"
+        },
+        "expressiveActingState": {
+          "active": true,
+          "mode": "preview",
+          "phase": "idle",
+          "ikWeight": 0,
+          "actingStyle": "expressive",
+          "hipShiftX": 0.0442991898949599,
+          "torsoLeanOffset": -0.009765922977507628,
+          "headTiltOffset": 0.009325957947263888,
+          "browLift": 0.806,
+          "mouthCorner": -0.0725,
+          "squashY": 0.9943424997923405,
+          "stretchX": 1.005689689627911,
+          "debugTag": "shocked:expressive:idle:p0.65:ik0.00:mupper:pr3"
+        },
+        "numericDiffs": {
+          "hipShiftX": {
+            "deadpan": 0.007637791361199984,
+            "expressive": 0.0442991898949599,
+            "delta": 0.036661
+          },
+          "torsoLeanOffset": {
+            "deadpan": -0.0014817262448632263,
+            "expressive": -0.009765922977507628,
+            "delta": 0.008284
+          },
+          "headTiltOffset": {
+            "deadpan": 0.002331489486815972,
+            "expressive": 0.009325957947263888,
+            "delta": 0.006994
+          },
+          "browLift": {
+            "deadpan": 0.10400000000000001,
+            "expressive": 0.806,
+            "delta": 0.702
+          },
+          "mouthCorner": {
+            "deadpan": -0.0075,
+            "expressive": -0.0725,
+            "delta": 0.065
+          },
+          "squashY": {
+            "deadpan": 0.9993713888658156,
+            "expressive": 0.9943424997923405,
+            "delta": 0.005029
+          },
+          "stretchX": {
+            "deadpan": 1.0006290065346957,
+            "expressive": 1.005689689627911,
+            "delta": 0.005061
+          }
+        },
+        "pixelDiff": {
+          "meanAbsDiff": 1.1142,
+          "changedPixels": 13302,
+          "changedRatio": 0.02566
+        }
+      }
+    },
+    {
+      "name": "FOOT-body-motion-grounded",
+      "ok": true,
+      "details": {
+        "samples": [
+          {
+            "t": 0.5,
+            "feetPos": [
+              -0.58,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 1.5,
+            "feetPos": [
+              -0.58,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 3,
+            "feetPos": [
+              -0.4474,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 4.5,
+            "feetPos": [
+              0.1805,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 5.8,
+            "feetPos": [
+              0.5707,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 6.6,
+            "feetPos": [
+              0.58,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 8.2,
+            "feetPos": [
+              0.58,
+              0,
+              0.16
+            ],
+            "ok": true
+          },
+          {
+            "t": 9.4,
+            "feetPos": [
+              0.58,
+              0,
+              0.16
+            ],
+            "ok": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "pass": 9,
+    "fail": 0
+  }
+}
